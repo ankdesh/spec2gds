@@ -6,6 +6,8 @@ Use the [canonical terminology](TERMINOLOGY.md). Write in clear, concise languag
 ## Start here: short tutorials
 
 - [HTML tutorial series](tutorials/index.html): Nine 5–8 minute core guides, plus optional feature guides for new designers.
+- [Video tutorial production guide](video-tutorials/guide.md): Architecture, zero-drift timing, DOM-anchored annotations, and automated QA for video tutorials.
+- [Video tutorial: Core Path](video-tutorials/core-path.md): Flagship 3.5-minute tutorial specification covering the nine Core Guides from first Spec to saved circuit.
 - [Environment and prepared starts](tutorials/setup.html): Local setup, required tools, and independent lesson checkpoints.
 - [Registered-adder example](tutorials/example.html): The exact ports, behavior, connections, and reference observations.
 - [Validation and learner review](tutorials/validation.html): Evidence rules and remaining human acceptance checks.
