@@ -114,19 +114,20 @@ uv run python scripts/generate_rtl_examples.py --update
 2. Select the top-level Design or Component.
 3. Click **Options → Generate RTL**.
 4. The Spec service verifies the saved target and its reachable implementations. If verification passes, the Activity starts and publishes the project. Failed lint or missing tools show diagnostics without starting a job. A separate **Options → Verify Component** or **Verify Design** action is also available.
+5. Open **Activity** and select **Download RTL project** on the successful job. The ZIP contains the files from the saved Spec revision used by that job. To download a ZIP for an older job that has only a report, run **Generate RTL** again.
 
 ### Compile and Verify with Verilator
-In each generated project directory, run Verilator lint:
+On the machine where you will run the checks, install Verilator 5.x, GNU Make,
+and a C++ compiler. Extract the ZIP into a new directory. Open a terminal in
+the directory that contains the extracted `Makefile` and run:
 
 ```bash
-cd generated/rtl/<project-name>/
 make lint
 ```
 
 ### Run the generated smoke check
 
-Install Verilator 5.x, GNU Make, and a C++ compiler. In the generated project,
-run an unclocked check with:
+From the directory that contains the `Makefile`, run an unclocked check:
 
 ```bash
 make smoke

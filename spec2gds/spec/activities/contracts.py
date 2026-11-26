@@ -361,15 +361,43 @@ class ActivityOutputWriter:
         source = Path(path)
         if not source.is_dir():
             raise NotADirectoryError(source)
+        candidates = sorted(path for path in source.rglob("*") if path.is_file())
+        return self._zip_artifact(
+            role=role,
+            name=name,
+            files=((path.relative_to(source).as_posix(), path.read_bytes()) for path in candidates),
+            source_entities=source_entities,
+        )
+
+    def add_zip(
+        self,
+        *,
+        role: str,
+        name: str,
+        files: typing.Mapping[str, bytes],
+        source_entities: tuple[EntityRef, ...] = (),
+    ) -> ArtifactOutput:
+        """Package generated file bytes as a deterministic ZIP artifact."""
+        return self._zip_artifact(
+            role=role, name=name, files=sorted(files.items()), source_entities=source_entities,
+        )
+
+    def _zip_artifact(
+        self,
+        *,
+        role: str,
+        name: str,
+        files: typing.Iterable[tuple[str, bytes]],
+        source_entities: tuple[EntityRef, ...],
+    ) -> ArtifactOutput:
         output = io.BytesIO()
         with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
-            for candidate in sorted(path for path in source.rglob("*") if path.is_file()):
-                relative = validate_safe_path(candidate.relative_to(source).as_posix())
-                info = zipfile.ZipInfo(relative, date_time=_FIXED_ZIP_DATE)
+            for path, data in files:
+                info = zipfile.ZipInfo(validate_safe_path(path), date_time=_FIXED_ZIP_DATE)
                 info.compress_type = zipfile.ZIP_DEFLATED
                 info.create_system = 3
                 info.external_attr = 0o100644 << 16
-                archive.writestr(info, candidate.read_bytes())
+                archive.writestr(info, data)
         return self.add_bytes(
             role=role,
             name=name,

@@ -39,6 +39,7 @@ from spec2gds.spec.activities import (
 )
 from spec2gds.spec.activities.contracts import ActivityAvailability, ActivityResult
 from spec2gds.spec.activities.reference import specification_summary
+from spec2gds.spec.activities.rtl import PROJECT_ZIP_NAME, PROJECT_ZIP_ROLE
 from spec2gds.spec.activities.rtl import register_extensions as register_rtl
 from spec2gds.spec.activities.systemc_at import register_extensions as register_systemc_at
 from spec2gds.spec.activities.systemc_rtl import (
@@ -2183,7 +2184,10 @@ def create_app(require_designer_approval: bool | None = None, *, require_human_a
             data = session.sidecar.read(artifact)
         except (FileNotFoundError, ValueError) as exc:
             raise fastapi.HTTPException(status_code=422, detail=str(exc)) from exc
-        return fastapi.Response(content=data, media_type=artifact.media_type)
+        headers = None
+        if artifact.role == PROJECT_ZIP_ROLE and artifact.media_type == "application/zip":
+            headers = {"Content-Disposition": f'attachment; filename="{PROJECT_ZIP_NAME}"'}
+        return fastapi.Response(content=data, media_type=artifact.media_type, headers=headers)
 
     @app.get("/proposals")
     def proposals() -> dict[str, typing.Any]:

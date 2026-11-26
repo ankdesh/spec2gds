@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import io
 import json
 import subprocess
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -20,7 +22,7 @@ from spec2gds.spec.activities.rtl import register_extensions
 from spec2gds.spec.activities.rtl.codegen import _render_template
 from spec2gds.spec.spec_format.archive import SpecPackage
 from spec2gds.spec.spec_format.ir import SpecRevision
-from spec2gds.spec.spec_format.models import ComponentComposition, EntityRef
+from spec2gds.spec.spec_format.models import ComponentComposition, EntityRef, sha256_digest
 from spec2gds.spec.spec_format.sections import upsert_systemverilog_section
 from spec2gds.spec.spec_format.testing import _xml, build_test_package
 
@@ -443,10 +445,22 @@ def test_generation_is_byte_identical_and_removes_stale_files(tmp_path: Path) ->
     first = invoke_activity(_registry(), "rtl.generate", snapshot, workspace)
     output = tmp_path / first.report["output_path"]
     first_tree = _tree(output)
+    project_zip = first.artifacts[1]
+    assert (project_zip.role, project_zip.name, project_zip.media_type) == (
+        "rtl.project_zip", "rtl-project.zip", "application/zip",
+    )
+    with zipfile.ZipFile(io.BytesIO(project_zip.data)) as archive:
+        assert archive.namelist() == sorted(first_tree)
+        assert {name: archive.read(name) for name in archive.namelist()} == first_tree
+        manifest = json.loads(archive.read("generation-manifest.json"))
+        for item in manifest["files"]:
+            data = archive.read(item["path"])
+            assert (item["sha256"], item["size"]) == (sha256_digest(data), len(data))
     (output / "stale.sv").write_text("stale")
 
     second = invoke_activity(_registry(), "rtl.generate", snapshot, workspace)
     assert _tree(output) == first_tree
+    assert second.artifacts[1].data == project_zip.data
     assert second.report["tree_sha256"] == first.report["tree_sha256"]
     manifest = json.loads((output / "generation-manifest.json").read_text())
     assert manifest["activity_id"] == "rtl.generate"
@@ -515,7 +529,7 @@ def test_packaged_templates_reject_incomplete_contexts() -> None:
 
 
 @pytest.mark.extensive
-def test_generated_project_lints_with_required_verilator(tmp_path: Path) -> None:
+def test_extracted_project_lints_and_runs_with_required_verilator(tmp_path: Path) -> None:
     version = subprocess.run(
         ["verilator", "--version"],
         check=True,
@@ -530,11 +544,11 @@ def test_generated_project_lints_with_required_verilator(tmp_path: Path) -> None
         ActivitySnapshot.create(source, source.entry_designs()[0].ref),
         LocalActivityScratchDirectory(tmp_path),
     )
-    subprocess.run(
-        ["make", "lint"],
-        cwd=tmp_path / result.report["output_path"],
-        check=True,
-    )
+    extracted = tmp_path / "extracted"
+    with zipfile.ZipFile(io.BytesIO(result.artifacts[1].data)) as archive:
+        archive.extractall(extracted)
+    subprocess.run(["make", "lint"], cwd=extracted, check=True, timeout=60)
+    subprocess.run(["make", "smoke"], cwd=extracted, check=True, timeout=90)
 
 
 def test_unknown_top_level_boundary_is_rejected_in_source():

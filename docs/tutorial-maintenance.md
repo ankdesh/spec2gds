@@ -17,6 +17,10 @@ separately from software tests. Record skipped work for a later update.
 | Capture | Prepare starts and run only the selected screenshot groups. |
 | Publish | Publish reviewed captures after explicit selection and the complete-set checks. |
 
+Deferred update for Lesson 07. Teach the **Download RTL project** action in
+Activity and lint from the extracted ZIP. Validate the revised lesson and
+review its Activity illustration when that update is scheduled.
+
 ## Sources and lesson structure
 
 Edit `scripts/build_tutorials.py`, then regenerate the HTML. Do not hand-edit

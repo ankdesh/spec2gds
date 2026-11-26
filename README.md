@@ -356,11 +356,12 @@ The public contracts live in `spec2gds.spec.activities`. See the
 [Activity SDK guide](docs/activity-sdk.md). The SDK intentionally does not
 choose a queue, worker process, storage service, or monitoring mechanism.
 
-The Spec Editor supplies the product host for these contracts. Open a design,
-choose **Options**, and select a compatible Activity. The menu shows availability warnings and disables unavailable Activities. Accepted runs move to the **Activity** tab, where queued and
-running jobs can be cancelled and reports update live. Completed Activity
-output is left on the server at the absolute path shown in the report; it is
-not downloaded by the browser.
+In Spec Editor, open a Spec and select an Activity from **Options**. The menu
+shows availability warnings and disables unavailable Activities. Open
+**Activity** to see job progress and cancel queued or running jobs. The report
+shows the server path for Activities that publish a directory. For a successful RTL job,
+select **Download RTL project** in **Activity**. Extract the ZIP and run
+`make lint` and `make smoke` with Verilator 5.x, GNU Make, and a C++ compiler.
 
 The host persists its single-worker queue in
 `generated/.spec2gds/activity-jobs.sqlite3` and immutable run inputs under
