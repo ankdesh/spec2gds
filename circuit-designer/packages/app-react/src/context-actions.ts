@@ -21,7 +21,7 @@ export type CircuitContextCommandId =
   | "terminal-reset-placement";
 
 export type CircuitCommandId = CircuitActionId | CircuitContextCommandId;
-export type CircuitActionInvocationSource = "menubar" | "shortcut" | "mouse-binding" | "context-menu";
+export type CircuitActionInvocationSource = "menubar" | "toolbar" | "shortcut" | "mouse-binding" | "context-menu";
 
 export interface CircuitActionInvocation {
   commandId: CircuitCommandId;
@@ -58,6 +58,7 @@ export interface CircuitContextMenuOptions {
   target: CircuitCanvasContextTarget;
   selectionWide?: boolean;
   inspectorOpen: boolean;
+  fsmMode?: boolean;
   terminalConnected?: boolean;
   terminalSide?: "NORTH" | "EAST" | "SOUTH" | "WEST";
   terminalPlacementLocked?: boolean;
@@ -102,6 +103,18 @@ const routeCommands = (locked: boolean): CircuitMenuEntry<CircuitCommandId>[] =>
 
 export function buildCircuitContextMenu(options: CircuitContextMenuOptions): CircuitMenuEntry<CircuitCommandId>[] {
   const { target } = options;
+  if (options.fsmMode) {
+    if (target.kind === "fsm-state") return [
+      action("add-fsm-transition", "Add transition…"), action("set-fsm-reset", "Set as reset state"),
+      action("center-selection", "Center selection"), action("delete-selection", "Delete state"),
+    ];
+    if (target.kind === "fsm-transition") return [
+      action("raise-fsm-priority", "Raise priority"), action("lower-fsm-priority", "Lower priority"),
+      action("center-selection", "Center selection"), action("delete-selection", "Delete transition"),
+    ];
+    return [action("add-fsm-state", "Add state"), action("add-fsm-transition", "Add transition…"),
+      action("arrange-all", "Arrange all"), action("fit-circuit", "Fit FSM")];
+  }
   if (options.selectionWide && ["node", "boundary", "net", "canvas"].includes(target.kind)) return selectionCommands();
   if (target.kind === "canvas") return [
     action("begin-edit", "Begin editing"),
@@ -132,6 +145,7 @@ export function buildCircuitContextMenu(options: CircuitContextMenuOptions): Cir
   if (target.kind === "route-vertex") return target.vertexKind === "bend"
     ? [contextAction("remove-bend"), separator, ...routeCommands(Boolean(options.routeLocked))]
     : routeCommands(Boolean(options.routeLocked));
+  if (target.kind !== "boundary" && target.kind !== "terminal") return [];
   const portCommands: CircuitMenuEntry<CircuitCommandId>[] = options.terminalConnected
     ? [contextAction("select-connected-net"), contextAction("disconnect-port")]
     : [action("open-connect", "New connection…")];

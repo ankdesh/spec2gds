@@ -196,6 +196,11 @@ function updateComponent(
 function applyOne(document: CircuitDocument, operation: CircuitOperation, options: ApplyOperationOptions): Diagnostic[] {
   const id = operation.operation_id;
   switch (operation.type) {
+    case "set_fsm":
+      if (!document.fsm_interface) return [error("fsm_unavailable", "Open a Component from Spec Editor.", id)];
+      if (operation.value) document.fsm = clone(operation.value);
+      else delete document.fsm;
+      return [];
     case "set_document_label":
       try { document.label = cleanHumanName(operation.label); return []; }
       catch (cause) { return [error("invalid_name", String(cause), id)]; }

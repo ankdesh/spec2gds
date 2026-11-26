@@ -350,6 +350,12 @@ class SpecPackage:
         except (ValueError, pydantic.ValidationError) as exc:
             diagnostics.append(f"Invalid channel annotations: {exc}")
 
+        try:
+            from .fsm import validate_annotations
+            validate_annotations(self.manifest, self.files)
+        except (ValueError, pydantic.ValidationError) as exc:
+            diagnostics.append(f"Invalid FSM: {exc}")
+
         diagnostics.extend(_reference_diagnostics(self.manifest, self.files))
         return sorted(set(diagnostics))
 

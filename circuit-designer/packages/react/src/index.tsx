@@ -87,7 +87,9 @@ export type CircuitCanvasContextTarget =
   | { kind: "net"; netId: string }
   | { kind: "route-segment"; netId: string; segmentId: string }
   | { kind: "route-vertex"; netId: string; vertexId: string; vertexKind: "bend" | "junction" }
-  | { kind: "cycle-edge"; edgeId: string };
+  | { kind: "cycle-edge"; edgeId: string }
+  | { kind: "fsm-state"; stateId: string }
+  | { kind: "fsm-transition"; stateId: string; transitionId: string };
 
 export interface CircuitCanvasContextMenuRequest {
   target: CircuitCanvasContextTarget;
@@ -1203,3 +1205,5 @@ function diffElementStatus(
   for (const netId of diff.connections_changed) nets[netId] = "changed";
   return { nodes, nets };
 }
+
+export { FsmEditor, FsmInspector, FsmSettings, type FsmSelection } from "./FsmEditor";

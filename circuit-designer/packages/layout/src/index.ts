@@ -12,6 +12,8 @@ import { clone, effectiveCircuitTiming, projectDocument, reanchorRouteEndpoints,
 import { routeOrthogonalNets, routeIntersectsGeometry, type RouteObstacle, type RouteRequest } from "./router";
 
 export * from "./router";
+export * from "./fsm";
+export * from "./fsm-drawing";
 export * from "./worker-protocol";
 export * from "./worker-client";
 

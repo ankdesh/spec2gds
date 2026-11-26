@@ -7,6 +7,17 @@ export type ParameterDefinition =
 export type JsonScalar = string | number | boolean | null;
 export type ParameterValue = string | number | boolean;
 export type NetEndpoint = InstanceNetEndpoint | BoundaryNetEndpoint;
+export type FsmGuard =
+  | {
+      kind: "compare";
+      port: string;
+      op: "==" | "!=" | "<" | "<=" | ">" | ">=";
+      value: string;
+    }
+  | {
+      kind: "and" | "or" | "not";
+      terms: FsmGuard[];
+    };
 export type CircuitOperation =
   | AddComponentOperation
   | UpdateComponentOperation
@@ -33,7 +44,8 @@ export type CircuitOperation =
   | SetClockDomainOperation
   | RemoveClockDomainOperation
   | SetSubjectClockDomainOperation
-  | SetDocumentLabelOperation;
+  | SetDocumentLabelOperation
+  | SetFsmOperation;
 export type AddComponentOperation = OperationBase & {
   operation_id: NonEmptyString;
   type: "add_component";
@@ -232,6 +244,8 @@ export interface CircuitDocument {
   design: CircuitDesign;
   layout: CircuitLayout;
   timing?: CircuitTimingV1;
+  fsm?: FsmDraftValue;
+  fsm_interface?: FsmInterface;
 }
 export interface ComponentDefinition {
   id: Slug;
@@ -413,6 +427,51 @@ export interface CycleEdgeMarkerV1 {
   next_stage_label?: NonEmptyString;
   locked: boolean;
 }
+export interface FsmDraftValue {
+  graph: FsmGraph;
+  points: {
+    [k: string]: FsmPoint;
+  };
+}
+export interface FsmGraph {
+  version: 1;
+  reset_state: string;
+  clock: string;
+  reset: string;
+  reset_active: 0 | 1;
+  reset_mode: "sync" | "async";
+  defaults: {
+    [k: string]: string;
+  };
+  states: {
+    [k: string]: FsmState;
+  };
+}
+export interface FsmState {
+  name: string;
+  transitions: FsmTransition[];
+}
+export interface FsmTransition {
+  id: string;
+  target: string;
+  guard: FsmGuard | null;
+  outputs: {
+    [k: string]: string;
+  };
+}
+export interface FsmPoint {
+  x: number;
+  y: number;
+}
+export interface FsmInterface {
+  ports: {
+    id: string;
+    direction: "in" | "out";
+    width: number;
+  }[];
+  active_sv: boolean;
+  errors: string[];
+}
 export interface CircuitSnapshot {
   revision: NonEmptyString;
   document: CircuitDocument;
@@ -482,6 +541,11 @@ export interface SetDocumentLabelOperation {
   operation_id: string;
   type: "set_document_label";
   label: string;
+}
+export interface SetFsmOperation {
+  operation_id: Slug;
+  type: "set_fsm";
+  value: FsmDraftValue | null;
 }
 export interface CircuitChangeResult {
   status: "accepted" | "rejected" | "conflict" | "locked" | "provider_failed";

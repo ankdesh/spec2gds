@@ -173,7 +173,7 @@ class DocumentSection(pydantic.BaseModel):
     narrative: list[dict[str, typing.Any]] = pydantic.Field(default_factory=list)
     content_sections: list[EntityContentSection] = pydantic.Field(default_factory=list)
     available_section_types: list[AvailableSectionType] = pydantic.Field(default_factory=list)
-    implementation_kind: typing.Literal["sv", "internal_design", "missing"] | None = None
+    implementation_kind: typing.Literal["sv", "internal_design", "fsm", "missing"] | None = None
     preview_mode: typing.Literal["interface", "design"] | None = None
 
 
@@ -1121,7 +1121,7 @@ def build_document_projection(
             level=2,
             eyebrow="Composite component" if component.ref.entity_id in composition else "Component",
             entity_ref=component.ref,
-            implementation_kind="internal_design" if component.ref.entity_id in composition else
+            implementation_kind="fsm" if revision.fsm(component.ref.entity_id) is not None else "internal_design" if component.ref.entity_id in composition else
                 "sv" if any(item.section_type == "sv" and item.payload.get("usage", "implementation") == "implementation" and item.payload.get("content", "").strip() for item in content_sections) else "missing",
             preview_mode="design" if component.ref.entity_id in composition else "interface",
             facts=facts,

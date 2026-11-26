@@ -256,6 +256,9 @@ class LowLevelSpecApi:
         """Return the design composing a component, when one is assigned."""
         return self._revision.internal_design(reference)
 
+    def fsm(self, component_id: str):
+        return self._revision.fsm(component_id)
+
     def boundary_interface(self, reference: DesignIR | EntityRef) -> ComponentIR | DesignIR:
         """Read the single interface used by a standalone or internal Design."""
         from spec2gds.spec.spec_format.design_interfaces import boundary_interface

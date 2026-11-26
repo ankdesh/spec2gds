@@ -346,6 +346,15 @@ class SpecRevision:
         """Return a defensive typed narrative copy for display or serialization."""
         return NarrativeDocument.model_validate_json(self._narrative_json)
 
+    def fsm(self, component_id: str):
+        """Return the Component FSM from this immutable source revision."""
+        from .fsm import read
+        return read(self._files, component_id)
+
+    def fsm_layout(self, component_id: str):
+        from .fsm import layout
+        return layout(self._files, component_id)
+
     def to_package(self) -> SpecPackage:
         """Materialize a mutable package only for transaction working copies or saving."""
         return SpecPackage(

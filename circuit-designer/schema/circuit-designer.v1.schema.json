@@ -893,6 +893,12 @@
         },
         "timing": {
           "$ref": "#/$defs/CircuitTimingV1"
+        },
+        "fsm": {
+          "$ref": "#/$defs/FsmDraftValue"
+        },
+        "fsm_interface": {
+          "$ref": "#/$defs/FsmInterface"
         }
       }
     },
@@ -1955,6 +1961,9 @@
         },
         {
           "$ref": "#/$defs/SetDocumentLabelOperation"
+        },
+        {
+          "$ref": "#/$defs/SetFsmOperation"
         }
       ]
     },
@@ -2474,6 +2483,277 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 200
+        }
+      }
+    },
+    "FsmGuard": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "port",
+            "op",
+            "value"
+          ],
+          "properties": {
+            "kind": {
+              "const": "compare"
+            },
+            "port": {
+              "type": "string"
+            },
+            "op": {
+              "enum": [
+                "==",
+                "!=",
+                "<",
+                "<=",
+                ">",
+                ">="
+              ]
+            },
+            "value": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "terms"
+          ],
+          "properties": {
+            "kind": {
+              "enum": [
+                "and",
+                "or",
+                "not"
+              ]
+            },
+            "terms": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FsmGuard"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "FsmTransition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "target",
+        "guard",
+        "outputs"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "target": {
+          "type": "string"
+        },
+        "guard": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/FsmGuard"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "outputs": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "FsmState": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "transitions"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "transitions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FsmTransition"
+          }
+        }
+      }
+    },
+    "FsmPoint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "x",
+        "y"
+      ],
+      "properties": {
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        }
+      }
+    },
+    "FsmGraph": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "reset_state",
+        "clock",
+        "reset",
+        "reset_active",
+        "reset_mode",
+        "defaults",
+        "states"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "reset_state": {
+          "type": "string"
+        },
+        "clock": {
+          "type": "string"
+        },
+        "reset": {
+          "type": "string"
+        },
+        "reset_active": {
+          "enum": [
+            0,
+            1
+          ]
+        },
+        "reset_mode": {
+          "enum": [
+            "sync",
+            "async"
+          ]
+        },
+        "defaults": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "states": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/FsmState"
+          }
+        }
+      }
+    },
+    "FsmDraftValue": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "graph",
+        "points"
+      ],
+      "properties": {
+        "graph": {
+          "$ref": "#/$defs/FsmGraph"
+        },
+        "points": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/FsmPoint"
+          }
+        }
+      }
+    },
+    "FsmInterface": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ports",
+        "active_sv",
+        "errors"
+      ],
+      "properties": {
+        "ports": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "direction",
+              "width"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "direction": {
+                "enum": [
+                  "in",
+                  "out"
+                ]
+              },
+              "width": {
+                "type": "integer"
+              }
+            }
+          }
+        },
+        "active_sv": {
+          "type": "boolean"
+        },
+        "errors": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "SetFsmOperation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "operation_id",
+        "type",
+        "value"
+      ],
+      "properties": {
+        "operation_id": {
+          "$ref": "#/$defs/Slug"
+        },
+        "type": {
+          "const": "set_fsm"
+        },
+        "value": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/FsmDraftValue"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       }
     }

@@ -369,6 +369,14 @@ class DeleteSection:
 
 
 @dataclass(frozen=True)
+class SetFsm:
+    component: EntityRef
+    graph: dict | None
+    points: dict
+    retain_reference: bool = False
+
+
+@dataclass(frozen=True)
 class SetSectionUsage:
     """Explicitly retain an SV Section as implementation or reference text."""
 
@@ -432,6 +440,7 @@ EditOperation = typing.Union[
     RemoveAsset,
     UpsertSection,
     DeleteSection,
+    SetFsm,
     SetSectionUsage,
     UpsertCircuitLayout,
     UpsertCircuitTiming,
@@ -469,6 +478,13 @@ class SpecEditTransaction:
         except (KeyError, ValueError, SpecValidationError, etree.LxmlError) as exc:
             diagnostics = exc.diagnostics if isinstance(exc, SpecValidationError) else (str(exc),)
             return EditResult(revision=None, diagnostics=tuple(diagnostics))
+        from .fsm import diagnostics as fsm_diagnostics
+        for operation in self.operations:
+            if isinstance(operation, SetFsm) and operation.graph is not None:
+                component = next_revision.resolve(operation.component)
+                errors, _ = fsm_diagnostics(component, next_revision.fsm(operation.component.entity_id))
+                if errors:
+                    return EditResult(revision=None, diagnostics=tuple(errors))
         interface_edits = (AddComponentPort, UpdateComponentPort, RenameComponentPort,
                            DeleteComponentPort, UpdateParameter, DeleteParameter)
         changed_components = {op.component.entity_id for op in self.operations if isinstance(op, interface_edits)}
@@ -732,6 +748,15 @@ def _apply_operation(package: SpecPackage, operation: EditOperation) -> EntityRe
                     raise ValueError("Every ports payload item must be an object.")
                 upsert_component_port(root, value)
             package.add_document("component", _serialize(root))
+    elif isinstance(operation, SetFsm):
+        from .fsm import Fsm, retain_sv, write
+        _assert_local(package, operation.component)
+        if operation.component.entity_kind != "component":
+            raise ValueError("Select a Component for the FSM.")
+        graph = Fsm.model_validate(operation.graph) if operation.graph is not None else None
+        if graph is not None and operation.retain_reference:
+            retain_sv(package, operation.component)
+        write(package, operation.component, graph, operation.points)
     elif isinstance(operation, SetSectionUsage):
         set_section_usage(package, operation.parent, operation.section_id, operation.usage)
     elif isinstance(operation, DeleteSection):
@@ -761,6 +786,9 @@ def _delete_document(package: SpecPackage, ref: EntityRef) -> None:
     if entry is None:
         raise KeyError(f"Unknown document entity: {ref.entity_id}")
     delete_sections_for_parent(package, ref)
+    if ref.entity_kind == "component":
+        from .fsm import write
+        write(package, ref, None, {})
     package.files.pop(entry.path, None)
     package.manifest = package.manifest.model_copy(
         update={"documents": [item for item in package.manifest.documents if item.entity_id != ref.entity_id]}
@@ -944,6 +972,8 @@ def _rename_component_port(package: SpecPackage, operation: RenameComponentPort)
     port_name = _child(target, "name")
     assert port_name is not None
     port_name.text = operation.new_name
+    from .fsm import rename_port
+    rename_port(package, operation.component, operation.old_name, operation.new_name)
     for node in component_root.xpath(".//*[local-name()='physicalPort']/*[local-name()='name']"):
         if (node.text or "").strip() == operation.old_name:
             node.text = operation.new_name

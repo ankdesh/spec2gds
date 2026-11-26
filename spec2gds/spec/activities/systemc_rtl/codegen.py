@@ -174,6 +174,8 @@ class _Assembler:
         return "spec_design_" + _name(design.ref.entity_id, "design")
 
     def _emit_component(self, component: ComponentIR) -> None:
+        if self.spec.low.fsm(component.ref.entity_id) is not None:
+            raise ValueError("Cycle-accurate SystemC does not support Components with FSM implementations.")
         key = component.ref.entity_id
         if key in self.done:
             return

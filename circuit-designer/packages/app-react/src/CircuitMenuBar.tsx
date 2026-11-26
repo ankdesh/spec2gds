@@ -36,6 +36,8 @@ export interface CircuitMenuBarProps {
   dismissVersion?: number;
   onOpenChange?: (open: boolean) => void;
   sourceBound?: boolean;
+  fsmMode?: boolean;
+  createFsmAvailable?: boolean;
   sourceSaveLabel?: string;
   createInternalDesignHint?: string;
   tools: CircuitToolContribution[];
@@ -43,23 +45,36 @@ export interface CircuitMenuBarProps {
   onRunTool: (toolId: string) => void;
 }
 
-export function CircuitMenuBar({ bindings, inspectorOpen, timingOverlayVisible, proposalCount, isActionEnabled, onAction, dismissVersion, onOpenChange, sourceBound, sourceSaveLabel, createInternalDesignHint, tools, toolsEnabled, onRunTool }: CircuitMenuBarProps) {
+export function CircuitMenuBar({ bindings, inspectorOpen, timingOverlayVisible, proposalCount, isActionEnabled, onAction, dismissVersion, onOpenChange, sourceBound, sourceSaveLabel, createInternalDesignHint, fsmMode, createFsmAvailable, tools, toolsEnabled, onRunTool }: CircuitMenuBarProps) {
   const [openMenu, setOpenMenu] = useState<string>();
   const rootRef = useRef<HTMLElement>(null);
-  const effectiveMenus = useMemo(() => menus.filter((menu) => menu.id !== "tools" || tools.length).map((menu) => ({
+  const fsmEntries: Record<string, MenuDefinition["entries"]> = {
+    edit: [action("begin-edit"), action("add-fsm-state"), action("set-fsm-reset"), { kind: "separator" },
+      action("undo"), action("redo"), action("delete-selection"), action("remove-fsm"), { kind: "separator" }, action("open-preferences")],
+    connect: [action("add-fsm-transition"), action("raise-fsm-priority"), action("lower-fsm-priority")],
+    route: [action("arrange-all")],
+    selection: [action("clear-selection"), action("center-selection")],
+    view: menus.find(menu => menu.id === "view")!.entries.filter(entry => entry.kind !== "action" || entry.commandId !== "toggle-timing-overlay"),
+  };
+  const effectiveMenus = useMemo(() => menus.filter((menu) => (menu.id !== "tools" || tools.length) && (!fsmMode || !["components", "timing", "tools"].includes(menu.id))).map((menu) => ({
     ...menu,
-    entries: menu.id === "tools" ? toolMenuEntries(tools) : menu.entries.map((entry) => entry.kind === "action" && entry.commandId === "create-internal-design"
+    entries: menu.id === "tools" ? toolMenuEntries(tools) : (fsmMode && fsmEntries[menu.id] ? fsmEntries[menu.id]
+      : menu.id === "edit" && createFsmAvailable ? [...menu.entries.slice(0, 2), action("create-fsm"), ...menu.entries.slice(2)] : menu.entries).map((entry) => entry.kind === "action" && entry.commandId === "create-internal-design"
       ? { ...entry, description: createInternalDesignHint ?? definitions.get("create-internal-design")?.description }
       : entry.kind === "action" && entry.commandId === "save-document" && sourceBound
       ? { ...entry, label: sourceSaveLabel ?? "Save to Spec" }
       : entry.kind === "action" && entry.commandId === "toggle-inspector"
       ? { ...entry, checked: inspectorOpen, checkType: "checkbox" as const }
+      : entry.kind === "action" && entry.commandId === "arrange-all" && fsmMode
+      ? { ...entry, label: "Arrange all" }
+      : entry.kind === "action" && entry.commandId === "fit-circuit" && fsmMode
+      ? { ...entry, label: "Fit FSM" }
       : entry.kind === "action" && entry.commandId === "toggle-timing-overlay"
       ? { ...entry, checked: timingOverlayVisible, checkType: "checkbox" as const }
       : entry.kind === "action" && entry.commandId === "review-proposals"
         ? { ...entry, status: proposalCount ? String(proposalCount) : undefined }
         : entry),
-  })), [inspectorOpen, timingOverlayVisible, proposalCount, sourceBound, sourceSaveLabel, createInternalDesignHint, tools]);
+  })), [inspectorOpen, timingOverlayVisible, proposalCount, sourceBound, sourceSaveLabel, createInternalDesignHint, tools, fsmMode, createFsmAvailable]);
   const close = () => { setOpenMenu(undefined); onOpenChange?.(false); };
   const setOpen = (id: string | undefined) => { setOpenMenu(id); onOpenChange?.(Boolean(id)); };
 

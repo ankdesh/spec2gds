@@ -446,7 +446,18 @@ export class CircuitDesignerService {
   // preview/commit below can still reject its translation into owner semantics.
   private async sourceCandidate(documentId: string, body: SourceCommitBody) {
     const stored = this.sourceBinding(documentId);
-    if (!stored.binding.writable) throw new CircuitBackendError("validation_failed", stored.binding.message ?? "Source projection is read-only.");
+    const fsmOnly = body.batch.operations.every(item => item.type === "set_fsm");
+    const hasFsmEdit = body.batch.operations.some(item => item.type === "set_fsm");
+    const capabilities = stored.binding.capabilities;
+    if (hasFsmEdit && (!fsmOnly || !capabilities.some(item => item === "fsm" || item === "create-fsm"))) {
+      throw new CircuitBackendError("validation_failed", "Save FSM changes separately on an editable Component.");
+    }
+    if (!stored.binding.writable && !(fsmOnly && capabilities.includes("create-fsm"))) {
+      throw new CircuitBackendError("validation_failed", stored.binding.message ?? "Source projection is read-only.");
+    }
+    if (capabilities.includes("fsm") && !fsmOnly) {
+      throw new CircuitBackendError("validation_failed", "Select an FSM graph edit.");
+    }
     const lease = await this.backend.getLease(documentId);
     if (!lease || lease.lease_id !== body.lease_id) throw new CircuitBackendError("lock_conflict", "The edit lease is missing or expired.");
     const preview = await this.backend.preview(documentId, body.batch);
@@ -476,7 +487,7 @@ export class CircuitDesignerService {
       throw new CircuitBackendError("lock_conflict", "The editing lease changed. Review the current lock before taking over.", [], { document_id: documentId, lease: current });
     }
     const stored = replacement ?? this.pendingSourceBindings.get(documentId) ?? this.sourceBinding(documentId);
-    if (!stored.binding.writable && !stored.binding.capabilities.includes("create-internal-design")) throw new CircuitBackendError("validation_failed", "This Circuit is read-only.");
+    if (!stored.binding.writable && !stored.binding.capabilities.some(item => item === "create-internal-design" || item === "create-fsm")) throw new CircuitBackendError("validation_failed", "This Circuit is read-only.");
     const resolved = stored.binding.pending_internal_design
       ? await stored.provider.transition(stored.binding, "discard", `recover:${request.expected_lease_id}`)
       : await stored.provider.resolve(stored.binding);
