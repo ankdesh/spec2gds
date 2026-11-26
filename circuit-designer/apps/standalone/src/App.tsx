@@ -3,7 +3,11 @@ import { CircuitDesignerApp, linkedCircuitDocumentId, type CircuitToolContributi
 import { HttpCircuitDesignerBackend } from "@spec2gds/circuit-client-http";
 import { BrowserLogger } from "@spec2gds/observability/browser";
 import { createBrowserFileAdapter, createBrowserPreferencesAdapter, createHttpSourceAdapter } from "./browser-adapters";
-import { assistantUrl, resolveAssistantLinks } from "./assistant-links";
+import { assistantUrl, resolveAssistantLinks, type AssistantLinkConfig } from "./assistant-links";
+
+type ServiceDirectory = NonNullable<AssistantLinkConfig["directory"]> & {
+  services?: { spec_catalog?: { ui_url?: string } };
+};
 
 /** Browser composition for the reusable Circuit Designer application shell. */
 export function App() {
@@ -18,14 +22,18 @@ export function App() {
     origin: window.location.origin,
     hostname: window.location.hostname,
   }), [apiBase]);
-  const [assistantLinks, setAssistantLinks] = useState(() => resolveAssistantLinks(linkConfig));
+  const [directory, setDirectory] = useState<ServiceDirectory>();
   useEffect(() => {
     let active = true;
     void fetch(`${apiBase}/services`).then(async response => {
-      if (response.ok && active) setAssistantLinks(resolveAssistantLinks({ ...linkConfig, directory: await response.json() }));
+      if (!response.ok) return;
+      const value = await response.json();
+      if (active) setDirectory(value);
     }).catch(() => undefined);
     return () => { active = false; };
-  }, [apiBase, linkConfig]);
+  }, [apiBase]);
+  const assistantLinks = useMemo(() => resolveAssistantLinks({ ...linkConfig, directory }), [directory, linkConfig]);
+  const catalogUrl = directory?.services?.spec_catalog?.ui_url;
   const launch = useMemo(() => {
     const documentId = linkedCircuitDocumentId(window.location.search);
     return documentId ? { kind: "document" as const, documentId } : { kind: "new" as const };
@@ -49,7 +57,12 @@ export function App() {
       const opened = window.open(target, "_blank", "noopener,noreferrer");
       if (opened) opened.opener = null;
     },
-  }], [assistantLinks]);
+  }, ...(catalogUrl ? [{
+    id: "spec2gds.spec-catalog",
+    label: "Open Spec Catalog",
+    description: "Browse published Components in a new tab.",
+    run: () => { window.open(catalogUrl, "_blank", "noopener,noreferrer"); },
+  }] : [])], [assistantLinks, catalogUrl]);
   return <CircuitDesignerApp
     backend={backend}
     events={backend}

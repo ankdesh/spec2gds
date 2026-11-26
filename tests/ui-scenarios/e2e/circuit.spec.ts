@@ -25,6 +25,19 @@ async function launch(page: Page, stack: Stack, kind: string, id: string): Promi
   return launched;
 }
 
+test("@smoke opens the hosted Spec Catalog from Circuit Designer", async ({ page, stack }) => {
+  await stack.start("catalog");
+  await page.goto(stack.circuitUI);
+  await expect(page.getByTestId("circuit-canvas")).toBeVisible();
+  await page.getByRole("menuitem", { name: "Tools", exact: true }).click();
+  const [catalog] = await Promise.all([
+    page.context().waitForEvent("page"),
+    page.getByRole("menuitem", { name: "Open Spec Catalog", exact: true }).click(),
+  ]);
+  await expect(catalog).toHaveURL(`${stack.catalog}/`);
+  await expect(catalog.getByRole("heading", { name: "Spec Catalog", exact: true })).toBeVisible();
+});
+
 for (const theme of ["blueprint-slate", "obsidian"]) test(`visible Circuit actions connect, inspect timing and save in ${theme}`, async ({ page, stack }, info) => {
   await page.goto(stack.circuitUI);
   await expect(page.getByTestId("circuit-canvas")).toBeVisible();

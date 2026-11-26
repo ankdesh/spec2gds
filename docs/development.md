@@ -19,6 +19,7 @@ ai-assistant/                 DeepSeek Harness assistant product and UI
 ai-assistant/production/      Production lockfiles (spec2gds-web and spec2gds-headless)
 testplan-service/             Verification Planner service, domain, and static UI
 config/services.json          Shared service registry and port configuration
+config/serve-all.toml         Common combined launcher settings
 tests/                        Automated tests across all subsystems
 docs/                         Living technical documentation
 ```
@@ -38,6 +39,8 @@ The platform defines default bind addresses and ports in [`config/services.json`
 | **AI Assistant** | `6013` | `6013` | DeepSeek Harness conversation shell and flows |
 | **Log Viewer** | `6014` | `6014` | Real-time structured log viewer |
 | **Verification Planner** | `6016` | `6016` | Standalone verification planning and reference generation |
+| **Spec Catalog** | `6017` | `6017` | Published Component library |
+| **Tutorials** | `6018` | `6018` | Written guides and video library on loopback |
 
 ### Address precedence and launch options
 
@@ -56,10 +59,9 @@ uv run verification-planner --service-config config/services.json
 uv run spec2gds-log-viewer --service-config config/services.json --no-open
 ```
 
-Individual listeners also accept `--host` and `--public-host`. The combined
-launcher accepts `--host`, `--public-host`, `--spec-port`, `--circuit-port`,
-`--circuit-ui-port`, and `--assistant-port`. Circuit Designer's combined command
-uses `--ui-host`/`--ui-port` for its separate UI. Vite development and preview
+Individual listeners also accept `--host` and `--public-host`. Circuit Designer's
+standalone launch command uses `--ui-host` and `--ui-port` for its separate UI.
+Vite development and preview
 adapters consume product options before forwarding other arguments to Vite.
 Assistant adapters do the same before invoking the Harness.
 
@@ -70,12 +72,6 @@ Verification Planner keeps its default loopback bind. Shared service/UI
 listeners must agree in the configuration. Python reload workers read an
 importable per-run factory; endpoints are never transported in environment
 variables. Snapshots resolve relative storage paths before they are saved.
-
-The combined launcher starts only Spec Editor, Circuit Designer, and AI
-Assistant. `temp/TEMP_serve-all/` contains resolved snapshots, process identities,
-group IDs, effective endpoints, and logs. Stop and restart affect only recorded
-process groups. Untracked conflicts are reported with their address, port, and
-PID. A configuration change does not expand the stop target list.
 
 ---
 
@@ -118,18 +114,56 @@ scripts/setup-all.sh
 ```
 
 ### Combined Launcher
-Manage the combined services with `scripts/serve-all.sh`:
+Use `scripts/serve-all.sh` on Linux or WSL. It starts Spec Editor, Circuit Designer,
+AI Assistant, and Spec Catalog by default. Selecting `spec` or `circuit` also
+starts Spec Catalog and waits for it to be ready. In Circuit Designer, select
+**Tools → Open Spec Catalog** to browse published Components.
 
 ```bash
-# Start all services
 scripts/serve-all.sh start
 
-# Restart running services after code modifications
-scripts/serve-all.sh restart
+# Preview a selection and find available ports
+scripts/serve-all.sh start --services circuit,verification --port-range 6100-6120 --dry-run
 
-# Stop all background services
+# Start every service with automatic port assignment
+scripts/serve-all.sh start --services all --port-range 6100-6120
+
+scripts/serve-all.sh status
+scripts/serve-all.sh restart --services all --port-range 6100-6120
 scripts/serve-all.sh stop
 ```
+
+Edit [serve-all.toml](../config/serve-all.toml) for common settings or select a
+different file with `--launcher-config PATH`. Its relative paths start from its
+directory. Command-line settings override TOML settings. The launcher uses
+`--service-config` JSON and packaged defaults for detailed service settings.
+`--host` sets the bind address and `--public-host` sets the advertised host for
+wildcard listeners. Run `scripts/serve-all.sh --help` for the full list of service
+IDs and listener port flags.
+
+A port range is inclusive. The launcher reserves ports pinned by CLI or TOML
+first and assigns the other listeners in order, skipping occupied ports.
+Circuit Designer needs two ports. Without a range, the launcher checks the
+configured fixed ports. The launcher prints the effective browser URLs.
+
+Run records, resolved configuration, and logs are under `temp/TEMP_serve-all/`.
+`status` returns a nonzero exit code when a recorded listener is unhealthy or
+there are no records. Stop and restart act only on recorded process groups.
+Restart reads the settings for the current command. Put settings in TOML to
+reuse them across starts and restarts.
+
+### Host the tutorials
+
+```bash
+scripts/serve-all.sh start --services tutorials
+scripts/serve-all.sh restart --services tutorials \
+  --video-release temp/TEMP_tutorial_videos/my-run/release
+```
+
+Open the printed Tutorials URL. The landing page links to the written guides
+and, when configured, the video library. Pass the existing `release/` directory
+from the video production pipeline. Both use the same port. To make the
+tutorials available over the LAN, use `--host 0.0.0.0` and open the advertised URL.
 
 ---
 

@@ -72,15 +72,14 @@ Install these tools before setting up the repository:
 - Python 3.12 or newer and [`uv`](https://docs.astral.sh/uv/);
 - Node.js 24.2+ for the combined stack (Circuit alone requires 24+;
   Assistant alone also supports 22.19+ in the 22.x line);
-- `setsid`, which the combined launcher uses to manage process groups;
-- `lsof`, which the launcher uses when stopping untracked default-port
-  listeners; and
+- `lsof`, which the combined launcher uses to verify listener processes and
+  report port conflicts; and
 - GNU Make and Verilator 5.x when running the complete Python/RTL test suite.
 
 `uv` creates and manages the root `.venv`; the AI Assistant is a Node/Harness
 product and has no Python environment.
-The combined `scripts/serve-all.sh` launcher targets Linux or WSL because it
-uses `setsid` and other Unix process-management commands.
+The combined `scripts/serve-all.sh` launcher targets Linux or WSL. It uses
+`/proc` to identify the processes it starts.
 
 ## Set up and run everything
 
@@ -122,7 +121,9 @@ scripts/serve-all.sh start --public-host 192.168.1.50
 
 Services bind to `0.0.0.0` by default. If the host firewall is enabled, allow
 the configured TCP ports for LAN access. Run snapshots, logs, and process records are under
-`temp/TEMP_serve-all/`. Verification Planner and the log viewer start separately.
+`temp/TEMP_serve-all/`. To include Verification Planner, Log Viewer, and
+Tutorials, use `--services all`. To choose services, assign ports from a range,
+or host a tutorial video release, see the [combined launcher guide](docs/development.md#combined-launcher).
 
 ```bash
 scripts/serve-all.sh stop
@@ -164,8 +165,8 @@ Designer preferences are saved in the browser. Existing standalone Circuits,
 Test Plans, and Assistant conversations remain shared when deliberately opened.
 This environment has no designer accounts or authentication.
 
-Verification Planner still starts separately. Use `--host 0.0.0.0` with its
-command when it must accept LAN connections.
+Verification Planner can also start independently. Use `--host 0.0.0.0` when
+it must accept LAN connections.
 
 The commands above use the tracked defaults in `config/services.json`. See
 the [Development Guide](docs/development.md#2-shared-service-configuration) before using different
@@ -177,9 +178,10 @@ The combined spec2hw launcher, its applications, and the Spec Catalog service re
 [`config/services.json`](config/services.json).
 It contains the bind host, port, and base path for each service and UI,
 including `spec_editor.dev_ui`, `spec_catalog`, `verification_planner`, and `logging.viewer`.
-Precedence is **command line → configuration file → defaults**. Select an
-alternate file with `--service-config PATH`. Omitted fields use the shared
-packaged defaults. An explicitly selected missing file or invalid value fails startup.
+For the combined launcher, use [serve-all.toml](config/serve-all.toml) for common
+options. The command line takes precedence over TOML. Use `--service-config PATH`
+to select a detailed JSON file. Omitted fields use the shared packaged defaults.
+An explicitly selected missing file or invalid value fails startup.
 
 ```bash
 scripts/serve-all.sh start --service-config "$PWD/config/services.json" \
@@ -187,7 +189,7 @@ scripts/serve-all.sh start --service-config "$PWD/config/services.json" \
   --circuit-ui-port 6422 --assistant-port 6423 --catalog-port 6427
 ```
 
-The combined launcher also accepts `--host` for its five listeners. Individual
+The combined launcher also accepts `--host` for the selected listeners. Individual
 listeners accept `--host`, `--port`, `--public-host`, and `--service-config`.
 A Spec service or Assistant override updates its service and UI addresses together.
 Their configured service/UI listener fields must agree. Circuit Designer keeps
