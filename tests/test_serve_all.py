@@ -129,6 +129,23 @@ assistant = 6858
     assert "--no-open" in launcher.command_for("assistant", launch, {}, tmp_path / "resolved.json")
 
 
+@pytest.mark.parametrize(("spec_host", "host_override", "expected_bind", "expected_browser_host"), [
+    (None, None, "0.0.0.0", "design.test"),
+    ("127.0.0.2", None, "127.0.0.2", "127.0.0.2"),
+    ("127.0.0.2", "127.0.0.1", "127.0.0.1", "127.0.0.1"),
+])
+def test_tutorials_use_spec_editor_host(tmp_path, spec_host, host_override, expected_bind, expected_browser_host):
+    settings = {"public_host": "design.test"}
+    if spec_host is not None:
+        settings["spec_editor"] = {surface: {"host": spec_host} for surface in ("service", "ui")}
+    path = tmp_path / "services.json"
+    path.write_text(json.dumps(settings))
+    launch = launcher.read_options(argparse.Namespace(services="tutorials", service_config=path, host=host_override))
+    endpoint = launcher.LISTENERS["tutorials"].endpoint(launch.config)
+    assert endpoint["host"] == expected_bind
+    assert launcher.endpoint_url(endpoint, launch.config["public_host"]) == f"http://{expected_browser_host}:6018"
+
+
 def test_range_skips_occupied_and_reserves_fixed_ports(tmp_path):
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
@@ -175,7 +192,7 @@ def test_retries_with_a_fresh_snapshot_after_bind_race(tmp_path, monkeypatch):
         original(child, record, endpoint)
 
     monkeypatch.setattr(launcher, "wait_ready", wait_ready)
-    launch = launcher.read_options(argparse.Namespace(services="tutorials", port_range="42000-42030"))
+    launch = launcher.read_options(argparse.Namespace(services="tutorials", host="127.0.0.1", port_range="42000-42030"))
     try:
         launcher.start(launch)
         old, new = attempts

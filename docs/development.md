@@ -40,7 +40,7 @@ The platform defines default bind addresses and ports in [`config/services.json`
 | **Log Viewer** | `6014` | `6014` | Real-time structured log viewer |
 | **Verification Planner** | `6016` | `6016` | Standalone verification planning and reference generation |
 | **Spec Catalog** | `6017` | `6017` | Published Component library |
-| **Tutorials** | `6018` | `6018` | Written guides and video library on loopback |
+| **Tutorials** | `6018` | `6018` | Written guides and video library |
 
 ### Address precedence and launch options
 
@@ -162,8 +162,9 @@ scripts/serve-all.sh restart --services tutorials \
 
 Open the printed Tutorials URL. The landing page links to the written guides
 and, when configured, the video library. Pass the existing `release/` directory
-from the video production pipeline. Both use the same port. To make the
-tutorials available over the LAN, use `--host 0.0.0.0` and open the advertised URL.
+from the video production pipeline. Both use the same port. Tutorials uses
+the Spec Editor bind address and the same advertised host. With the default
+settings, open the printed URL from another machine on the LAN.
 
 ---
 

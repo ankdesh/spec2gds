@@ -231,7 +231,10 @@ def read_options(args: argparse.Namespace) -> Launch:
         overrides["spec_editor"]["spec_root"] = str(spec_root)
     config = resolve_config(file_option("service_config"), overrides=overrides)
     config["tutorials"]["listener"] = {
-        "scheme": "http", "base_path": "", "host": host or "127.0.0.1", "port": fixed.get("tutorials", 6018),
+        "scheme": "http",
+        "base_path": "",
+        "host": config["spec_editor"]["service"]["host"],
+        "port": fixed.get("tutorials", 6018),
     }
     root = Path(config["spec_editor"]["spec_root"])
     if ("spec" in selected or spec_root is not None and "assistant" in selected) and not root.is_dir():
