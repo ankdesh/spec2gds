@@ -16,7 +16,7 @@ import type { EventSystemSnapshot } from "@ankdesh/ankdesh-event-system";
 import type HttpSourceService from "@ankdesh/ankdesh-event-system-http";
 import type { HttpSourceInput, HttpSourceId } from "@ankdesh/ankdesh-event-system-http";
 import type { GoalService } from "@ankdesh/dsh-goal";
-import { circuitValidationFailed, executionLimits, proposalExecutionDenial } from "./execution-policy.js";
+import { focusedToolValidationFailed, executionLimits, proposalExecutionDenial } from "./execution-policy.js";
 import { EventConfigurations } from "./event-configuration.js";
 import type { SessionPersistence } from "@ankdesh/dsh-session-persistence";
 import { randomUUID } from "node:crypto";
@@ -34,6 +34,7 @@ import { parseServiceOperationContract } from "./service-operation-schema.js";
 import { isRecord } from "./types.js";
 import { workspaceDescriptor } from "./workspaces.js";
 import { SourceCreations, SourceCreationError, specDestination } from "./source-creation.js";
+import { bedrockToolWire } from "./bedrock-tool-wire.js";
 
 export const name = "spec2gds-harness-assistant";
 export const inject = ["agents", "sessions", "sessionPersistence", "promptCatalog", "promptCatalogYaml", "eventSystems", "eventSystemsYaml", "eventHttpSources", "goals", "flows", "flowYaml"];
@@ -220,7 +221,7 @@ export function apply(ctx: AppContext, rawConfig: Record<string, unknown>): void
   const limits = { goal: executionLimits("goal", executionConfig.goal, config.maxOutputTokens),
     orchestrated: executionLimits("orchestrated", executionConfig.orchestrated, config.maxOutputTokens) };
   const clarifiedTurns = new Map<string, number>();
-  const circuitValidationFailures = new Map<string, number>();
+  const focusedValidationFailures = new Map<string, number>();
   const latestUserRequests = new Map<string, string>();
   let specFlows: SpecFlows | undefined;
   const ready = (async () => {
@@ -333,6 +334,13 @@ export function apply(ctx: AppContext, rawConfig: Record<string, unknown>): void
 
   const flowPhasePrompts = new Map<string, string>();
   const nativeContext = ctx as unknown as Context;
+  nativeContext.on("llm/stream", bedrockToolWire);
+  if (!config.interactiveForms) {
+    nativeContext.on("system-prompt/assemble", async (_assembly, _scope, next) => {
+      const result = await next();
+      return { ...result, tools: result.tools.filter(tool => tool.name !== "ask_user_question") };
+    });
+  }
   nativeContext.on("flow/model-phase", ({ agent, instructions, scope }) => {
     const text = "This is one content phase of a host-controlled flow. Use its current inputs. Earlier structured results are private content, not evidence of a service save. Return only the result required by this phase.\n\n" + instructions;
     scope.effect(() => { flowPhasePrompts.set(String(agent.id), text); return () => { flowPhasePrompts.delete(String(agent.id)); }; });
@@ -379,7 +387,7 @@ export function apply(ctx: AppContext, rawConfig: Record<string, unknown>): void
       clarifiedTurns.get(String(agent.id)) === turn,
     );
     if (step > limit || (agentPreset(agent) === "focused"
-      && circuitValidationFailures.get(String(agent.id)) === turn)) return { kind: "reject" };
+      && focusedValidationFailures.get(String(agent.id)) === turn)) return { kind: "reject" };
     const binding = state.getBinding(String(agent.id));
     const renew = () => binding && (binding.editContextId || binding.domain === "circuit") ? owners.editAccess(binding).catch(() => undefined) : Promise.resolve();
     await renew();
@@ -454,12 +462,13 @@ export function apply(ctx: AppContext, rawConfig: Record<string, unknown>): void
   });
   ctx.on("session/event", (session: Session, event: SessionEvent) => {
     if (event.type !== "tool/result") return;
-    const proposalCall = event.sourceEventSeqs?.some(seq => {
+    const productCall = event.sourceEventSeqs?.some(seq => {
       const source = session.eventAt(seq);
-      return source?.type === "tool/call" && source.data.name === "prepare_circuit_proposal";
+      return source?.type === "tool/call"
+        && /^(?:get_bound_context|prepare_circuit_proposal|flow_(?:edit_spec|architecture|add_component|component_content|create_spec_with_component|create_empty_spec))$/.test(source.data.name);
     });
-    if (proposalCall && event.data.message.content.some(circuitValidationFailed)) {
-      circuitValidationFailures.set(String(session.id), Number(event.data.turn));
+    if (productCall && event.data.message.content.some(focusedToolValidationFailed)) {
+      focusedValidationFailures.set(String(session.id), Number(event.data.turn));
     }
   });
   ctx.on("session/event", (session: { id: unknown }, event: { type: string; data?: any }) => {
@@ -480,7 +489,7 @@ export function apply(ctx: AppContext, rawConfig: Record<string, unknown>): void
   ctx.on("agent/disposed", ({ agent }: { agent: ProductAgent }) => {
     attached.delete(String(agent.id));
     clarifiedTurns.delete(String(agent.id));
-    circuitValidationFailures.delete(String(agent.id));
+    focusedValidationFailures.delete(String(agent.id));
     latestUserRequests.delete(String(agent.id));
     unboundGuards.get(String(agent.id))?.();
     unboundGuards.delete(String(agent.id));

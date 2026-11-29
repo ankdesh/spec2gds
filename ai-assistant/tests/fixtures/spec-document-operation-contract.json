@@ -1,9 +1,32 @@
 {
   "schema_version": 1,
-  "digest": "sha256:9983337302a83efd99917abc9714692ea4d53dcf8f4d4ba84ed3341e954c990a",
+  "digest": "sha256:1f84472c789d21fe116a4a8d9d7b9dc9661dea3bfca1affb5e8c57f80d242dcd",
   "operation_schema": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "operation_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "type": {
+            "const": "set_document_title"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The new title of the currently bound Spec."
+          }
+        },
+        "required": [
+          "operation_id",
+          "type",
+          "title"
+        ],
+        "additionalProperties": false
+      },
       {
         "type": "object",
         "properties": {
@@ -22,6 +45,9 @@
             ]
           },
           "name": {
+            "type": "string"
+          },
+          "vlnv": {
             "type": "string"
           },
           "instances": {

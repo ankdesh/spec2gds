@@ -191,7 +191,7 @@ export function writeBedrockPatchFile(
       id: "llm-pi-ai",
       config: {
         providers: {
-          "amazon-bedrock": {},
+          "amazon-bedrock": { retryPolicy: { mode: "normal", maxRetries: 0 } },
         },
       },
     },
@@ -568,6 +568,7 @@ export class CaseHarnessStack {
       {
         PATH: `${nodeDir}:${process.env.PATH ?? ""}`,
         SPEC2GDS_TEST_PATCH: this.patchPath,
+        AWS_MAX_ATTEMPTS: "1",
         ASSISTANT_STATE: stateDir,
         SPEC2GDS_SCRATCH_ROOT: this.scratchRoot,
         SPEC_DOCUMENT_ROOT: this.docRoot,
@@ -615,6 +616,7 @@ export class CaseHarnessStack {
       ...process.env,
       PATH: `${nodeDir}:${process.env.PATH ?? ""}`,
       SPEC2GDS_TEST_PATCH: this.patchPath,
+      AWS_MAX_ATTEMPTS: "1",
       ASSISTANT_STATE: this.assistantStateDir,
       SPEC2GDS_SCRATCH_ROOT: this.scratchRoot,
       SPEC_DOCUMENT_ROOT: this.docRoot,
@@ -702,15 +704,15 @@ export async function releaseSpecEditLock(
 export async function openSpecDocument(
   specUrl: string,
   specPath: string,
-  options: { readonly releaseLock?: boolean } = {},
+  options: { readonly releaseLock?: boolean; readonly editContextId?: string } = {},
 ): Promise<{
   document_id: string;
   owner_document_key: string;
   source_revision_hash: string;
-  edit_access: { context_id: string; participant_id: string };
+  edit_access: { mode?: string; context_id: string; participant_id: string };
   snapshot: Record<string, any>;
 }> {
-  const opened = await jsonFetch(`${specUrl}/documents/open`, { path: specPath });
+  const opened = await jsonFetch(`${specUrl}/documents/open`, { path: specPath, context_id: options.editContextId });
   assert.equal(opened.status, 200, `Failed opening spec ${specPath}: ${JSON.stringify(opened.data)}`);
   const snapshot = opened.data.snapshot ?? opened.data;
   if (options.releaseLock) {
@@ -812,7 +814,7 @@ export async function seedSpecDocument(
   document_id: string;
   owner_document_key: string;
   source_revision_hash: string;
-  edit_access: { context_id: string; participant_id: string };
+  edit_access: { mode?: string; context_id: string; participant_id: string };
   snapshot: Record<string, any>;
 }> {
   const created = await jsonFetch(`${specUrl}/documents/create`, {

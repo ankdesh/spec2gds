@@ -37,6 +37,7 @@ const UI_WAIT_TIMEOUT_MS = 120_000;
 class UiDriver {
   readonly stack: CaseHarnessStack;
   readonly consoleLines: string[] = [];
+  private readonly earlierFlows = new WeakMap<Page, ReadonlySet<string>>();
 
   constructor(stack: CaseHarnessStack) {
     this.stack = stack;
@@ -64,10 +65,35 @@ class UiDriver {
     return [...new Set(db.bindings.map((b) => String(b.session_id ?? b.sessionId)).filter(Boolean))];
   }
 
+  private async currentFlow(page: Page): Promise<{ status: string; error: string } | undefined> {
+    const dock = page.locator("[data-s2g-flow-id]").last();
+    const value = await dock.evaluateAll(elements => elements.map(element => ({
+      id: element.getAttribute("data-s2g-flow-id"),
+      status: element.getAttribute("data-s2g-flow-status") ?? "",
+      error: element.getAttribute("data-s2g-flow-error") ?? "",
+    })).at(-1));
+    return value?.id && !this.earlierFlows.get(page)?.has(value.id) ? value : undefined;
+  }
+
   /** Submit a message through the visible composer and assert the strict clarification contract. */
   async sendPrompt(page: Page, text: string, allowClarification = false, allowBlocked = false): Promise<void> {
     const beforeState = readSessionTelemetry(this.stack.assistantStateDir, []);
     const beforeTurns = beforeState.turns.length;
+    const earlier = new Set(await page.locator("[data-s2g-flow-id]").evaluateAll(elements =>
+      elements.flatMap(element => element.getAttribute("data-s2g-flow-id") ?? [])));
+    for (const event of beforeState.events) {
+      if (event.type !== "tool/result") continue;
+      for (const block of event.data?.message?.content ?? []) {
+        for (const item of block.content ?? []) {
+          if (typeof item.text !== "string" || !item.text.includes('"execution_id"')) continue;
+          try {
+            const result = JSON.parse(item.text);
+            if (typeof result.execution_id === "string") earlier.add(result.execution_id);
+          } catch { /* Only structured flow receipts identify executions. */ }
+        }
+      }
+    }
+    this.earlierFlows.set(page, earlier);
     const composer = page.locator('[data-composer-input][contenteditable="true"]').first();
     await composer.waitFor({ state: "visible", timeout: 30_000 });
     await composer.click();
@@ -88,12 +114,9 @@ class UiDriver {
         return;
       }
 
-      const flowWaiting = (await page.locator('[data-s2g-flow-status="waiting"]').count()) > 0;
-      const flowSucceeded = (await page.locator('[data-s2g-flow-status="succeeded"]').count()) > 0;
-      const flowFailed = (await page.locator('[data-s2g-flow-status="failed"]').count()) > 0;
-      if (flowFailed) {
-        const errAttr = await page.locator('[data-s2g-flow-status="failed"]').first().getAttribute("data-s2g-flow-error");
-        throw new Error(`Assistant flow failed in UI: ${errAttr || "unknown flow error"}`);
+      const flow = await this.currentFlow(page);
+      if (!allowBlocked && flow?.status === "failed") {
+        throw new Error(`Assistant flow failed in UI: ${flow.error || "unknown flow error"}`);
       }
 
       const afterState = readSessionTelemetry(this.stack.assistantStateDir, []);
@@ -105,7 +128,7 @@ class UiDriver {
       if (!allowBlocked && ended && ended.stopReason && ended.stopReason !== "completed") {
         throw new Error(`Assistant turn: ${ended.stopReason} — ${ended.error ?? "no diagnostic"}`);
       }
-      if (flowWaiting || flowSucceeded || ended) {
+      if (flow?.status === "waiting" || flow?.status === "succeeded" || ended) {
         // Wait briefly for review cards or flow panels to finish mounting.
         await page.waitForTimeout(300);
         return;
@@ -117,21 +140,25 @@ class UiDriver {
 
   /** Wait for an active flow indicator to settle and fail fast on flow failure or cancellation. */
   async waitForFlowSettled(page: Page, expectedStatus: "succeeded" | "failed" | "cancelled" = "succeeded"): Promise<void> {
-    const settled = page.locator(
-      '[data-s2g-flow-status="succeeded"], [data-s2g-flow-status="failed"], [data-s2g-flow-status="cancelled"]',
-    );
-    await settled.first().waitFor({ state: "visible", timeout: UI_WAIT_TIMEOUT_MS });
-    const actual = await settled.first().getAttribute("data-s2g-flow-status");
-    if (actual !== expectedStatus) {
-      const errText = await settled.first().getAttribute("data-s2g-flow-error");
-      throw new Error(`Expected flow status "${expectedStatus}", got "${actual}": ${errText || "no error detail"}`);
-    }
+    await expect.poll(async () => {
+      const flow = await this.currentFlow(page);
+      if (flow && ["succeeded", "failed", "cancelled"].includes(flow.status) && flow.status !== expectedStatus) {
+        throw new Error(`Expected flow status "${expectedStatus}", got "${flow.status}": ${flow.error || "no error detail"}`);
+      }
+      return flow?.status;
+    }, { timeout: UI_WAIT_TIMEOUT_MS, message: "The newly initiated flow must settle" }).toBe(expectedStatus);
   }
 
   /** Wait for an active architecture review card and click Approve architecture. */
   async approveArchitecture(page: Page, expectSucceeded = true): Promise<void> {
     const approveBtn = page.getByRole("button", { name: "Approve architecture", exact: true });
-    await approveBtn.waitFor({ state: "visible", timeout: UI_WAIT_TIMEOUT_MS });
+    const failed = page.locator('[data-s2g-flow-status="failed"]');
+    await expect.poll(async () => {
+      if (await failed.first().isVisible()) {
+        throw new Error(`Architecture review: ${await failed.first().getAttribute("data-s2g-flow-error")}`);
+      }
+      return approveBtn.isVisible();
+    }, { timeout: UI_WAIT_TIMEOUT_MS }).toBe(true);
     await approveBtn.click();
     if (expectSucceeded) {
       await this.waitForFlowSettled(page, "succeeded");
@@ -221,12 +248,20 @@ async function openSpecInEditor(
   stack: CaseHarnessStack,
   specPath: string,
 ): ReturnType<typeof openSpecDocument> {
-  const opened = await openSpecDocument(stack.urls.specUrl, specPath);
+  let opened = await openSpecDocument(stack.urls.specUrl, specPath);
+  if (opened.edit_access.mode === "read_only") {
+    const binding = queryAssistantDb(stack.assistantStateDir).bindings.findLast((row) =>
+      row.owner_document_key === opened.owner_document_key && row.edit_context_id);
+    assert.ok(binding, "Spec Editor launch: no active Assistant edit context for the saved Spec");
+    opened = await openSpecDocument(stack.urls.specUrl, specPath, { editContextId: binding.edit_context_id });
+  }
+  assert.equal(opened.edit_access.mode, "edit", "Spec Editor launch: designer edit access is required");
   await page.goto(
     `${stack.urls.specUrl}/editor/?owner_document_key=${encodeURIComponent(opened.owner_document_key)}&edit_context_id=${encodeURIComponent(opened.edit_access.context_id)}`,
     { waitUntil: "domcontentloaded" },
   );
   await page.locator(".spec-paper").waitFor({ state: "visible", timeout: 30_000 });
+  await expect(page.getByRole("button", { name: "Resume editing", exact: true })).toHaveCount(0);
   return opened;
 }
 
@@ -334,7 +369,7 @@ const UI_CASES: Record<string, UiCaseFn> = {
       const editorPage = await context.newPage();
       driver.attachLogs(editorPage, "spec-editor");
       const snap = await openSpecInEditor(editorPage, stack, destPath);
-      assert.match(snap.snapshot.narrative?.title ?? "", /v2|Control/i);
+      assert.equal(snap.snapshot.narrative?.title, "UI Scratch Control v2");
       return { sessionIds: driver.recordedSessions(), specPath: destPath, consoleLogs: driver.consoleLines };
     } finally {
       await stack.stop();
@@ -459,22 +494,16 @@ const UI_CASES: Record<string, UiCaseFn> = {
         page,
         'Create a new Spec titled "Timer Block" with an 8-bit timer Component "timer8".',
       );
-      const archCard = page.locator('[data-s2g-architecture-review="pending"]');
+      const archCard = page.locator('[data-s2g-architecture-review="pending"]:visible');
       await archCard.waitFor({ state: "visible", timeout: UI_WAIT_TIMEOUT_MS });
-      const firstReviewId = await page.locator("[data-s2g-architecture-review-id]").first().getAttribute("data-s2g-architecture-review-id");
-
-      const feedbackBox = page.getByRole("textbox").first();
-      await feedbackBox.fill("Add scalar port clear_intr (input) to clear timer expiration interrupt.");
-      await page.getByRole("button", { name: "Revise architecture", exact: true }).click();
-
-      await page.waitForFunction(
-        (oldId) => {
-          const el = document.querySelector('[data-s2g-architecture-review="pending"] [data-s2g-architecture-review-id], [data-s2g-architecture-review-id]');
-          return el && el.getAttribute("data-s2g-architecture-review-id") !== oldId;
-        },
-        firstReviewId,
-        { timeout: UI_WAIT_TIMEOUT_MS },
-      );
+      const firstReviewId = await archCard.getAttribute("data-s2g-architecture-review-id");
+      assert.ok(firstReviewId, "Architecture revision: the original review must have an ID");
+      await archCard.getByRole("textbox").fill("Add scalar port clear_intr (input) to clear timer expiration interrupt.");
+      await archCard.getByRole("button", { name: "Revise architecture", exact: true }).click();
+      await expect.poll(async () => {
+        const newId = await archCard.count() ? await archCard.first().getAttribute("data-s2g-architecture-review-id") : null;
+        return newId && newId !== firstReviewId;
+      }, { timeout: UI_WAIT_TIMEOUT_MS, message: "Architecture revision: the replacement review must be pending" }).toBe(true);
 
       await driver.approveArchitecture(page, true);
       const destPath = findCreatedSpecPath(stack.assistantStateDir, stack.specRoot);
@@ -630,11 +659,18 @@ const UI_CASES: Record<string, UiCaseFn> = {
 
       await driver.sendPrompt(
         assistantPage,
-        "Add a new add16 instance and a boundary port in this Circuit, asking me to supply any missing instance name or boundary port name first.",
+        "Place one add16 instance. Add one 16-bit boundary input and wire it to input a of that instance. Ask me for the exact instance ID and boundary port name before proposing the change. Those are the only two missing values.",
         true,
       );
       await driver.fillAndSubmitClarification(assistantPage, ["u_add_clarified", "bus_clarified"]);
       await driver.sendAcceptAndSaveCircuitProposal(assistantPage, circuitPage);
+      const saved = await jsonFetch(`${stack.urls.specUrl}/documents/snapshot?owner_document_key=${encodeURIComponent(seeded.owner_document_key)}`);
+      assert.equal(saved.status, 200);
+      const savedDesign = saved.data.designs.find((candidate: any) => candidate.ref.entity_id === design.ref.entity_id);
+      assert.ok(savedDesign.connections.some((net: any) =>
+        net.port_endpoints?.some((endpoint: any) => endpoint.instance_name === "u_add_clarified" && endpoint.port_name === "a")
+        && net.external_ports?.some((endpoint: any) => endpoint.port_name === "bus_clarified")),
+      "Save to Spec must use both clarified IDs on the same connection.");
       return { sessionIds: driver.recordedSessions(), specPath, consoleLogs: driver.consoleLines };
     } finally {
       await stack.stop();
@@ -930,7 +966,7 @@ const UI_CASES: Record<string, UiCaseFn> = {
       const snapshotUrl = `${stack.urls.specUrl}/documents/snapshot?owner_document_key=${encodeURIComponent(opened.owner_document_key)}`;
       const bumped = await jsonFetch(
         `${stack.urls.specUrl}/transactions?owner_document_key=${encodeURIComponent(opened.owner_document_key)}`,
-        { expected_source_revision_hash: opened.source_revision_hash, operations: [{ type: "update_document", title: "Stale Concurrent Title" }] },
+        { expected_source_revision_hash: opened.source_revision_hash, operations: [{ type: "set_document_title", title: "Stale Concurrent Title" }] },
         { "X-Spec-Edit-Context": opened.edit_access.context_id, "X-Spec-Participant": opened.edit_access.participant_id },
       );
       assert.equal(bumped.status, 200, "The competing transaction must succeed.");

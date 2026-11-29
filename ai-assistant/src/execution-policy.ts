@@ -50,12 +50,12 @@ export function proposalExecutionDenial(state: EventSystemSnapshot, member: stri
 }
 
 
-/** Stops in-turn repair after Circuit argument or preview validation fails. */
-export function circuitValidationFailed(block: unknown): boolean {
+/** Stops in-turn repair after a product tool rejects input or a preview. */
+export function focusedToolValidationFailed(block: unknown): boolean {
   if (!isRecord(block) || block.type !== "tool-result" || !Array.isArray(block.content)) return false;
   for (const item of block.content) {
     if (!isRecord(item) || item.type !== "text" || typeof item.text !== "string") continue;
-    if (block.isError === true && /missing required|must be|invalid (?:json|argument)|unexpected property/i.test(item.text)) return true;
+    if (block.isError === true && /missing required|must be|invalid (?:json|argument)|unexpected property|not a declared property/i.test(item.text)) return true;
     try {
       const result: unknown = JSON.parse(item.text);
       if (isRecord(result) && result.success === false && isRecord(result.error)

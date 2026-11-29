@@ -5,6 +5,29 @@
       "type": "object",
       "properties": {
         "operation_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "type": {
+          "const": "set_document_title"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The new title of the currently bound Spec."
+        }
+      },
+      "required": [
+        "operation_id",
+        "type",
+        "title"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "operation_id": {
           "type": "string"
         },
         "type": {

@@ -74,6 +74,12 @@ function record(input: JsonValue): Record<string, any> { if (!isRecord(input)) t
 function json(value: unknown): JsonValue { const output = snapshotJsonValue(value); if (output === undefined) throw new Error("Flow result is not JSON."); return output as JsonValue; }
 function known(error: unknown): never { if (error instanceof FlowOperationError) throw error; throw new FlowOperationError(error instanceof Error ? error.message : String(error), error instanceof ServiceError && error.uncertain); }
 
+function architectureRevisionRequest(request: string, feedback: string, previousPlan: unknown): string {
+  return request + "\nPrevious proposed architecture for reference: " + JSON.stringify(previousPlan)
+    + "\nDesigner revision: " + feedback
+    + "\nReturn a complete replacement architecture. Preserve details that the designer did not ask to change.";
+}
+
 /** Product adapter owns semantic guards, approvals, and authoritative receipt reads. */
 export class SpecFlows {
   private closing = false;
@@ -206,7 +212,7 @@ export class SpecFlows {
     if (old && old.feedback !== feedback) throw new Error("Revision identity was reused with different feedback.");
     if (!old) state.database.prepare("INSERT INTO flow_revision_outbox VALUES(?,?,?,?,NULL)").run(deliveryId, parent.id, revision, feedback);
     const actor = { kind: "host" as const, sessionId: parent.sourceSessionId }, inputs = record(parent.inputs);
-    const replacement = await flows.start({ definition: parent.definition, inputs: json({ ...inputs, request: inputs.request + "\nDesigner revision: " + feedback }), actor,
+    const replacement = await flows.start({ definition: parent.definition, inputs: json({ ...inputs, request: architectureRevisionRequest(inputs.request, feedback, review.plan) }), actor,
       context: parent.definition.publication!.contexts[0]!, requestId: deliveryId, parentExecutionId: parent.id, parentRevision: revision, deferred: true });
     state.database.prepare("UPDATE flow_revision_outbox SET target_id=? WHERE delivery_id=?").run(replacement.id, deliveryId);
     flows.advance(replacement.id);
@@ -320,7 +326,14 @@ export class SpecFlows {
     add("ensure_conversation", requestSchema, bindingSchema, "write", ensure, ensure);
     add("edit_context", object, shape({ session_id: string, context: object }), "read", async (_input, context) => {
       const binding = this.binding(String(context.sourceSessionId));
-      return { session_id: binding.sessionId, context: { ...await this.contextPages(binding, context), operation_schema: await owners.operationContract(binding, context.signal) } };
+      const current = await this.contextPages(binding, context);
+      const suppliedRevision = record(flows.get(context.executionId, {
+        kind: "host", sessionId: context.sourceSessionId,
+      }).inputs).base_source_revision_hash;
+      if (suppliedRevision !== undefined && suppliedRevision !== current.source_revision_hash) {
+        throw new Error("The Spec changed before the edit flow started. Read the current source revision.");
+      }
+      return { session_id: binding.sessionId, context: { ...current, operation_schema: await owners.operationContract(binding, context.signal) } };
     });
     add("validate_edit", object, shape({ session_id: string, context: object, draft: object, architecture_required: { type: "boolean" } }), "read", async (input, context) => {
       const binding = this.binding(String(context.sourceSessionId));
@@ -451,7 +464,7 @@ export class SpecFlows {
       if (value.decision === "revised") {
         const result = await flows.settled(flow.id);
         if (result.status === "failed") {
-          const inputs = record(flow.inputs), request = inputs.request + "\nDesigner revision: " + value.feedback;
+          const inputs = record(flow.inputs), request = architectureRevisionRequest(inputs.request, value.feedback, review.plan);
           await flows.start({ definition: flow.definition, inputs: json({ ...inputs, request }), actor, context: flow.definition.publication!.contexts[0]!, requestId: "revision:" + row.delivery_id, parentExecutionId: flow.id, parentRevision: result.revision });
         }
       }

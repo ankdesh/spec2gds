@@ -31,6 +31,7 @@ window.__ModuleLoader__.load({ id: "@spec2gds/harness-web", factory: (require) =
     .s2g-error{color:#b42318;margin-top:7px}
     .s2g-flow-approval{box-sizing:border-box;width:min(var(--dsh-chat-content-width,760px),calc(100% - 32px));margin-inline:auto;padding-inline:var(--dsh-composer-dock-inset,8px)}
     .s2g-flow-approval .s2g-actions{flex-wrap:wrap}
+    body:has([data-s2g-flow-review] [data-s2g-architecture-review="pending"]) .s2g-dock-pending-architecture{display:none}
     .s2g-mask{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;padding:20px;background:rgba(8,18,16,.48);backdrop-filter:blur(3px)}
     .s2g-dialog{width:min(520px,100%);padding:20px;border:1px solid color-mix(in srgb,#176b5b 35%,transparent);border-radius:14px;background:var(--dsw-surface-primary,#fff);box-shadow:0 18px 55px rgba(0,0,0,.24);color:var(--text-primary,#17211f);font:14px/1.45 system-ui}
     .s2g-dialog h2{margin:0 0 5px;font-size:20px}.s2g-dialog>p{margin:0 0 16px;color:var(--text-secondary,#52615e)}
@@ -875,8 +876,9 @@ window.__ModuleLoader__.load({ id: "@spec2gds/harness-web", factory: (require) =
             cache.set(reference.proposalId, response.review);
             return response.review;
           }));
-          const architectures = dock ? [] : await Promise.all(result.flows.flatMap(flow => {
-            const id = flow.pending?.request?.kind === "architecture" ? flow.pending.request.review_id : flow.architecture_review_id;
+          const architectures = await Promise.all((dock ? [current].filter(Boolean) : result.flows).flatMap(flow => {
+            const pendingArchitecture = flow.pending?.request?.kind === "architecture";
+            const id = pendingArchitecture ? flow.pending.request.review_id : dock ? null : flow.architecture_review_id;
             return id ? [api(`/architecture-reviews/${encodeURIComponent(id)}`).then(response => ({ flow, review: response.architecture_review }))] : [];
           }));
           if (!mounted) return;
@@ -902,7 +904,8 @@ window.__ModuleLoader__.load({ id: "@spec2gds/harness-web", factory: (require) =
       finally { setBusy(false); setRefresh(value => value + 1); }
     }
     return h("section", { className: dock ? "s2g-flow-approval" : "s2g-review", id: dock ? undefined : `s2g-flow-${current.id}`,
-      "data-s2g-flow-status": dock ? current.status : undefined, "data-s2g-flow-definition": dock ? current.definition_id : undefined,
+      "data-s2g-flow-status": dock ? current.status : undefined, "data-s2g-flow-id": dock ? current.id : undefined,
+      "data-s2g-flow-definition": dock ? current.definition_id : undefined,
       "data-s2g-flow-error": dock ? current.error || "" : undefined, "data-s2g-flow-review": dock ? undefined : current.id },
       dock ? h("div", { className: "s2g-flow-strip", "aria-label": "Flow progress" }, h("strong", null, progress.title || "Spec flow"), h("span", { role: "status" }, phase ? `${state} · ${phase}` : state),
         h("div", { className: "s2g-actions" }, (current.allowed_actions || []).map(action => h("button", { type: "button", key: action, disabled: busy, onClick: () => void control(action) }, label(action)))))
@@ -910,6 +913,9 @@ window.__ModuleLoader__.load({ id: "@spec2gds/harness-web", factory: (require) =
       !dock ? h("section", { className: "s2g-progress", "aria-label": "Flow actions" }, h("ol", null, (progress.items || []).map(item => h("li", { key: item.id },
         h("span", { className: "s2g-progress-state" }, ({ complete: "Complete", running: "In progress", waiting: "Awaiting review", proposed: "Proposed", checked: "Checked", saved: "Saved", failed: "Needs attention", paused: "Paused", cancelled: "Cancelled" })[item.state] || "In progress"), item.label)))) : null,
       !dock ? view.architectures.filter(item => item.flow.id === current.id).map(item => h(ArchitectureReviewCard, { key: item.review.reviewId, request: item.review, sessionId, flow: item.flow })) : null,
+      dock && current.status === "waiting" && pending.kind === "architecture" && view.architectures.length
+        ? h("div", { className: "s2g-dock-pending-architecture" },
+          view.architectures.map(item => h(ArchitectureReviewCard, { key: item.review.reviewId, request: item.review, sessionId, flow: item.flow }))) : null,
       !dock ? view.reviews.map(review => h(ReviewCard, { key: review.proposalId, review })) : null,
       !dock && view.history.length ? h("section", { "aria-label": "Earlier flow attempts" }, h("h5", null, "Earlier attempts"), view.history.map(flow => h("section", { key: flow.id },
         h("p", null, flow.progress?.title || "Spec flow", " · ", label(flow.status)),

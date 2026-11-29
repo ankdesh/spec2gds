@@ -54,6 +54,7 @@ from spec2gds.spec.spec_format.transactions import (
     ReorderConnections,
     ReorderInstances,
     ReorderNarrativeBlocks,
+    SetDocumentTitle,
     SetInternalDesign,
     SetNarrativeLinks,
     SpecEditTransaction,
@@ -79,6 +80,7 @@ SUPPORTED_TARGET_KINDS = {
 SUPPORTED_OPERATION_TYPES = {
     "create_entity",
     "set_entity_metadata",
+    "set_document_title",
     "upsert_parameter",
     "delete_parameter",
     "upsert_component_port",
@@ -317,6 +319,15 @@ def preview_assistant_proposal(
         return preview
     current = _proposal_sections(revision, proposal.target)
     candidate = _proposal_sections(result.revision, proposal.target)
+    diff = _named_diff(current, candidate)
+    if revision.narrative.title != result.revision.narrative.title:
+        diff.insert(0, {
+            "path": "$.title",
+            "label": "Spec title",
+            "change": "changed",
+            "before": revision.narrative.title,
+            "after": result.revision.narrative.title,
+        })
     return {
         "status": "valid",
         "diagnostics": [],
@@ -325,7 +336,7 @@ def preview_assistant_proposal(
         "candidate_source_revision_hash": result.revision.source_revision_hash,
         "current_sections": current,
         "candidate_sections": candidate,
-        "diff": _named_diff(current, candidate),
+        "diff": diff,
         "_revision": result.revision,
     }
 
@@ -440,6 +451,8 @@ def _compile_assistant_operations(
                     vlnv=_optional_string(raw.get("vlnv")),
                 )
             )
+        elif operation_type == "set_document_title":
+            deferred.append(SetDocumentTitle(str(raw["title"])))
         elif operation_type == "set_entity_metadata":
             reference = _ref(raw["entity"])
             _set_metadata(root_for(reference), raw)
@@ -542,6 +555,7 @@ def _allowed_keys(kind: str) -> set[str]:
     shapes = {
         "create_entity": {"kind", "name", "entity_id", "instances", "ports", "systemverilog", "entry_design", "vlnv"},
         "set_entity_metadata": {"entity", "display_name", "short_description", "description"},
+        "set_document_title": {"title"},
         "upsert_parameter": {"entity", "parameter"},
         "delete_parameter": {"entity", "name"},
         "upsert_component_port": {"component", "port"},
@@ -585,6 +599,8 @@ def _assert_operation_owned(
     kind = str(operation["type"])
     if kind == "create_entity" and target is not None:
         raise ValueError("Top-level creation requires a document binding.")
+    if kind == "set_document_title" and target is not None:
+        raise ValueError("Changing a Spec title requires a document binding.")
     direct_keys = {
         "set_entity_metadata": "entity",
         "upsert_parameter": "entity",

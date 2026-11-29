@@ -1,6 +1,6 @@
 /** Headless / API Track B test runner for AI Assistant focused preset on AWS Bedrock. */
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, writeFileSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -300,15 +300,17 @@ function runExternalCli(
   command: string,
   args: readonly string[],
   env: Record<string, string | undefined>,
-): { status: number; stdout: string; stderr: string } {
-  const result = spawnSync(command, [...args], {
-    cwd: REPO_ROOT,
-    env,
-    encoding: "utf8",
-    timeout: 180_000,
+): Promise<{ status: number; stdout: string; stderr: string }> {
+  return new Promise((resolveResult, reject) => {
+    execFile(command, [...args], { cwd: REPO_ROOT, env, encoding: "utf8", timeout: 180_000 },
+      (error, stdout, stderr) => {
+        if (error && typeof error.code !== "number") {
+          reject(error);
+          return;
+        }
+        resolveResult({ status: typeof error?.code === "number" ? error.code : 0, stdout, stderr });
+      });
   });
-  if (result.error) throw result.error;
-  return { status: result.status ?? 1, stdout: result.stdout, stderr: result.stderr };
 }
 
 type HeadlessCaseFn = (
@@ -350,7 +352,9 @@ const HEADLESS_CASES: Record<string, HeadlessCaseFn> = {
       const after = await jsonFetch(
         `${stack.urls.specUrl}/documents/snapshot?owner_document_key=${encodeURIComponent(opened.owner_document_key)}`,
       );
-      const revAfter = after.data.snapshot?.source_revision_hash ?? after.data.source_revision_hash;
+      const saved = after.data.snapshot ?? after.data;
+      assert.equal(saved.narrative?.title, "Updated Blank Control Block");
+      const revAfter = saved.source_revision_hash;
       assert.notEqual(revAfter, revBefore, "Spec revision did not advance on overview edit.");
       return { sessionIds: [...driver.recordedSessions], specPath: destPath };
     } finally {
@@ -489,7 +493,7 @@ const HEADLESS_CASES: Record<string, HeadlessCaseFn> = {
       const design = seeded.snapshot.designs[0];
       const { documentId } = await launchCircuitForDesign(stack, seeded, design.ref.entity_id);
 
-      const cli = runExternalCli(
+      const cli = await runExternalCli(
         process.execPath,
         [
           resolve(REPO_ROOT, "ai-assistant/scripts/request.mjs"),
@@ -647,7 +651,7 @@ const HEADLESS_CASES: Record<string, HeadlessCaseFn> = {
       const componentName = source.snapshot.components[0]?.display_name;
       assert.ok(componentName, "The CLI fixture must contain a named Component");
 
-      const cli = runExternalCli(
+      const cli = await runExternalCli(
         resolve(REPO_ROOT, ".venv/bin/spec2gds-assistant"),
         [
           specPath,
@@ -695,7 +699,7 @@ const HEADLESS_CASES: Record<string, HeadlessCaseFn> = {
     try {
       const specPath = copySampleSpec("samples/basic_and_reg32write/and_reg32write.spec", join(stack.specRoot, "and_reg_copy.spec"));
 
-      const cli = runExternalCli(
+      const cli = await runExternalCli(
         resolve(REPO_ROOT, ".venv/bin/spec2gds-assistant"),
         [
           specPath,
@@ -719,9 +723,20 @@ const HEADLESS_CASES: Record<string, HeadlessCaseFn> = {
       const svBefore = readComponentSvFromZip(specPath);
       await stack.restartAssistantFromCli(lastRun.events_path);
       const driver = new HeadlessApiDriver(stack);
+      const flowId = lastRun.flow.flow_execution_id;
+      const reopened = await jsonFetch(
+        `${stack.urls.assistantUrl}/spec2gds-api/flows/${encodeURIComponent(lastRun.session_id)}?execution_id=${encodeURIComponent(flowId)}`,
+      );
+      assert.equal(reopened.status, 200, "CLI handoff: read the persisted flow");
+      const observed = reopened.data.flows.find((flow: any) => flow.id === flowId);
+      assert.ok(observed, "CLI handoff must preserve the original flow");
+      if (observed.status === "needs-resume") {
+        const resumed = await jsonFetch(`${stack.urls.assistantUrl}/spec2gds-api/flow-runs/${encodeURIComponent(flowId)}/resume`,
+          { sessionId: lastRun.session_id, revision: observed.revision });
+        assert.equal(resumed.status, 200, `CLI handoff: resume failed — ${JSON.stringify(resumed.data)}`);
+      }
       const waiting = await driver.waitForFlowState(lastRun.session_id,
-        (flow) => flow.status === "waiting" && flow.pending?.request?.kind === "architecture");
-      assert.equal(waiting.id, lastRun.flow.flow_execution_id);
+        (flow) => flow.id === flowId && flow.status === "waiting" && flow.pending?.request?.kind === "architecture");
       const complete = await driver.approveArchitecture(lastRun.session_id, waiting);
       assert.equal(complete.status, "succeeded");
       const after = await openSpecDocument(stack.urls.specUrl, specPath, { releaseLock: true });
@@ -752,7 +767,7 @@ const HEADLESS_CASES: Record<string, HeadlessCaseFn> = {
       const revBefore = opened.source_revision_hash;
       await driver.sendTurn(
         sessionId,
-        'Update the description of "add_invert8_impl" to clarify two-stage add-then-invert datapath, and add an architecture note to the Spec overview without changing components or ports.',
+        'Update only the description of the Design named "add_invert8_impl" (not a Component). Describe its two-stage add-then-invert datapath. Append one paragraph to the Spec overview saying "The adder feeds the inverter." Preserve every Component, port and connection.',
       );
       const editFlow = await driver.waitForFlowState(sessionId, (f) => f.status === "succeeded");
       assert.equal(editFlow.definition_id ?? editFlow.definition, "spec2gds.edit_spec");
@@ -989,7 +1004,7 @@ const HEADLESS_CASES: Record<string, HeadlessCaseFn> = {
         {
           expected_source_revision_hash: specA.source_revision_hash,
           operations: [
-            { type: "update_document", title: "Spec A Externally Bumped" },
+            { type: "set_document_title", title: "Spec A Externally Bumped" },
           ],
         },
         {
@@ -1001,7 +1016,7 @@ const HEADLESS_CASES: Record<string, HeadlessCaseFn> = {
       const stale = await jsonFetch(
         `${stack.urls.specUrl}/transactions?owner_document_key=${encodeURIComponent(specA.owner_document_key)}`,
         { expected_source_revision_hash: specA.source_revision_hash,
-          operations: [{ type: "update_document", title: "Must never save" }] },
+          operations: [{ type: "set_document_title", title: "Must never save" }] },
         { "X-Spec-Edit-Context": specA.edit_access.context_id, "X-Spec-Participant": specA.edit_access.participant_id },
       );
       assert.equal(stale.status, 409, "The stale transaction must be rejected");

@@ -55,7 +55,7 @@ def operation_contract(
     # Ownership and composite-boundary restrictions are semantic service checks.
     allowed = set(_NARRATIVE_OPERATIONS)
     if scope == "document":
-        allowed |= {"create_entity", "set_entity_metadata", "update_bus_definition",
+        allowed |= {"create_entity", "set_entity_metadata", "set_document_title", "update_bus_definition",
                     "set_abstraction_bus_type", "upsert_abstraction_port", "delete_abstraction_port",
                     *_COMPONENT_OPERATIONS, *_DESIGN_OPERATIONS, *_ENTITY_SECTIONS}
     if scope == "entity" and entity_kind != "narrative_block":

@@ -160,7 +160,7 @@ def suite_catalogue() -> dict[str, Suite]:
             requirements=("python", "browser", "harness", "scenarios", "live"), timeout=180)
     for track in ("headless", "ui"):
         add(f"focused-live-{track}", ["npm", "run", f"test:focused:{track}", "--",
-                                     "--list", "list1,list2,list3", "--output", "{output}"],
+                                     "--list", "list1,list2,list3", "--repeats", "1", "--output", "{output}"],
             ["spec", "circuit", "assistant"], "quality evaluation", "live-model/real-services",
             cwd="tests/ui-scenarios", dependencies=("build-assistant", "build-circuit"),
             requirements=("python", "harness", "scenarios", "bedrock", "zstd", "hardware",

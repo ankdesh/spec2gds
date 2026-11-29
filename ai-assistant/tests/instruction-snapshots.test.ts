@@ -93,7 +93,7 @@ test("the spec2hw release preserves a pinned spec2gds persona", () => {
     });
     new InstructionSnapshots(state.database, previous).pin("old");
     const current = new InstructionSnapshots(state.database, defaultInstructions);
-    assert.equal(defaultInstructions.snapshot.version, "3.0.1");
+    assert.equal(defaultInstructions.snapshot.version, "3.0.2");
     assert.match(current.get("old")!.text("persona"), /spec2gds/);
     assert.match(current.pin("new").text("persona"), /spec2hw/);
     assert.equal(current.pin("continued", "old").snapshot.hash, previous.snapshot.hash);

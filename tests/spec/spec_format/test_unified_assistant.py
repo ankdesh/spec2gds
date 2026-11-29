@@ -465,3 +465,23 @@ def test_selected_context_preserves_narrative_and_entity_ownership():
         if record["path"][:2] == ("writable", "narrative_block_ids")
     }
     assert any(record["value"] == "Parent-only note" for record in records)
+
+
+def test_assistant_can_rename_only_the_bound_spec_at_document_scope():
+    _, original, _ = hierarchy()
+    operation = {"operation_id": "rename", "type": "set_document_title", "title": "New Spec title"}
+    draft = proposal(original, [operation])
+
+    preview = preview_assistant_proposal(original, draft)
+    assert preview["status"] == "valid", preview
+    candidate = preview["_revision"]
+    assert candidate.narrative.title == "New Spec title"
+    assert candidate.narrative.blocks == original.narrative.blocks
+    assert candidate.components == original.components
+    assert candidate.designs == original.designs
+    assert any(change.get("after") == "New Spec title" for change in preview["diff"])
+
+    narrow = draft.model_copy(update={"scope": "entity", "target": original.components[0].ref})
+    rejected = preview_assistant_proposal(original, narrow)
+    assert rejected["status"] == "invalid"
+    assert "document binding" in rejected["diagnostics"][0]

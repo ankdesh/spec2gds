@@ -352,6 +352,8 @@ def test_focused_live_uses_its_own_profile_and_credentials():
     tracks = [suite for suite in selected if suite.id.startswith("focused-live-")]
     assert {suite.id for suite in tracks} == {"focused-live-headless", "focused-live-ui"}
     assert all("list1,list2,list3" in suite.command and "bedrock" in suite.requirements for suite in tracks)
+    for suite in tracks:
+        assert suite.command[suite.command.index("--repeats") + 1] == "1"
     for profile in ("fast", "browser-smoke", "live-smoke", "integration", "regression"):
         assert not any(suite.id.startswith("focused-live-")
                        for suite in runner.select_suites(profile, runner.SCOPES))

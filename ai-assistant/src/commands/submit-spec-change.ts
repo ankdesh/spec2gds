@@ -17,7 +17,7 @@ import { isRecord } from "../types.js";
 import { callId, id, json, reviewResult, failureResult, diagnostics } from "../tools/shared.js";
 /** Determine architecture approval from operation types, never request prose. */
 export function requiresSpecArchitecture(operations: readonly unknown[]): boolean {
-  const contentOnly = new Set(["set_entity_metadata", "upsert_narrative_block", "delete_narrative_block", "reorder_narrative_blocks", "set_narrative_entity_links"]);
+  const contentOnly = new Set(["set_document_title", "set_entity_metadata", "upsert_narrative_block", "delete_narrative_block", "reorder_narrative_blocks", "set_narrative_entity_links"]);
   return operations.some(operation => !isRecord(operation) || !contentOnly.has(String(operation.type)));
 }
 export function submitSpecChangeCommand(

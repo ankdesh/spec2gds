@@ -223,7 +223,7 @@ test('browser reload and closure preserve the host flow and Spec Editor approval
         slots:{inject(name,register){if(name==='conversation.input.dock'||name==='conversation.chat.turnTail')register();},register(options,component){slots[options.id||options.name]=component;return ()=>{};}},
         sessions:{list:{getSnapshot:()=>({byId:{}})},open(){}},workspaces:{list:{getSnapshot:()=>({items:[]})}}
       });ReactDOM.createRoot(document.querySelector('#dock')).render(React.createElement(slots['flow-approvals'],{sessionId:'source'}));
-      ReactDOM.createRoot(document.querySelector('#review')).render(React.createElement(slots['conversation.chat.turnTail'],{sessionId:'source',matched:{flowExecutionId:${JSON.stringify(waiting.id)}}}));}};
+      if (!location.search.includes('dock-only')) ReactDOM.createRoot(document.querySelector('#review')).render(React.createElement(slots['conversation.chat.turnTail'],{sessionId:'source',matched:{flowExecutionId:${JSON.stringify(waiting.id)}}}));}};
       </script><script src="/product.js"></script></body></html>`;
     app = createHttpServer(async (request, response) => {
       try {
@@ -239,6 +239,11 @@ test('browser reload and closure preserve the host flow and Spec Editor approval
     await expect(page.getByRole('button', { name: 'Approve architecture', exact: true })).toBeVisible();
     await expect(page.locator('#review pre')).toHaveCount(0);
     await expect(page.locator('#review')).toContainText('Unsigned adder');
+    await expect(page.getByRole('button', { name: 'Approve architecture', exact: true })).toHaveCount(1);
+    await page.goto(`http://127.0.0.1:${app.address().port}/?dock-only`);
+    await expect(page.locator('#dock').getByRole('button', { name: 'Approve architecture', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Approve architecture', exact: true })).toHaveCount(1);
+    await page.goto(`http://127.0.0.1:${app.address().port}`);
     await page.reload();
     await page.getByRole('button', { name: 'Approve architecture', exact: true }).click();
     await expect(page.getByRole('link', { name: 'Review in Spec Editor' })).toBeVisible({ timeout: 30000 });
