@@ -14,6 +14,9 @@ const release=JSON.parse(bytes),promotion=JSON.parse(readFileSync(join(directory
 const evidenceBytes=readFileSync(join(verification,'verification.json'));
 const evidence=JSON.parse(evidenceBytes);
 if(release.sourceDirty||release.consumerDirty||!release.consumerCommit||release.measurementOnly||promotion.sourceCommit!==release.sourceCommit||promotion.releaseId!==release.releaseId||promotion.releaseManifestSha256!==checksum||promotion.verificationSha256!==createHash('sha256').update(evidenceBytes).digest('hex')||evidence.releaseId!==release.releaseId||evidence.registryMode!=='live-candidate'||evidence.releaseManifestSha256!==checksum||!Array.isArray(evidence.records)||!evidence.records.length||evidence.records.some(r=>r.code!==0))throw new Error('The release is not promoted with matching successful verification.');
+const approval=promotion.approvals?.spec2gds;
+if(release.samFlows&&(approval?.status!=='approved'||approval.evidenceSha256!==promotion.verificationSha256||(!promotion.existing&&approval.commit!==release.consumerCommit)))throw new Error('The shared release is missing spec2gds approval.');
+const consumerCommit=promotion.existing?approval?.commit:release.consumerCommit;
 const recipe=JSON.parse(readFileSync(join(root,'harness.product.json'),'utf8'));
 const versions=new Map(release.packages.map(p=>[p.name,p.version]));
 const equalDependencies=(a,b)=>JSON.stringify(Object.entries(a||{}).sort())===JSON.stringify(Object.entries(b||{}).sort());
@@ -24,7 +27,9 @@ function validateHarnessLocks(lock,label,allowLocalBundles){
   if(owned){const expected=release.packages.find(p=>p.name===packageName);if(!expected||node.version!==expected.version||node.integrity!==expected.integrity)throw new Error(`${label} lock differs from the tested archive: ${packageName}`);}
  }
 }
-for(const stage of ['application-fast','application-integration','application-regression'])if(!evidence.records.some(r=>r.name===stage&&r.code===0&&!r.sourceDirty&&r.consumerCommit===release.consumerCommit))throw new Error(`Missing consumer acceptance evidence: ${stage}`);
+const stages=['application-fast','application-integration','application-regression'];
+if(release.samFlows)stages.push('application-headless');
+for(const stage of stages)if(!evidence.records.some(r=>r.name===stage&&r.code===0&&!r.sourceDirty&&r.consumerCommit===consumerCommit))throw new Error(`Missing consumer acceptance evidence: ${stage}`);
 // Validate every input before changing an application lock or manifest.
 for(const name of Object.keys(recipe.profiles)){
  if(!release.profiles?.[name]?.roots)throw new Error(`Release does not contain ${name}`);
