@@ -1,0 +1,645 @@
+{
+  "schema_version": "spec2gds.focused-preset-tests.v1",
+  "preset": "focused",
+  "provider": "amazon-bedrock",
+  "default_model": "qwen.qwen3-coder-next",
+  "cases": [
+    {
+      "id": "UI-L1-01",
+      "track": "ui",
+      "list": "list1",
+      "turns": 2,
+      "title": "Unbound empty Spec creation and overview edit",
+      "starting_state": "unbound",
+      "clarification": "none",
+      "failure_cues": [
+        "unbound_dialog",
+        "empty_spec_binding",
+        "text_only_edit"
+      ],
+      "requirements": [
+        "AS-11",
+        "AS-12",
+        "AS-27"
+      ]
+    },
+    {
+      "id": "UI-L1-02",
+      "track": "ui",
+      "list": "list1",
+      "turns": 3,
+      "title": "Scratch 8-bit combinational adder Spec with Verify and Generate RTL",
+      "starting_state": "unbound",
+      "clarification": "none",
+      "failure_cues": [
+        "structured_output",
+        "port_range_formatting",
+        "rtl_sim"
+      ],
+      "requirements": [
+        "AS-09",
+        "AS-10",
+        "AS-17"
+      ]
+    },
+    {
+      "id": "UI-L1-03",
+      "track": "ui",
+      "list": "list1",
+      "turns": 3,
+      "title": "Scratch 16-bit up/down counter Spec and text-only description refinement",
+      "starting_state": "unbound",
+      "clarification": "none",
+      "failure_cues": [
+        "sequential_sv",
+        "destination_continuation",
+        "sv_preservation"
+      ],
+      "requirements": [
+        "AS-09",
+        "AS-16"
+      ]
+    },
+    {
+      "id": "UI-L1-04",
+      "track": "ui",
+      "list": "list1",
+      "turns": 3,
+      "title": "Restricted policy scratch priority encoder with Spec Editor approval",
+      "starting_state": "unbound_restricted",
+      "clarification": "none",
+      "failure_cues": [
+        "restricted_policy_sync",
+        "editor_approval_receipt"
+      ],
+      "requirements": [
+        "AS-13",
+        "AS-27"
+      ]
+    },
+    {
+      "id": "UI-L1-05",
+      "track": "ui",
+      "list": "list1",
+      "turns": 3,
+      "title": "Scratch Spec architecture revise and approve lifecycle",
+      "starting_state": "unbound",
+      "clarification": "none",
+      "failure_cues": [
+        "architecture_revise",
+        "no_premature_file"
+      ],
+      "requirements": [
+        "AS-10",
+        "AS-22"
+      ]
+    },
+    {
+      "id": "UI-L2-01",
+      "track": "ui",
+      "list": "list2",
+      "turns": 3,
+      "title": "Source-bound Circuit place instances, wire nets, Send, Accept, and Save to Spec",
+      "starting_state": "seeded_circuit_pair",
+      "clarification": "none",
+      "failure_cues": [
+        "focused_3_step_budget",
+        "circuit_proposal",
+        "save_to_spec"
+      ],
+      "requirements": [
+        "AS-21",
+        "AS-26",
+        "AS-27"
+      ]
+    },
+    {
+      "id": "UI-L2-02",
+      "track": "ui",
+      "list": "list2",
+      "turns": 3,
+      "title": "Stable hierarchical Circuit explain topology then add boundary port and net",
+      "starting_state": "sample_spec",
+      "sample_spec": "samples/hierarchical_add_invert8/hierarchy.spec",
+      "clarification": "none",
+      "failure_cues": [
+        "readonly_vs_write",
+        "boundary_terminal",
+        "leaf_sv_preservation"
+      ],
+      "requirements": [
+        "AS-06",
+        "AS-16",
+        "AS-26"
+      ]
+    },
+    {
+      "id": "UI-L2-03",
+      "track": "ui",
+      "list": "list2",
+      "turns": 3,
+      "title": "Source-bound Circuit partial-bus slice wiring and RTL generation",
+      "starting_state": "seeded_add64_wrapper",
+      "clarification": "none",
+      "failure_cues": [
+        "slice_lsb_width",
+        "hierarchical_rtl"
+      ],
+      "requirements": [
+        "AS-17",
+        "AS-26"
+      ]
+    },
+    {
+      "id": "UI-L2-04",
+      "track": "ui",
+      "list": "list2",
+      "turns": 3,
+      "title": "Circuit clarification via required_fields or ask_user_question card",
+      "starting_state": "seeded_circuit_pair",
+      "clarification": "scripted",
+      "failure_cues": [
+        "required_fields_form",
+        "clarified_step_budget"
+      ],
+      "requirements": [
+        "AS-08",
+        "AS-21",
+        "AS-26"
+      ]
+    },
+    {
+      "id": "UI-L3-01",
+      "track": "ui",
+      "list": "list3",
+      "turns": 2,
+      "title": "Extend minimal stable Spec component with enable port and gated SV",
+      "starting_state": "sample_spec",
+      "sample_spec": "samples/minimal/single_component_with_rtl.spec",
+      "clarification": "none",
+      "failure_cues": [
+        "existing_port_preservation",
+        "sv_gating"
+      ],
+      "requirements": [
+        "AS-09",
+        "AS-16"
+      ]
+    },
+    {
+      "id": "UI-L3-02",
+      "track": "ui",
+      "list": "list3",
+      "turns": 3,
+      "title": "Extend stable multi-component Spec with new leaf Component and Design wiring",
+      "starting_state": "sample_spec",
+      "sample_spec": "samples/basic_and_reg32write/and_reg32write.spec",
+      "clarification": "none",
+      "failure_cues": [
+        "flow_add_component",
+        "vlnv_reference",
+        "existing_entity_preservation"
+      ],
+      "requirements": [
+        "AS-09",
+        "AS-14",
+        "AS-16"
+      ]
+    },
+    {
+      "id": "UI-L3-03",
+      "track": "ui",
+      "list": "list3",
+      "turns": 3,
+      "title": "Entity-scoped stable arbiter narrative append and top-level creation refusal",
+      "starting_state": "sample_spec",
+      "sample_spec": "samples/arbiter/round-robin-arbiter.spec",
+      "clarification": "none",
+      "failure_cues": [
+        "entity_scope_boundary",
+        "text_only_sv_preservation"
+      ],
+      "requirements": [
+        "AS-05",
+        "AS-09",
+        "AS-16"
+      ]
+    },
+    {
+      "id": "UI-L3-04",
+      "track": "ui",
+      "list": "list3",
+      "turns": 3,
+      "title": "Extend stable parameterized Spec preserving parameters and constant context",
+      "starting_state": "sample_spec",
+      "sample_spec": "samples/parameterized_top/system.spec",
+      "clarification": "none",
+      "failure_cues": [
+        "parameter_preservation",
+        "rtl_generate"
+      ],
+      "requirements": [
+        "AS-06",
+        "AS-16",
+        "AS-17"
+      ]
+    },
+    {
+      "id": "UI-L4-01",
+      "track": "ui",
+      "list": "list4",
+      "turns": 5,
+      "title": "Full scratch Spec to 2nd leaf to composite Design to Circuit edit to RTL simulation",
+      "starting_state": "unbound",
+      "clarification": "none",
+      "failure_cues": [
+        "cross_surface_handoff",
+        "multi_turn_context",
+        "rtl_sim"
+      ],
+      "requirements": [
+        "AS-12",
+        "AS-17",
+        "AS-26"
+      ]
+    },
+    {
+      "id": "UI-L4-02",
+      "track": "ui",
+      "list": "list4",
+      "turns": 5,
+      "title": "Cross-document binding isolation across UI reload and Spec service restart",
+      "starting_state": "dual_spec_ab",
+      "clarification": "none",
+      "failure_cues": [
+        "binding_permanence",
+        "reload_recovery",
+        "service_restart"
+      ],
+      "requirements": [
+        "AS-03",
+        "AS-24",
+        "AS-29"
+      ]
+    },
+    {
+      "id": "UI-L4-03",
+      "track": "ui",
+      "list": "list4",
+      "turns": 4,
+      "title": "Intentional Spec ask_user_question clarification and architecture approval",
+      "starting_state": "unbound",
+      "clarification": "scripted",
+      "failure_cues": [
+        "ask_user_question_ui",
+        "clarified_step_budget"
+      ],
+      "requirements": [
+        "AS-08",
+        "AS-21"
+      ]
+    },
+    {
+      "id": "UI-L4-04",
+      "track": "ui",
+      "list": "list4",
+      "turns": 4,
+      "title": "Stale revision conflict and Spec Editor private draft preservation",
+      "starting_state": "seeded_single_component",
+      "clarification": "none",
+      "failure_cues": [
+        "stale_revision",
+        "editor_draft_preservation"
+      ],
+      "requirements": [
+        "AS-15",
+        "AS-29"
+      ]
+    },
+    {
+      "id": "UI-L4-05",
+      "track": "ui",
+      "list": "list4",
+      "turns": 4,
+      "title": "Negative policy boundaries: restricted reject, unsupported VLNV rename, invalid Circuit endpoint",
+      "starting_state": "restricted_spec_and_circuit",
+      "clarification": "none",
+      "failure_cues": [
+        "first_failure_stop",
+        "no_false_completion",
+        "diagnostic_visibility"
+      ],
+      "requirements": [
+        "AS-13",
+        "AS-19",
+        "AS-20"
+      ]
+    },
+    {
+      "id": "HL-L1-01",
+      "track": "headless",
+      "list": "list1",
+      "turns": 2,
+      "title": "Headless unbound empty Spec creation and overview edit",
+      "starting_state": "unbound",
+      "clarification": "none",
+      "failure_cues": [
+        "unbound_flow_api",
+        "destination_binding"
+      ],
+      "requirements": [
+        "AS-11",
+        "AS-12",
+        "AS-27"
+      ]
+    },
+    {
+      "id": "HL-L1-02",
+      "track": "headless",
+      "list": "list1",
+      "turns": 3,
+      "title": "Headless scratch 8-bit adder Spec with API approval and RTL lint/sim",
+      "starting_state": "unbound",
+      "clarification": "none",
+      "failure_cues": [
+        "structured_output",
+        "rtl_sim"
+      ],
+      "requirements": [
+        "AS-09",
+        "AS-10",
+        "AS-17"
+      ]
+    },
+    {
+      "id": "HL-L1-03",
+      "track": "headless",
+      "list": "list1",
+      "turns": 3,
+      "title": "Headless restricted Spec creation and Spec service approval receipt",
+      "starting_state": "unbound_restricted",
+      "clarification": "none",
+      "failure_cues": [
+        "restricted_submission_state",
+        "receipt_parity"
+      ],
+      "requirements": [
+        "AS-13",
+        "AS-15"
+      ]
+    },
+    {
+      "id": "HL-L1-04",
+      "track": "headless",
+      "list": "list1",
+      "turns": 3,
+      "title": "Headless architecture revise and cancel API lifecycle",
+      "starting_state": "unbound",
+      "clarification": "none",
+      "failure_cues": [
+        "architecture_revise_api",
+        "cancel_no_file"
+      ],
+      "requirements": [
+        "AS-10",
+        "AS-22"
+      ]
+    },
+    {
+      "id": "HL-L2-01",
+      "track": "headless",
+      "list": "list2",
+      "turns": 2,
+      "title": "Headless request.mjs Circuit read-only explanation within step budget",
+      "starting_state": "seeded_circuit_pair",
+      "clarification": "none",
+      "failure_cues": [
+        "request_mjs_circuit",
+        "readonly_step_budget"
+      ],
+      "requirements": [
+        "AS-06",
+        "AS-21",
+        "AS-27"
+      ]
+    },
+    {
+      "id": "HL-L2-02",
+      "track": "headless",
+      "list": "list2",
+      "turns": 3,
+      "title": "Headless Circuit place instances, wire net, send, accept, and Save to Spec",
+      "starting_state": "seeded_circuit_pair",
+      "clarification": "none",
+      "failure_cues": [
+        "circuit_schema_bedrock",
+        "focused_3_step_budget",
+        "save_to_spec_api"
+      ],
+      "requirements": [
+        "AS-07",
+        "AS-21",
+        "AS-26"
+      ]
+    },
+    {
+      "id": "HL-L2-03",
+      "track": "headless",
+      "list": "list2",
+      "turns": 3,
+      "title": "Headless Circuit slice wiring with Save to Spec verification",
+      "starting_state": "seeded_add64_wrapper",
+      "clarification": "none",
+      "failure_cues": [
+        "slice_lsb_width",
+        "save_to_spec_api"
+      ],
+      "requirements": [
+        "AS-17",
+        "AS-26"
+      ]
+    },
+    {
+      "id": "HL-L2-04",
+      "track": "headless",
+      "list": "list2",
+      "turns": 2,
+      "title": "Headless Circuit missing-input stop without interactive forms",
+      "starting_state": "seeded_circuit_pair",
+      "clarification": "none",
+      "failure_cues": [
+        "headless_missing_input",
+        "no_hallucinated_mutation"
+      ],
+      "requirements": [
+        "AS-08",
+        "AS-27"
+      ]
+    },
+    {
+      "id": "HL-L3-01",
+      "track": "headless",
+      "list": "list3",
+      "turns": 2,
+      "title": "spec2gds-assistant CLI text-only append on minimal stable Spec",
+      "starting_state": "sample_spec",
+      "sample_spec": "samples/minimal/single_component_with_rtl.spec",
+      "clarification": "none",
+      "failure_cues": [
+        "spec2gds_assistant_cli",
+        "sv_preservation"
+      ],
+      "requirements": [
+        "AS-09",
+        "AS-15",
+        "AS-16"
+      ]
+    },
+    {
+      "id": "HL-L3-02",
+      "track": "headless",
+      "list": "list3",
+      "turns": 3,
+      "title": "spec2gds-assistant CLI exit-2 wait and flow_add_component on multi-component Spec",
+      "starting_state": "sample_spec",
+      "sample_spec": "samples/basic_and_reg32write/and_reg32write.spec",
+      "clarification": "none",
+      "failure_cues": [
+        "cli_exit_2_wait",
+        "flow_add_component"
+      ],
+      "requirements": [
+        "AS-09",
+        "AS-12",
+        "AS-16"
+      ]
+    },
+    {
+      "id": "HL-L3-03",
+      "track": "headless",
+      "list": "list3",
+      "turns": 3,
+      "title": "Headless composite hierarchy Spec description/narrative edit and RTL check",
+      "starting_state": "sample_spec",
+      "sample_spec": "samples/hierarchical_add_invert8/hierarchy.spec",
+      "clarification": "none",
+      "failure_cues": [
+        "composite_spec_edit",
+        "rtl_generate"
+      ],
+      "requirements": [
+        "AS-08",
+        "AS-16",
+        "AS-17"
+      ]
+    },
+    {
+      "id": "HL-L3-04",
+      "track": "headless",
+      "list": "list3",
+      "turns": 2,
+      "title": "Headless entity-scoped arbiter port note update and top-level creation refusal",
+      "starting_state": "sample_spec",
+      "sample_spec": "samples/arbiter/round-robin-arbiter.spec",
+      "clarification": "none",
+      "failure_cues": [
+        "entity_scope_boundary"
+      ],
+      "requirements": [
+        "AS-05",
+        "AS-16"
+      ]
+    },
+    {
+      "id": "HL-L4-01",
+      "track": "headless",
+      "list": "list4",
+      "turns": 5,
+      "title": "Headless multi-turn Spec lifecycle from scratch to composite Design and RTL simulation",
+      "starting_state": "unbound",
+      "clarification": "none",
+      "failure_cues": [
+        "multi_turn_context",
+        "composite_design_flow",
+        "rtl_sim"
+      ],
+      "requirements": [
+        "AS-12",
+        "AS-16",
+        "AS-17"
+      ]
+    },
+    {
+      "id": "HL-L4-02",
+      "track": "headless",
+      "list": "list4",
+      "turns": 4,
+      "title": "Headless Circuit ask_user_question clarifiedTurns +1 step budget",
+      "starting_state": "seeded_circuit_pair",
+      "clarification": "scripted",
+      "failure_cues": [
+        "clarified_step_budget",
+        "user_questions_api"
+      ],
+      "requirements": [
+        "AS-08",
+        "AS-21",
+        "AS-26"
+      ]
+    },
+    {
+      "id": "HL-L4-03",
+      "track": "headless",
+      "list": "list4",
+      "turns": 4,
+      "title": "Cross-target mismatch stop and stale revision recovery",
+      "starting_state": "dual_spec_ab",
+      "clarification": "none",
+      "failure_cues": [
+        "target_mismatch",
+        "stale_revision"
+      ],
+      "requirements": [
+        "AS-03",
+        "AS-04",
+        "AS-15"
+      ]
+    },
+    {
+      "id": "HL-L4-04",
+      "track": "headless",
+      "list": "list4",
+      "turns": 4,
+      "title": "First-failure stop and diagnostic envelope verification on JSONL",
+      "starting_state": "seeded_circuit_pair",
+      "clarification": "none",
+      "failure_cues": [
+        "first_failure_stop",
+        "diagnostic_envelope"
+      ],
+      "requirements": [
+        "AS-19",
+        "AS-20"
+      ]
+    },
+    {
+      "id": "HL-L4-05",
+      "track": "headless",
+      "list": "list4",
+      "turns": 4,
+      "title": "Multi-repeat statistical sweep across core Spec and Circuit cases",
+      "starting_state": "seeded_sweep",
+      "clarification": "none",
+      "default_repeats": 3,
+      "failure_cues": [
+        "repeatability",
+        "step_limit_rate",
+        "spurious_clarification_rate"
+      ],
+      "requirements": [
+        "AS-21",
+        "AS-30"
+      ]
+    }
+  ]
+}

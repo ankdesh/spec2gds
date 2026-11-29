@@ -25,6 +25,52 @@ async function launch(page: Page, stack: Stack, kind: string, id: string): Promi
   return launched;
 }
 
+test("stages a source-bound Assistant proposal before Save to Spec", async ({ page, stack }) => {
+  const before = await sourceDesign(stack);
+  const target = before.designs[0].ref.entity_id;
+  const launched = await launch(page, stack, "design", target);
+  expect(launched.source_binding.writable).toBe(true);
+
+  const url = `${stack.circuit}/api/circuit-designer/v1/documents/${encodeURIComponent(launched.document_id)}`;
+  const projection = await (await fetch(url)).json();
+  const revision = projection.revision;
+  expect(revision).toBeTruthy();
+  const submitted = await fetch(`${url}/proposals`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      proposal_id: "assistant_boundary_proposal",
+      document_id: launched.document_id,
+      base_revision: revision,
+      title: "Add ready output",
+      summary: "Add a scalar ready output to the Design.",
+      batch: {
+        request_id: "assistant_boundary_request",
+        expected_revision: revision,
+        operations: [{
+          operation_id: "add_ready",
+          type: "add_boundary_terminal",
+          terminal: { id: "ready", label: "ready", direction: "output", width: 1, category: "port" },
+        }],
+      },
+    }),
+  });
+  expect(submitted.status, await submitted.text()).toBe(201);
+
+  await menu(page, "Components", /^Review proposals(?: \d+)?$/);
+  await page.locator(".proposal-card").getByRole("button", { name: "Accept", exact: true }).click();
+  await expect(page.locator(".notice")).toContainText("Proposal staged in a private draft");
+  expect((await stack.snapshot()).source_revision_hash).toBe(before.source_revision_hash);
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await page.getByRole("button", { name: "Save to Spec", exact: true }).click();
+  await expect(page.locator(".notice")).toContainText("Changes saved to the source");
+  await page.reload();
+  await expect(page.getByTestId("circuit-canvas")).toBeVisible();
+  const reopened = await stack.snapshot();
+  expect(reopened.source_revision_hash).not.toBe(before.source_revision_hash);
+  expect(reopened.designs[0].ports).toEqual([expect.objectContaining({ name: "ready", direction: "out" })]);
+});
+
 for (const theme of ["blueprint-slate", "obsidian"]) test(`visible Circuit actions connect, inspect timing and save in ${theme}`, async ({ page, stack }, info) => {
   await page.goto(stack.circuitUI);
   await expect(page.getByTestId("circuit-canvas")).toBeVisible();

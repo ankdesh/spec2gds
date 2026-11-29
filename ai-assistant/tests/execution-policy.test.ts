@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { executionLimits, proposalExecutionDenial } from "../src/execution-policy.js";
+import { circuitValidationFailed, executionLimits, proposalExecutionDenial } from "../src/execution-policy.js";
 import type { EventSystemSnapshot } from "@ankdesh/ankdesh-event-system";
 const configured = { maxRounds: 8, maxRequests: 48, maxTokens: 500000, maxActiveMillis: 2700000, maxMembers: 3, maxConcurrency: 2, maxPending: 100, maxEvents: 100, maxPayloadBytes: 8192, maxDepth: 8 };
 const state = (mode = "orchestrated", events: unknown[] = []): EventSystemSnapshot => ({ mode, status: "active", definition: { primary: "primary" }, events }) as EventSystemSnapshot;
@@ -32,4 +32,16 @@ test("a new source observation requires its own causal reviewer result", () => {
   assert.match(proposalExecutionDenial(state("orchestrated", events), "primary")!, /Wait/);
   events.push(event("source-analysis", "analysis.ready", "source"), event("source-review", "review.ready", "source-analysis"));
   assert.equal(proposalExecutionDenial(state("orchestrated", events), "primary"), undefined);
+});
+
+test("Circuit validation failures stop the turn while a clarification can resume", () => {
+  const result = (text: string, isError = false) => ({ type: "tool-result", isError, content: [{ type: "text", text }] });
+  assert.equal(circuitValidationFailed(result('Error: missing required property "supported"', true)), true);
+  assert.equal(circuitValidationFailed(result('Error: "assumptions" must be an array', true)), true);
+  for (const error_code of ["INVALID_PROPOSAL", "SERVICE_REJECTED", "SERVICE_CONTRACT_ERROR", "STALE_REVISION"]) {
+    assert.equal(circuitValidationFailed(result(JSON.stringify({ success: false, error: { error_code } }))), true);
+  }
+  assert.equal(circuitValidationFailed(result(JSON.stringify({ success: false, required_input: { fields: [] } }))), false);
+  assert.equal(circuitValidationFailed(result(JSON.stringify({ success: true, state: "ready" }))), false);
+  assert.equal(circuitValidationFailed(result(JSON.stringify({ success: false, error: { error_code: "SERVICE_UNAVAILABLE" } }))), false);
 });

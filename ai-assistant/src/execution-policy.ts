@@ -48,3 +48,21 @@ export function proposalExecutionDenial(state: EventSystemSnapshot, member: stri
   });
   return reviewed ? undefined : "Wait for the reviewer result before preparing this request's owner proposal.";
 }
+
+
+/** Stops in-turn repair after Circuit argument or preview validation fails. */
+export function circuitValidationFailed(block: unknown): boolean {
+  if (!isRecord(block) || block.type !== "tool-result" || !Array.isArray(block.content)) return false;
+  for (const item of block.content) {
+    if (!isRecord(item) || item.type !== "text" || typeof item.text !== "string") continue;
+    if (block.isError === true && /missing required|must be|invalid (?:json|argument)|unexpected property/i.test(item.text)) return true;
+    try {
+      const result: unknown = JSON.parse(item.text);
+      if (isRecord(result) && result.success === false && isRecord(result.error)
+        && ["INVALID_PROPOSAL", "SERVICE_REJECTED", "SERVICE_CONTRACT_ERROR", "STALE_REVISION"].includes(String(result.error.error_code))) return true;
+    } catch {
+      // Native diagnostics may be plain text.
+    }
+  }
+  return false;
+}

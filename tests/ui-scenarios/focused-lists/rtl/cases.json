@@ -1,0 +1,11 @@
+{
+  "schema_version": "spec2gds.rtl-evaluation.v1",
+  "cases": [
+    {
+      "id": "increment_invert_8",
+      "configuration": { "width": 8 },
+      "bench": "increment_invert.sv",
+      "bench_adaptation": "Exhaustive check of the composed 8-bit increment and invert Design."
+    }
+  ]
+}

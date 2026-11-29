@@ -16,7 +16,7 @@ import type { EventSystemSnapshot } from "@ankdesh/ankdesh-event-system";
 import type HttpSourceService from "@ankdesh/ankdesh-event-system-http";
 import type { HttpSourceInput, HttpSourceId } from "@ankdesh/ankdesh-event-system-http";
 import type { GoalService } from "@ankdesh/dsh-goal";
-import { executionLimits, proposalExecutionDenial } from "./execution-policy.js";
+import { circuitValidationFailed, executionLimits, proposalExecutionDenial } from "./execution-policy.js";
 import { EventConfigurations } from "./event-configuration.js";
 import type { SessionPersistence } from "@ankdesh/dsh-session-persistence";
 import { randomUUID } from "node:crypto";
@@ -24,7 +24,7 @@ import { sourceName } from "./naming.js";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import z from "@ankdesh/schemastery";
-import { SessionId } from "@ankdesh/dsh-session";
+import { SessionId, type Session, type SessionEvent } from "@ankdesh/dsh-session";
 import { ServiceClients, ServiceError } from "./service-clients.js";
 import { errorFromException, logProposalFailure, proposalError, publicReview } from "./proposal-presentation.js";
 import { artifactDigest, ProductState } from "./state.js";
@@ -101,6 +101,19 @@ function sameOrigin(request: any): boolean {
 function writeJson(response: any, status: number, value: unknown): void {
   response.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
   response.end(JSON.stringify(value));
+}
+
+function hasBedrockCredentials(env: NodeJS.ProcessEnv): boolean {
+  const hasRegion = Boolean(env.AWS_REGION?.trim() || env.AWS_DEFAULT_REGION?.trim());
+  const hasAuth = Boolean(
+    env.AWS_BEARER_TOKEN_BEDROCK?.trim()
+    || env.AWS_PROFILE?.trim()
+    || (env.AWS_ACCESS_KEY_ID?.trim() && env.AWS_SECRET_ACCESS_KEY?.trim())
+    || env.AWS_CONTAINER_CREDENTIALS_RELATIVE_URI?.trim()
+    || env.AWS_CONTAINER_CREDENTIALS_FULL_URI?.trim()
+    || env.AWS_WEB_IDENTITY_TOKEN_FILE?.trim(),
+  );
+  return hasRegion && hasAuth;
 }
 
 async function readBody(request: any, limit = 65_536): Promise<Record<string, unknown>> {
@@ -207,6 +220,7 @@ export function apply(ctx: AppContext, rawConfig: Record<string, unknown>): void
   const limits = { goal: executionLimits("goal", executionConfig.goal, config.maxOutputTokens),
     orchestrated: executionLimits("orchestrated", executionConfig.orchestrated, config.maxOutputTokens) };
   const clarifiedTurns = new Map<string, number>();
+  const circuitValidationFailures = new Map<string, number>();
   const latestUserRequests = new Map<string, string>();
   let specFlows: SpecFlows | undefined;
   const ready = (async () => {
@@ -364,7 +378,8 @@ export function apply(ctx: AppContext, rawConfig: Record<string, unknown>): void
       config.maxStepsPerTurn,
       clarifiedTurns.get(String(agent.id)) === turn,
     );
-    if (step > limit) return { kind: "reject" };
+    if (step > limit || (agentPreset(agent) === "focused"
+      && circuitValidationFailures.get(String(agent.id)) === turn)) return { kind: "reject" };
     const binding = state.getBinding(String(agent.id));
     const renew = () => binding && (binding.editContextId || binding.domain === "circuit") ? owners.editAccess(binding).catch(() => undefined) : Promise.resolve();
     await renew();
@@ -437,6 +452,16 @@ export function apply(ctx: AppContext, rawConfig: Record<string, unknown>): void
     specFlows?.attach(agent as unknown as Agent, binding);
 
   });
+  ctx.on("session/event", (session: Session, event: SessionEvent) => {
+    if (event.type !== "tool/result") return;
+    const proposalCall = event.sourceEventSeqs?.some(seq => {
+      const source = session.eventAt(seq);
+      return source?.type === "tool/call" && source.data.name === "prepare_circuit_proposal";
+    });
+    if (proposalCall && event.data.message.content.some(circuitValidationFailed)) {
+      circuitValidationFailures.set(String(session.id), Number(event.data.turn));
+    }
+  });
   ctx.on("session/event", (session: { id: unknown }, event: { type: string; data?: any }) => {
     if (event.type === "tool/call" && event.data?.name === "ask_user_question"
       && Number.isSafeInteger(event.data?.turn)) {
@@ -455,6 +480,7 @@ export function apply(ctx: AppContext, rawConfig: Record<string, unknown>): void
   ctx.on("agent/disposed", ({ agent }: { agent: ProductAgent }) => {
     attached.delete(String(agent.id));
     clarifiedTurns.delete(String(agent.id));
+    circuitValidationFailures.delete(String(agent.id));
     latestUserRequests.delete(String(agent.id));
     unboundGuards.get(String(agent.id))?.();
     unboundGuards.delete(String(agent.id));
@@ -905,7 +931,13 @@ export function apply(ctx: AppContext, rawConfig: Record<string, unknown>): void
     }
     webCtx.effect(() => webCtx.webServer.register({ kind: "exact", path: "/healthz", handler: (_request: any, response: any) => writeJson(response, 200, { status: "ok" }) }));
     webCtx.effect(() => webCtx.webServer.register({ kind: "exact", path: "/readyz", handler: async (_request: any, response: any) => {
-      try { await ready; writeJson(response, 200, { status: "ready", modelConfigured: Boolean(process.env.OPENAI_API_KEY) }); }
+      try {
+        await ready;
+        const modelConfigured = config.provider === "amazon-bedrock"
+          ? hasBedrockCredentials(process.env)
+          : Boolean(process.env.OPENAI_API_KEY);
+        writeJson(response, 200, { status: "ready", modelConfigured, provider: config.provider, model: config.model });
+      }
       catch (error) { writeJson(response, 503, { status: "not_ready", error: error instanceof Error ? error.message : String(error) }); }
     } }));
   });

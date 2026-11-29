@@ -143,6 +143,7 @@ def render_report(report: dict, output: Path) -> str:
     profile = {
         "fast": "Fast", "browser-smoke": "Browser smoke", "live-smoke": "Live model smoke",
         "integration": "Integration", "regression": "Full regression",
+        "focused-live": "Focused live evaluation",
     }.get(report.get("profile"), "Test")
     status = report.get("status", "running")
     status_name = STATUS_NAMES.get(status, "Unknown")
@@ -241,6 +242,12 @@ def render_details(report: dict, suites: list[dict]) -> str:
             evidence = ("Real services; scripted model" if "fixture-model" in suite.get("evidence", "") else
                         "Live model and real services" if "live-model" in suite.get("evidence", "") else
                         "Real services" if suite.get("evidence") == "real-services" else "Isolated service or local check")
+            if suite.get("provider") and suite.get("model"):
+                evidence = f"{suite['provider']} / {suite['model']}"
+            if case.get("telemetry_available") is False:
+                evidence += " (turn telemetry unavailable)"
+            if case.get("evidence_dir"):
+                evidence += f" — {case['evidence_dir']}"
             explanation = case.get("explanation") or {
                 "passed": "Expected result confirmed.",
                 "failed": "Expected result not confirmed.",

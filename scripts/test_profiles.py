@@ -32,7 +32,7 @@ else:
 
 ROOT = Path(__file__).resolve().parents[1]
 SCOPES = {"spec", "circuit", "assistant", "verification", "activities", "shared"}
-PROFILES = ("fast", "browser-smoke", "live-smoke", "integration", "regression")
+PROFILES = ("fast", "browser-smoke", "live-smoke", "focused-live", "integration", "regression")
 SMOKE_CASES = ("description", "wire-range", "restricted-description")
 SCENARIOS = ("automatic", "restricted", "live", "binding", "repeated", "architecture")
 
@@ -79,6 +79,7 @@ def suite_catalogue() -> dict[str, Suite]:
         "tests/spec/activities/test_activity_sdk.py",
         "testplan-service/tests/test_layer1_acceptance.py",
         "tests/test_service_config.py",
+        "tests/test_test_profiles.py",
     ], sorted(SCOPES))
     python("python-fast", ["tests", "testplan-service/tests", "spec_catalog_service/tests",
                            "--ignore=tests/test_tutorials.py"], sorted(SCOPES))
@@ -157,6 +158,13 @@ def suite_catalogue() -> dict[str, Suite]:
             ["spec", "assistant"], "end-to-end", "live-model/real-services",
             dependencies=("build-assistant", "build-circuit"),
             requirements=("python", "browser", "harness", "scenarios", "live"), timeout=180)
+    for track in ("headless", "ui"):
+        add(f"focused-live-{track}", ["npm", "run", f"test:focused:{track}", "--",
+                                     "--list", "list1,list2,list3", "--output", "{output}"],
+            ["spec", "circuit", "assistant"], "quality evaluation", "live-model/real-services",
+            cwd="tests/ui-scenarios", dependencies=("build-assistant", "build-circuit"),
+            requirements=("python", "harness", "scenarios", "bedrock", "zstd", "hardware",
+                          *(("browser",) if track == "ui" else ())), timeout=7200)
     add("live-generalization", ["node", "--import", "tsx", "runner/run_generalization.ts",
                                  "--output", "{output}"], ["spec", "assistant", "activities"],
         "quality evaluation", "live-model/hardware-simulation", cwd="tests/ui-scenarios",
@@ -180,6 +188,8 @@ def select_suites(profile: str, scopes: set[str]) -> list[Suite]:
         selected = ["spec-smoke", "circuit-smoke"]
     elif profile == "live-smoke":
         selected = live
+    elif profile == "focused-live":
+        selected = ["focused-live-headless", "focused-live-ui"]
     elif profile == "regression":
         selected = ["python-fast", *fundamentals, "python-extensive", "hardware-extensive", "harness", "spec-browser", "circuit-browser",
                     "assistant-browser", "evaluation-catalogue", "spec-circuit-flow"]
@@ -248,6 +258,14 @@ def prerequisite_errors(requirements: tuple[str, ...], env: dict[str, str]) -> l
                 errors.append("Playwright Chromium is unavailable; run scripts/setup-all.sh.")
         if requirement == "live" and not env.get("OPENAI_API_KEY", "").strip():
             errors.append("OPENAI_API_KEY is unavailable; no live inference was performed.")
+        if requirement == "bedrock":
+            region = any(env.get(key, "").strip() for key in ("AWS_REGION", "AWS_DEFAULT_REGION"))
+            credentials = any(env.get(key, "").strip() for key in ("AWS_BEARER_TOKEN_BEDROCK", "AWS_PROFILE"))
+            credentials |= all(env.get(key, "").strip() for key in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"))
+            if not region or not credentials:
+                errors.append("Bedrock region or credentials are unavailable; no live inference was performed.")
+        if requirement == "zstd" and not shutil.which("zstd", path=env.get("PATH")):
+            errors.append("zstd is required to read focused turn evidence.")
         if requirement == "hardware":
             for tool in ("verilator", "make", "c++"):
                 if not shutil.which(tool, path=env.get("PATH")):
@@ -417,6 +435,29 @@ def run_suite(suite: Suite, destination: Path, env: dict[str, str]) -> dict:
             result["skipped"] = [{"message": case["name"]} for case in result["cases"] if case["status"] == "unverified"]
         except (ValueError, KeyError, TypeError):
             result.update(status="failed", reason="The browser evidence report is incomplete or malformed.")
+    if suite.id.startswith("focused-live-"):
+        try:
+            summary = json.loads((destination / "summary.json").read_text())
+            result["provider"] = summary["provider"]
+            result["model"] = summary["model"]
+            result["cases"] = [{
+                "name": f"{row['caseId']} repeat {row['repeatIndex']}",
+                "status": row["status"],
+                "duration_seconds": row["durationMs"] / 1000,
+                "explanation": row.get("firstFailureStage", ""),
+                "evidence_dir": row["evidenceDir"],
+                "telemetry_available": row["telemetry"]["available"],
+            } for row in summary["results"]]
+            manifest_path = ROOT / "tests/ui-scenarios/focused-lists/manifest.json"
+            manifest = json.loads(manifest_path.read_text())
+            track = suite.id.removeprefix("focused-live-")
+            expected = {f"{case['id']} repeat 1" for case in manifest["cases"]
+                        if case["track"] == track and case["list"] in {"list1", "list2", "list3"}}
+            observed = {case["name"] for case in result["cases"]}
+            if len(result["cases"]) != len(expected) or observed != expected:
+                result.update(status="failed", reason="The focused evaluation evidence is incomplete.")
+        except (OSError, ValueError, KeyError, TypeError):
+            result.update(status="failed", reason="The focused evaluation evidence is missing or malformed.")
     if suite.id.startswith("e2e-") or suite.id in {"spec-smoke", "circuit-smoke"}:
         if not result.get("cases") and result["status"] == "passed":
             result.update(status="failed", reason="The browser evidence report is incomplete or malformed.")
@@ -490,6 +531,8 @@ def main(argv: list[str] | None = None) -> int:
         scopes = {"spec", "circuit"}
     elif args.profile == "live-smoke":
         scopes = {"spec", "assistant"}
+    if args.profile == "focused-live":
+        scopes = {"spec", "circuit", "assistant"}
     suites = select_suites(args.profile, scopes)
     rtl_cases = None
     if args.rtl_cases is not None:
@@ -548,6 +591,10 @@ def main(argv: list[str] | None = None) -> int:
               ],
               "coverage_gaps": ["automated visual baselines",
                                 "system-wide performance and accessibility thresholds"], "suites": []}
+    if args.profile == "focused-live":
+        report["model"] = {"name": env.get("BEDROCK_MODEL") or "qwen.qwen3-coder-next",
+                           "provider": "amazon-bedrock", "region": env.get("AWS_REGION") or env.get("AWS_DEFAULT_REGION"),
+                           "focused_step_limit": 3, "clarified_step_limit": 4}
     if args.profile == "fast":
         report["coverage_gaps"].append(
             "Fast samples unit and contract checks. Browser, wider service, hardware, and live model checks are separate."

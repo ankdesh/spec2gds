@@ -509,6 +509,17 @@ review. Missing credentials/tools mean unverified; do not substitute canned RTL.
 Historical evaluation runs and implementation data are recorded in automated test fixtures.
 They do not prove the new contract. Current contract validation requires fresh suite execution.
 
+### Separated `focused` preset test lists (AWS Bedrock overlay)
+
+For targeted evaluation of the `focused` preset across UI and Headless/API tracks without changing the OpenAI product default, use the multi-list suite defined in [focused-preset-test-lists.md](focused-preset-test-lists.md):
+
+```bash
+npm --prefix tests/ui-scenarios run test:focused:headless -- --list list1,list2,list3 --output ../../temp/TEMP_focused_eval_headless_l1_l3
+npm --prefix tests/ui-scenarios run test:focused:ui -- --list list1,list2,list3 --output ../../temp/TEMP_focused_eval_ui_l1_l3
+```
+
+These runners generate a temporary Harness `--patch` overlay (`SPEC2GDS_TEST_PATCH`) pointing at `amazon-bedrock` (`BEDROCK_MODEL`, defaulting to `qwen.qwen3-coder-next` in `AWS_REGION` / `AWS_DEFAULT_REGION`) while leaving standard product launches on OpenAI.
+
 ## Acceptance matrix
 
 Requirement IDs refer to the system contract. Existing fixtures are evidence of

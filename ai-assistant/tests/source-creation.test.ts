@@ -118,6 +118,22 @@ test("unbound creation stages a durable flow intent without accessing bound cont
   } finally { await f.close(); }
 });
 
+test("a model-supplied unknown Spec service cannot create a package", async () => {
+  const f = await fixture();
+  try {
+    await assert.rejects(f.creations.prepare({
+      sourceSessionId: "unbound-chat", flowExecutionId: "flow-source", callId: "unknown-destination",
+      originalRequest: comparatorRequest, preset: "focused", title: "3-bit comparator",
+      documentId: "comparator_3bit", architectureReviewId: "architecture-unbound-chat",
+      independent: true, preferredOwner: "http://127.0.0.1:1",
+    }), /selected Spec service is unavailable/);
+    assert.equal(f.creates, 0);
+    const approved = await f.prepare();
+    assert.equal(approved.serviceBaseUrl, f.url);
+    assert.equal(f.creates, 0, "Destination resolution must precede any write.");
+  } finally { await f.close(); }
+});
+
 test("known creation success survives a failed reservation and retries only chat setup", async () => {
   const f = await fixture();
   try {

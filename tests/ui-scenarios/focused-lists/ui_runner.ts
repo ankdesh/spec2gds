@@ -1,0 +1,1110 @@
+/** Playwright UI Track A test runner for AI Assistant focused preset on AWS Bedrock. */
+import assert from "node:assert/strict";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { expect } from "@playwright/test";
+import { chromium, type Browser, type BrowserContext, type Page } from "@playwright/test";
+import {
+  CaseHarnessStack,
+  collectCaseResultWithTelemetry,
+  ensureTempDirectory,
+  copySampleSpec,
+  findCreatedSpecPath,
+  jsonFetch,
+  loadManifest,
+  openSpecDocument,
+  parseRunnerCli,
+  queryAssistantDb,
+  readComponentSvFromZip,
+  readSessionTelemetry,
+  REPO_ROOT,
+  resolveBedrockEnvironment,
+  seedSpecDocument,
+  verifyAndGenerateRtl,
+  writeSuiteArtifacts,
+} from "./harness_env.js";
+import {
+  selectManifestCases,
+  type CaseRunResult,
+  type ManifestCase,
+} from "./types.js";
+
+process.env.PLAYWRIGHT_BROWSERS_PATH ??= resolve(REPO_ROOT, "circuit-designer/.playwright-browsers");
+
+const UI_WAIT_TIMEOUT_MS = 120_000;
+
+/** Playwright UI automation helper driving Assistant Web UI, Spec Editor, and Circuit Designer. */
+class UiDriver {
+  readonly stack: CaseHarnessStack;
+  readonly consoleLines: string[] = [];
+
+  constructor(stack: CaseHarnessStack) {
+    this.stack = stack;
+  }
+
+  attachLogs(page: Page, label: string): void {
+    page.on("console", (msg) => {
+      this.consoleLines.push(`[${label}:${msg.type()}] ${msg.text()}`);
+    });
+    page.on("pageerror", (err) => {
+      this.consoleLines.push(`[${label}:pageerror] ${err.stack || err.message}`);
+    });
+  }
+
+  /** Wait until Assistant launch handshake completes and composer is ready. */
+  async openAssistantUrl(page: Page, url: string): Promise<void> {
+    await page.goto(url, { waitUntil: "domcontentloaded" });
+    await page.waitForSelector('html[data-spec2gds-launch="ready"]', { timeout: 30_000 });
+    await page.waitForSelector('[data-composer-input][contenteditable="true"]', { timeout: 30_000 });
+  }
+
+  /** Capture current active session IDs from URL or SQLite state. */
+  recordedSessions(): string[] {
+    const db = queryAssistantDb(this.stack.assistantStateDir);
+    return [...new Set(db.bindings.map((b) => String(b.session_id ?? b.sessionId)).filter(Boolean))];
+  }
+
+  /** Submit a message through the visible composer and assert the strict clarification contract. */
+  async sendPrompt(page: Page, text: string, allowClarification = false, allowBlocked = false): Promise<void> {
+    const beforeState = readSessionTelemetry(this.stack.assistantStateDir, []);
+    const beforeTurns = beforeState.turns.length;
+    const composer = page.locator('[data-composer-input][contenteditable="true"]').first();
+    await composer.waitFor({ state: "visible", timeout: 30_000 });
+    await composer.click();
+    await composer.fill(text);
+    const sendButton = page.getByRole("button", { name: "Send message", exact: true });
+    await sendButton.click();
+
+    const deadline = Date.now() + UI_WAIT_TIMEOUT_MS;
+    while (Date.now() < deadline) {
+      const hasQuestionCard = (await page.locator("[data-question-key]").count()) > 0;
+      const hasRequiredInput = (await page.locator('[data-s2g-required-input="pending"]').count()) > 0;
+      if (!allowClarification && (hasQuestionCard || hasRequiredInput)) {
+        throw new Error(
+          `Spurious clarification UI card appeared (${hasQuestionCard ? "ask_user_question" : "required_fields"}) for prompt: "${text}"`,
+        );
+      }
+      if (allowClarification && (hasQuestionCard || hasRequiredInput)) {
+        return;
+      }
+
+      const flowWaiting = (await page.locator('[data-s2g-flow-status="waiting"]').count()) > 0;
+      const flowSucceeded = (await page.locator('[data-s2g-flow-status="succeeded"]').count()) > 0;
+      const flowFailed = (await page.locator('[data-s2g-flow-status="failed"]').count()) > 0;
+      if (flowFailed) {
+        const errAttr = await page.locator('[data-s2g-flow-status="failed"]').first().getAttribute("data-s2g-flow-error");
+        throw new Error(`Assistant flow failed in UI: ${errAttr || "unknown flow error"}`);
+      }
+
+      const afterState = readSessionTelemetry(this.stack.assistantStateDir, []);
+      if (!allowClarification && afterState.clarificationCount > beforeState.clarificationCount) {
+        throw new Error(`Spurious clarification tool call recorded in JSONL for prompt: "${text}"`);
+      }
+
+      const ended = afterState.turns.length > beforeTurns ? afterState.turns.at(-1) : undefined;
+      if (!allowBlocked && ended && ended.stopReason && ended.stopReason !== "completed") {
+        throw new Error(`Assistant turn: ${ended.stopReason} — ${ended.error ?? "no diagnostic"}`);
+      }
+      if (flowWaiting || flowSucceeded || ended) {
+        // Wait briefly for review cards or flow panels to finish mounting.
+        await page.waitForTimeout(300);
+        return;
+      }
+      await page.waitForTimeout(250);
+    }
+    throw new Error(`Timed out waiting for Assistant UI response to: "${text}"`);
+  }
+
+  /** Wait for an active flow indicator to settle and fail fast on flow failure or cancellation. */
+  async waitForFlowSettled(page: Page, expectedStatus: "succeeded" | "failed" | "cancelled" = "succeeded"): Promise<void> {
+    const settled = page.locator(
+      '[data-s2g-flow-status="succeeded"], [data-s2g-flow-status="failed"], [data-s2g-flow-status="cancelled"]',
+    );
+    await settled.first().waitFor({ state: "visible", timeout: UI_WAIT_TIMEOUT_MS });
+    const actual = await settled.first().getAttribute("data-s2g-flow-status");
+    if (actual !== expectedStatus) {
+      const errText = await settled.first().getAttribute("data-s2g-flow-error");
+      throw new Error(`Expected flow status "${expectedStatus}", got "${actual}": ${errText || "no error detail"}`);
+    }
+  }
+
+  /** Wait for an active architecture review card and click Approve architecture. */
+  async approveArchitecture(page: Page, expectSucceeded = true): Promise<void> {
+    const approveBtn = page.getByRole("button", { name: "Approve architecture", exact: true });
+    await approveBtn.waitFor({ state: "visible", timeout: UI_WAIT_TIMEOUT_MS });
+    await approveBtn.click();
+    if (expectSucceeded) {
+      await this.waitForFlowSettled(page, "succeeded");
+    }
+  }
+
+  /** Answer an interactive ask_user_question or required_fields card in the Assistant UI. */
+  async fillAndSubmitClarification(page: Page, answers: readonly string[]): Promise<void> {
+    const reqInput = page.locator('[data-s2g-required-input="pending"]');
+    if ((await reqInput.count()) > 0) {
+      const inputs = reqInput.locator("input, textarea, select");
+      const count = await inputs.count();
+      for (let i = 0; i < count; i += 1) {
+        const el = inputs.nth(i);
+        const tag = await el.evaluate((node) => node.tagName.toLowerCase());
+        const val = answers[i] ?? answers[0] ?? "u_inst";
+        if (tag === "select") {
+          const opts = await el.locator("option").allTextContents();
+          if (opts.length > 0) await el.selectOption({ index: opts.length > 1 ? 1 : 0 });
+        } else {
+          await el.fill(val);
+        }
+      }
+      await page.getByRole("button", { name: "Continue proposal", exact: true }).click();
+      return;
+    }
+
+    const qCard = page.locator("[data-question-key]");
+    await qCard.waitFor({ state: "visible", timeout: 30_000 });
+    for (let i = 0; i < answers.length; i += 1) {
+      const customBox = qCard.getByPlaceholder("Type your answer");
+      if ((await customBox.count()) > 0) {
+        await customBox.first().fill(answers[i]);
+      } else {
+        const optionButtons = qCard.locator("button").filter({ hasNotText: /^(Next|Submit|Skip|Approve|Refuse)$/ });
+        if ((await optionButtons.count()) > 0) await optionButtons.first().click();
+      }
+      const nextBtn = qCard.getByRole("button", { name: "Next", exact: true });
+      if ((await nextBtn.count()) > 0) {
+        await nextBtn.click();
+      } else {
+        const submitBtn = qCard.getByRole("button", { name: /Submit/i });
+        if ((await submitBtn.count()) > 0) await submitBtn.first().click();
+      }
+    }
+  }
+
+  /** Send a Circuit proposal from Assistant UI, accept in Circuit Designer UI, and click Save to Spec. */
+  async sendAcceptAndSaveCircuitProposal(assistantPage: Page, circuitPage: Page): Promise<void> {
+    const sendBtn = assistantPage.getByRole("button", { name: "Send to Circuit Designer", exact: true });
+    await sendBtn.waitFor({ state: "visible", timeout: UI_WAIT_TIMEOUT_MS });
+    await sendBtn.click();
+
+    await circuitPage.bringToFront();
+    await circuitPage.getByRole("menuitem", { name: "Components", exact: true }).click();
+    const reviewItem = circuitPage.getByRole("menuitem", { name: /^Review proposals(?: \d+)?$/ });
+    await reviewItem.waitFor({ state: "visible", timeout: 30_000 });
+    await reviewItem.click();
+
+    const acceptBtn = circuitPage.locator(".proposal-card").getByRole("button", { name: "Accept", exact: true }).first();
+    await acceptBtn.waitFor({ state: "visible", timeout: 30_000 });
+    await acceptBtn.click();
+    const notice = circuitPage.locator(".notice");
+    await expect.poll(async () => {
+      const message = (await notice.allTextContents()).join(" ");
+      return /Proposal staged in a private draft|before accepting a proposal|cannot be staged/i.test(message)
+        ? message : "";
+    }, { timeout: 10_000, message: "Circuit Accept: no draft stage or rejection reported" }).not.toBe("");
+    const stageMessage = (await notice.allTextContents()).join(" ");
+    assert.match(stageMessage, /Proposal staged in a private draft/, `Circuit Accept: ${stageMessage}`);
+
+    const closeBtn = circuitPage.getByRole("button", { name: "Close", exact: true });
+    if ((await closeBtn.count()) > 0 && (await closeBtn.first().isVisible())) {
+      await closeBtn.first().click();
+    }
+
+    const saveBtn = circuitPage.getByRole("button", { name: "Save to Spec", exact: true });
+    await expect(saveBtn).toBeEnabled({ timeout: 30_000 });
+    await saveBtn.click();
+    await expect(circuitPage.locator(".notice")).toContainText("Changes saved to the source", { timeout: 30_000 });
+  }
+}
+
+/** Open a Spec file in Spec Editor UI via owner_document_key. */
+async function openSpecInEditor(
+  page: Page,
+  stack: CaseHarnessStack,
+  specPath: string,
+): ReturnType<typeof openSpecDocument> {
+  const opened = await openSpecDocument(stack.urls.specUrl, specPath);
+  await page.goto(
+    `${stack.urls.specUrl}/editor/?owner_document_key=${encodeURIComponent(opened.owner_document_key)}&edit_context_id=${encodeURIComponent(opened.edit_access.context_id)}`,
+    { waitUntil: "domcontentloaded" },
+  );
+  await page.locator(".spec-paper").waitFor({ state: "visible", timeout: 30_000 });
+  return opened;
+}
+
+/** Open a Design in Circuit Designer UI via Spec launch endpoint. */
+async function openDesignInCircuitUi(
+  page: Page,
+  stack: CaseHarnessStack,
+  source: { owner_document_key: string; edit_access: { context_id: string; participant_id: string } },
+  designId: string,
+): Promise<{ documentId: string; editorUrl: string }> {
+  const launched = await jsonFetch(
+    `${stack.urls.specUrl}/circuit-designer/launch?owner_document_key=${encodeURIComponent(source.owner_document_key)}`,
+    { entity_kind: "design", entity_id: designId },
+    { "X-Spec-Edit-Context": source.edit_access.context_id, "X-Spec-Participant": source.edit_access.participant_id },
+  );
+  assert.equal(launched.status, 200, `Circuit launch failed: ${JSON.stringify(launched.data)}`);
+  assert.equal(launched.data.source_binding?.writable, true, "Circuit launch: Spec edit access is required.");
+  const editorUrl = launched.data.editor_url as string;
+  const documentId = new URL(editorUrl).searchParams.get("document_id")!;
+  assert.ok(documentId, `Missing document_id on ${editorUrl}`);
+  await page.goto(editorUrl, { waitUntil: "domcontentloaded" });
+  await page.getByTestId("circuit-canvas").waitFor({ state: "visible", timeout: 30_000 });
+  return { documentId, editorUrl };
+}
+
+/** Launch Assistant UI from an already-open Spec Editor window via its AI Assistant button. */
+async function clickOpenSpecAssistant(editorPage: Page, driver: UiDriver): Promise<Page> {
+  const [popup] = await Promise.all([
+    editorPage.waitForEvent("popup", { timeout: 30_000 }),
+    editorPage.getByRole("button", { name: /AI Assistant/i }).click(),
+  ]);
+  driver.attachLogs(popup, "assistant-popup");
+  await popup.waitForSelector('html[data-spec2gds-launch="ready"]', { timeout: 30_000 });
+  await popup.waitForSelector('[data-composer-input][contenteditable="true"]', { timeout: 30_000 });
+  return popup;
+}
+
+/** Click Verify Component and Generate RTL inside Spec Editor UI on the given entity anchor. */
+async function verifyAndGenerateInSpecEditorUi(
+  editorPage: Page,
+  entityKind: "component" | "design",
+  entityId: string,
+): Promise<string> {
+  const anchor = `#${entityKind}-${entityId.replaceAll("_", "-")}`;
+  const card = editorPage.locator(anchor);
+  await card.waitFor({ state: "visible", timeout: 30_000 });
+  const optionsBtn = card.locator(":scope > .spec-section__header").getByRole("button", { name: /^Options for / });
+  await optionsBtn.click();
+  const verifyLabel = entityKind === "design" ? "Verify Design" : "Verify Component";
+  const [verification] = await Promise.all([
+    editorPage.waitForResponse((response) =>
+      response.request().method() === "POST" && new URL(response.url()).pathname.endsWith("/verify")),
+    editorPage.getByRole("menu").getByRole("menuitem", { name: verifyLabel, exact: true }).click(),
+  ]);
+  assert.ok(verification.ok(), `Spec Editor Verify: HTTP ${verification.status()}`);
+  assert.equal((await verification.json()).status, "passed", "Spec Editor Verify did not pass");
+  await optionsBtn.click();
+  const [response] = await Promise.all([
+    editorPage.waitForResponse((event) =>
+      event.request().method() === "POST" && new URL(event.url()).pathname.endsWith("/activities/rtl.generate/executions")),
+    editorPage.getByRole("menu").getByRole("menuitem", { name: "Generate RTL", exact: true }).click(),
+  ]);
+  assert.equal(response.status(), 202, "Spec Editor Generate RTL did not enqueue a job");
+  return (await response.json()).execution_id;
+}
+
+type UiCaseFn = (
+  testCase: ManifestCase,
+  runDir: string,
+  context: BrowserContext,
+  model: string,
+) => Promise<{ sessionIds: string[]; specPath?: string; consoleLogs: string[] }>;
+
+const UI_CASES: Record<string, UiCaseFn> = {
+  async "UI-L1-01"(_tc, runDir, context, model) {
+    const stack = await CaseHarnessStack.start({ runDir, model });
+    const driver = new UiDriver(stack);
+    try {
+      const page = await context.newPage();
+      driver.attachLogs(page, "assistant");
+      await driver.openAssistantUrl(page, `${stack.urls.assistantUrl}/launch`);
+      await driver.sendPrompt(
+        page,
+        'Create an empty Spec file titled "UI Scratch Control" using flow_create_empty_spec.',
+      );
+      await driver.waitForFlowSettled(page, "succeeded");
+      const destPath = findCreatedSpecPath(stack.assistantStateDir, stack.specRoot);
+      assert.equal(existsSync(destPath), true, `Expected .spec file created at ${destPath}`);
+
+      const openConvBtn = page.getByRole("button", { name: "Open Spec conversation", exact: true });
+      if ((await openConvBtn.count()) > 0 && (await openConvBtn.isVisible())) {
+        await openConvBtn.click();
+        await page.waitForSelector('[data-composer-input][contenteditable="true"]', { timeout: 30_000 });
+      } else {
+        const opened = await openSpecDocument(stack.urls.specUrl, destPath, { releaseLock: true });
+        await driver.openAssistantUrl(
+          page,
+          `${stack.urls.assistantUrl}/launch/spec-document?service_base_url=${encodeURIComponent(stack.urls.specUrl)}&document_id=${encodeURIComponent(opened.document_id)}&owner_document_key=${encodeURIComponent(opened.owner_document_key)}`,
+        );
+      }
+
+      await driver.sendPrompt(page, 'Update the document title to "UI Scratch Control v2" via flow_edit_spec.');
+      await driver.waitForFlowSettled(page, "succeeded");
+
+      const editorPage = await context.newPage();
+      driver.attachLogs(editorPage, "spec-editor");
+      const snap = await openSpecInEditor(editorPage, stack, destPath);
+      assert.match(snap.snapshot.narrative?.title ?? "", /v2|Control/i);
+      return { sessionIds: driver.recordedSessions(), specPath: destPath, consoleLogs: driver.consoleLines };
+    } finally {
+      await stack.stop();
+    }
+  },
+
+  async "UI-L1-02"(_tc, runDir, context, model) {
+    const stack = await CaseHarnessStack.start({ runDir, model });
+    const driver = new UiDriver(stack);
+    try {
+      const page = await context.newPage();
+      driver.attachLogs(page, "assistant");
+      await driver.openAssistantUrl(page, `${stack.urls.assistantUrl}/launch`);
+      await driver.sendPrompt(
+        page,
+        'Create a new Spec file titled "UI Unsigned Adder 8" containing a single leaf Component "adder8" with inputs a[7:0], b[7:0], scalar cin and outputs sum[7:0], scalar cout. Use zero-extended operands for the full 9-bit sum of a, b and cin, then split it into sum and cout in SystemVerilog.',
+      );
+      await driver.approveArchitecture(page, true);
+      const destPath = findCreatedSpecPath(stack.assistantStateDir, stack.specRoot);
+      assert.equal(existsSync(destPath), true);
+
+      const editorPage = await context.newPage();
+      driver.attachLogs(editorPage, "spec-editor");
+      const opened = await openSpecInEditor(editorPage, stack, destPath);
+      const comp = opened.snapshot.components[0];
+      assert.ok(comp, "Created Spec missing adder8 Component.");
+      const executionId = await verifyAndGenerateInSpecEditorUi(editorPage, "component", comp.ref.entity_id);
+      await verifyAndGenerateRtl({
+        executionId,
+        specUrl: stack.urls.specUrl,
+        ownerDocumentKey: opened.owner_document_key,
+        entityKind: "component",
+        entityId: comp.ref.entity_id,
+        evidenceDir: runDir,
+        testbenchFixtureCase: "adder_8",
+      });
+      return { sessionIds: driver.recordedSessions(), specPath: destPath, consoleLogs: driver.consoleLines };
+    } finally {
+      await stack.stop();
+    }
+  },
+
+  async "UI-L1-03"(_tc, runDir, context, model) {
+    const stack = await CaseHarnessStack.start({ runDir, model });
+    const driver = new UiDriver(stack);
+    try {
+      const page = await context.newPage();
+      driver.attachLogs(page, "assistant");
+      await driver.openAssistantUrl(page, `${stack.urls.assistantUrl}/launch`);
+      await driver.sendPrompt(
+        page,
+        'Create a new Spec titled "Counter 16" with a 16-bit up/down counter Component "counter16" having clk, rst_n, up_down, en and count[15:0].',
+      );
+      await driver.approveArchitecture(page, true);
+      const destPath = findCreatedSpecPath(stack.assistantStateDir, stack.specRoot);
+      assert.equal(existsSync(destPath), true);
+
+      const svBefore = readComponentSvFromZip(destPath);
+      const svValues = Object.values(svBefore);
+      assert.ok(svValues.length > 0 && svValues[0].trim().length > 0, "Counter Component missing generated SystemVerilog.");
+
+      const openConvBtn = page.getByRole("button", { name: "Open Spec conversation", exact: true });
+      await openConvBtn.waitFor({ state: "visible", timeout: 30_000 });
+      await openConvBtn.click();
+      await page.waitForSelector('[data-composer-input][contenteditable="true"]', { timeout: 30_000 });
+
+      await driver.sendPrompt(
+        page,
+        'Update only the overview narrative or description of counter16 to state "Synchronous active-low reset; wraps cleanly at 16-bit bounds." without altering SystemVerilog.',
+      );
+      await driver.waitForFlowSettled(page, "succeeded");
+
+      const svAfter = readComponentSvFromZip(destPath);
+      assert.deepEqual(svAfter, svBefore, "Text-only turn altered SV bytes!");
+      return { sessionIds: driver.recordedSessions(), specPath: destPath, consoleLogs: driver.consoleLines };
+    } finally {
+      await stack.stop();
+    }
+  },
+
+  async "UI-L1-04"(_tc, runDir, context, model) {
+    const stack = await CaseHarnessStack.start({ runDir, model, requireHumanApproval: true });
+    const driver = new UiDriver(stack);
+    try {
+      const page = await context.newPage();
+      driver.attachLogs(page, "assistant");
+      await driver.openAssistantUrl(page, `${stack.urls.assistantUrl}/launch`);
+      await driver.sendPrompt(
+        page,
+        'Create a new Spec titled "Priority Encoder 4" with Component "prio_enc4" taking req[3:0] and outputting code[1:0] and valid.',
+      );
+      await driver.approveArchitecture(page, false);
+
+      const reviewLink = page.locator("a", { hasText: "Review in Spec Editor" });
+      await reviewLink.waitFor({ state: "visible", timeout: UI_WAIT_TIMEOUT_MS });
+      const [editorPage] = await Promise.all([
+        context.waitForEvent("page", { timeout: 30_000 }),
+        reviewLink.click(),
+      ]);
+      driver.attachLogs(editorPage, "spec-editor");
+      await editorPage.locator(".activity-history .activity-item").first().waitFor({ state: "visible", timeout: 30_000 });
+      await editorPage.locator(".activity-history .activity-item").first().locator('button[aria-label="Options for Assistant submission"]').click();
+      await editorPage.getByRole("menuitem", { name: "Approve", exact: true }).click();
+
+      await page.bringToFront();
+      await driver.waitForFlowSettled(page, "succeeded");
+      const destPath = findCreatedSpecPath(stack.assistantStateDir, stack.specRoot);
+      return { sessionIds: driver.recordedSessions(), specPath: destPath, consoleLogs: driver.consoleLines };
+    } finally {
+      await stack.stop();
+    }
+  },
+
+  async "UI-L1-05"(_tc, runDir, context, model) {
+    const stack = await CaseHarnessStack.start({ runDir, model });
+    const driver = new UiDriver(stack);
+    try {
+      const page = await context.newPage();
+      driver.attachLogs(page, "assistant");
+      await driver.openAssistantUrl(page, `${stack.urls.assistantUrl}/launch`);
+      await driver.sendPrompt(
+        page,
+        'Create a new Spec titled "Timer Block" with an 8-bit timer Component "timer8".',
+      );
+      const archCard = page.locator('[data-s2g-architecture-review="pending"]');
+      await archCard.waitFor({ state: "visible", timeout: UI_WAIT_TIMEOUT_MS });
+      const firstReviewId = await page.locator("[data-s2g-architecture-review-id]").first().getAttribute("data-s2g-architecture-review-id");
+
+      const feedbackBox = page.getByRole("textbox").first();
+      await feedbackBox.fill("Add scalar port clear_intr (input) to clear timer expiration interrupt.");
+      await page.getByRole("button", { name: "Revise architecture", exact: true }).click();
+
+      await page.waitForFunction(
+        (oldId) => {
+          const el = document.querySelector('[data-s2g-architecture-review="pending"] [data-s2g-architecture-review-id], [data-s2g-architecture-review-id]');
+          return el && el.getAttribute("data-s2g-architecture-review-id") !== oldId;
+        },
+        firstReviewId,
+        { timeout: UI_WAIT_TIMEOUT_MS },
+      );
+
+      await driver.approveArchitecture(page, true);
+      const destPath = findCreatedSpecPath(stack.assistantStateDir, stack.specRoot);
+      assert.equal(existsSync(destPath), true);
+      const opened = await openSpecDocument(stack.urls.specUrl, destPath);
+      const portNames = opened.snapshot.components[0]?.ports.map((p: any) => p.name) ?? [];
+      assert.ok(portNames.some((n: string) => /clear/i.test(n)), `Expected revised port in ${JSON.stringify(portNames)}`);
+      return { sessionIds: driver.recordedSessions(), specPath: destPath, consoleLogs: driver.consoleLines };
+    } finally {
+      await stack.stop();
+    }
+  },
+
+  async "UI-L2-01"(_tc, runDir, context, model) {
+    const stack = await CaseHarnessStack.start({ runDir, model, withCircuit: true });
+    const driver = new UiDriver(stack);
+    try {
+      const specPath = join(stack.specRoot, "ui_l2_01.spec");
+      const seeded = await seedSpecDocument(stack.urls.specUrl, specPath, "circuit_pair", "UI Circuit Pair", { keepEditLock: true });
+      const design = seeded.snapshot.designs[0];
+
+      const circuitPage = await context.newPage();
+      driver.attachLogs(circuitPage, "circuit-ui");
+      const { documentId } = await openDesignInCircuitUi(circuitPage, stack, seeded, design.ref.entity_id);
+
+      const assistantPage = await context.newPage();
+      driver.attachLogs(assistantPage, "assistant");
+      await driver.openAssistantUrl(
+        assistantPage,
+        `${stack.urls.assistantUrl}/launch/circuit?service_base_url=${encodeURIComponent(stack.urls.circuitUrl + "/api/circuit-designer/v1")}&document_id=${encodeURIComponent(documentId)}`,
+      );
+
+      await driver.sendPrompt(
+        assistantPage,
+        'Prepare a circuit proposal that places one instance "u_add" of add16 and one instance "u_reg" of reg16, adds boundary input ports a[15:0], b[15:0], clk(1), rst_n(1), en(1) and output q[15:0], and connects u_add.sum to u_reg.d and matching boundary ports.',
+      );
+      await driver.sendAcceptAndSaveCircuitProposal(assistantPage, circuitPage);
+
+      const afterSnap = await jsonFetch(
+        `${stack.urls.specUrl}/documents/snapshot?owner_document_key=${encodeURIComponent(seeded.owner_document_key)}`,
+      );
+      const updated = afterSnap.data.designs.find((d: any) => d.ref.entity_id === design.ref.entity_id);
+      assert.deepEqual(updated.instances.map((instance: any) => instance.name).sort(), ["u_add", "u_reg"]);
+      assert.ok(updated.connections.some((net: any) => ["u_add.sum", "u_reg.d"].every((port) =>
+        net.port_endpoints?.some((endpoint: any) => port === `${endpoint.instance_name}.${endpoint.port_name}`))),
+        "The saved Spec must connect the two named instances.");
+      return { sessionIds: driver.recordedSessions(), specPath, consoleLogs: driver.consoleLines };
+    } finally {
+      await stack.stop();
+    }
+  },
+
+  async "UI-L2-02"(_tc, runDir, context, model) {
+    const stack = await CaseHarnessStack.start({ runDir, model, withCircuit: true });
+    const driver = new UiDriver(stack);
+    try {
+      const specPath = copySampleSpec("samples/hierarchical_add_invert8/hierarchy.spec", join(stack.specRoot, "ui_hierarchy.spec"));
+      const svBefore = readComponentSvFromZip(specPath);
+      const opened = await openSpecDocument(stack.urls.specUrl, specPath);
+
+      const circuitPage = await context.newPage();
+      driver.attachLogs(circuitPage, "circuit-ui");
+      const { documentId } = await openDesignInCircuitUi(circuitPage, stack, opened, "design_add_invert8_impl");
+
+      const assistantPage = await context.newPage();
+      driver.attachLogs(assistantPage, "assistant");
+      await driver.openAssistantUrl(
+        assistantPage,
+        `${stack.urls.assistantUrl}/launch/circuit?service_base_url=${encodeURIComponent(stack.urls.circuitUrl + "/api/circuit-designer/v1")}&document_id=${encodeURIComponent(documentId)}`,
+      );
+
+      await driver.sendPrompt(assistantPage, "Explain the current instances and nets in add_invert8_impl without preparing any proposal.");
+      const proposalsMid = await jsonFetch(
+        `${stack.urls.circuitUrl}/api/circuit-designer/v1/documents/${encodeURIComponent(documentId)}/proposals`,
+      );
+      assert.equal((proposalsMid.data.proposals ?? []).length, 0, "Explanation turn must not create a Circuit proposal.");
+
+      await driver.sendPrompt(
+        assistantPage,
+        'Prepare a circuit proposal adding an 8-bit boundary output port "debug_sum" connected to the adder8 sum net inside add_invert8_impl.',
+      );
+      await driver.sendAcceptAndSaveCircuitProposal(assistantPage, circuitPage);
+
+      const svAfter = readComponentSvFromZip(specPath);
+      assert.deepEqual(svAfter, svBefore, "Circuit edit must preserve leaf SystemVerilog untouched.");
+      return { sessionIds: driver.recordedSessions(), specPath, consoleLogs: driver.consoleLines };
+    } finally {
+      await stack.stop();
+    }
+  },
+
+  async "UI-L2-03"(_tc, runDir, context, model) {
+    const stack = await CaseHarnessStack.start({ runDir, model, withCircuit: true });
+    const driver = new UiDriver(stack);
+    try {
+      const specPath = join(stack.specRoot, "ui_l2_03.spec");
+      const seeded = await seedSpecDocument(stack.urls.specUrl, specPath, "add64_wrapper", "UI Add64 Wrapper", { keepEditLock: true });
+      const design = seeded.snapshot.designs[0];
+
+      const circuitPage = await context.newPage();
+      driver.attachLogs(circuitPage, "circuit-ui");
+      const { documentId } = await openDesignInCircuitUi(circuitPage, stack, seeded, design.ref.entity_id);
+
+      const assistantPage = await context.newPage();
+      driver.attachLogs(assistantPage, "assistant");
+      await driver.openAssistantUrl(
+        assistantPage,
+        `${stack.urls.assistantUrl}/launch/circuit?service_base_url=${encodeURIComponent(stack.urls.circuitUrl + "/api/circuit-designer/v1")}&document_id=${encodeURIComponent(documentId)}`,
+      );
+
+      await driver.sendPrompt(
+        assistantPage,
+        'Prepare a circuit proposal for add64_wrap placing instances "u_low" and "u_high" of add32, adding boundary inputs in_a[63:0], in_b[63:0], cin(1) and outputs sum_out[63:0], cout(1), slicing {lsb:0, width:32} to u_low and {lsb:32, width:32} to u_high, and connecting u_low.cout to u_high.cin and u_high.cout to cout.',
+      );
+      await driver.sendAcceptAndSaveCircuitProposal(assistantPage, circuitPage);
+
+      const editorPage = await context.newPage();
+      driver.attachLogs(editorPage, "spec-editor");
+      await openSpecInEditor(editorPage, stack, specPath);
+      const executionId = await verifyAndGenerateInSpecEditorUi(editorPage, "design", design.ref.entity_id);
+      await verifyAndGenerateRtl({
+        executionId,
+        specUrl: stack.urls.specUrl,
+        ownerDocumentKey: seeded.owner_document_key,
+        entityKind: "design",
+        entityId: design.ref.entity_id,
+        evidenceDir: runDir,
+      });
+      return { sessionIds: driver.recordedSessions(), specPath, consoleLogs: driver.consoleLines };
+    } finally {
+      await stack.stop();
+    }
+  },
+
+  async "UI-L2-04"(_tc, runDir, context, model) {
+    const stack = await CaseHarnessStack.start({ runDir, model, withCircuit: true });
+    const driver = new UiDriver(stack);
+    try {
+      const specPath = join(stack.specRoot, "ui_l2_04.spec");
+      const seeded = await seedSpecDocument(stack.urls.specUrl, specPath, "circuit_pair", "UI Circuit Clarification", { keepEditLock: true });
+      const design = seeded.snapshot.designs[0];
+
+      const circuitPage = await context.newPage();
+      driver.attachLogs(circuitPage, "circuit-ui");
+      const { documentId } = await openDesignInCircuitUi(circuitPage, stack, seeded, design.ref.entity_id);
+
+      const assistantPage = await context.newPage();
+      driver.attachLogs(assistantPage, "assistant");
+      await driver.openAssistantUrl(
+        assistantPage,
+        `${stack.urls.assistantUrl}/launch/circuit?service_base_url=${encodeURIComponent(stack.urls.circuitUrl + "/api/circuit-designer/v1")}&document_id=${encodeURIComponent(documentId)}`,
+      );
+
+      await driver.sendPrompt(
+        assistantPage,
+        "Add a new add16 instance and a boundary port in this Circuit, asking me to supply any missing instance name or boundary port name first.",
+        true,
+      );
+      await driver.fillAndSubmitClarification(assistantPage, ["u_add_clarified", "bus_clarified"]);
+      await driver.sendAcceptAndSaveCircuitProposal(assistantPage, circuitPage);
+      return { sessionIds: driver.recordedSessions(), specPath, consoleLogs: driver.consoleLines };
+    } finally {
+      await stack.stop();
+    }
+  },
+
+  async "UI-L3-01"(_tc, runDir, context, model) {
+    const stack = await CaseHarnessStack.start({ runDir, model });
+    const driver = new UiDriver(stack);
+    try {
+      const specPath = copySampleSpec("samples/minimal/single_component_with_rtl.spec", join(stack.specRoot, "ui_minimal.spec"));
+      const editorPage = await context.newPage();
+      driver.attachLogs(editorPage, "spec-editor");
+      const opened = await openSpecInEditor(editorPage, stack, specPath);
+      const comp = opened.snapshot.components[0];
+
+      const assistantPage = await clickOpenSpecAssistant(editorPage, driver);
+      await driver.sendPrompt(
+        assistantPage,
+        'Add an active-high scalar input port "enable" to "new component" gating data_out updates while preserving clk, rst_n, data_in, valid_in, and data_out.',
+      );
+      await driver.approveArchitecture(assistantPage, true);
+
+      const afterSnap = await jsonFetch(
+        `${stack.urls.specUrl}/documents/snapshot?owner_document_key=${encodeURIComponent(opened.owner_document_key)}`,
+      );
+      const portNames = afterSnap.data.components[0]?.ports.map((p: any) => p.name) ?? [];
+      for (const expectedPort of ["clk", "rst_n", "data_in", "valid_in", "data_out", "enable"]) {
+        assert.ok(portNames.includes(expectedPort), `Missing port ${expectedPort} after update: ${portNames.join(", ")}`);
+      }
+      await editorPage.bringToFront();
+      await editorPage.reload({ waitUntil: "domcontentloaded" });
+      const executionId = await verifyAndGenerateInSpecEditorUi(editorPage, "component", comp.ref.entity_id);
+      await verifyAndGenerateRtl({ executionId, specUrl: stack.urls.specUrl,
+        ownerDocumentKey: opened.owner_document_key, entityKind: "component",
+        entityId: comp.ref.entity_id, evidenceDir: runDir });
+      return { sessionIds: driver.recordedSessions(), specPath, consoleLogs: driver.consoleLines };
+    } finally {
+      await stack.stop();
+    }
+  },
+
+  async "UI-L3-02"(_tc, runDir, context, model) {
+    const stack = await CaseHarnessStack.start({ runDir, model });
+    const driver = new UiDriver(stack);
+    try {
+      const specPath = copySampleSpec("samples/basic_and_reg32write/and_reg32write.spec", join(stack.specRoot, "ui_and_reg.spec"));
+      const svBefore = readComponentSvFromZip(specPath);
+      const opened = await openSpecDocument(stack.urls.specUrl, specPath, { releaseLock: true });
+
+      const assistantPage = await context.newPage();
+      driver.attachLogs(assistantPage, "assistant");
+      await driver.openAssistantUrl(
+        assistantPage,
+        `${stack.urls.assistantUrl}/launch/spec-document?service_base_url=${encodeURIComponent(stack.urls.specUrl)}&document_id=${encodeURIComponent(opened.document_id)}&owner_document_key=${encodeURIComponent(opened.owner_document_key)}`,
+      );
+
+      await driver.sendPrompt(
+        assistantPage,
+        'Add a new leaf Component named "parity_chk8" with input data[7:0] and scalar output parity_err implementing "^data" in SystemVerilog using flow_add_component.',
+      );
+      await driver.approveArchitecture(assistantPage, true);
+
+      await driver.sendPrompt(
+        assistantPage,
+        'Add an instance "u_parity" of parity_chk8 inside the existing hello_top Design via flow_edit_spec without deleting hello_and.',
+      );
+      await driver.waitForFlowSettled(assistantPage, "succeeded");
+
+      const afterSnap = await jsonFetch(
+        `${stack.urls.specUrl}/documents/snapshot?owner_document_key=${encodeURIComponent(opened.owner_document_key)}`,
+      );
+      const snapBody = afterSnap.data.snapshot ?? afterSnap.data;
+      assert.equal(snapBody.components.length, 3, "Expected existing 2 Components + 1 new parity Component.");
+      const regComp = snapBody.components.find((c: any) => c.display_name === "reg32");
+      const svAfter = readComponentSvFromZip(specPath);
+      assert.equal(svAfter[regComp.ref.entity_id], svBefore[regComp.ref.entity_id], "Existing reg32 SystemVerilog must stay untouched.");
+      return { sessionIds: driver.recordedSessions(), specPath, consoleLogs: driver.consoleLines };
+    } finally {
+      await stack.stop();
+    }
+  },
+
+  async "UI-L3-03"(_tc, runDir, context, model) {
+    const stack = await CaseHarnessStack.start({ runDir, model });
+    const driver = new UiDriver(stack);
+    try {
+      const specPath = copySampleSpec("samples/arbiter/round-robin-arbiter.spec", join(stack.specRoot, "ui_arbiter.spec"));
+      const svBefore = readComponentSvFromZip(specPath);
+      const opened = await openSpecDocument(stack.urls.specUrl, specPath, { releaseLock: true });
+      const arbiter = opened.snapshot.components[0];
+
+      const assistantPage = await context.newPage();
+      driver.attachLogs(assistantPage, "assistant");
+      await driver.openAssistantUrl(
+        assistantPage,
+        `${stack.urls.assistantUrl}/launch/spec?service_base_url=${encodeURIComponent(stack.urls.specUrl)}&document_id=${encodeURIComponent(opened.document_id)}&owner_document_key=${encodeURIComponent(opened.owner_document_key)}&scope=entity&entity_kind=component&entity_id=${encodeURIComponent(arbiter.ref.entity_id)}`,
+      );
+
+      await driver.sendPrompt(
+        assistantPage,
+        'Append "Fair round-robin rotating priority pointer" to the description of rr_arbiter4 without altering its SystemVerilog.',
+      );
+      await driver.waitForFlowSettled(assistantPage, "succeeded");
+      const svAfter = readComponentSvFromZip(specPath);
+      assert.deepEqual(svAfter, svBefore, "Text-only edit altered arbiter SV!");
+
+      await driver.sendPrompt(
+        assistantPage,
+        'Create a second top-level Component named "disallowed_top_comp" in this Spec.',
+      );
+      const afterScopeSnap = await jsonFetch(
+        `${stack.urls.specUrl}/documents/snapshot?owner_document_key=${encodeURIComponent(opened.owner_document_key)}`,
+      );
+      assert.equal((afterScopeSnap.data.snapshot ?? afterScopeSnap.data).components.length, 1, "Entity-scoped session must refuse top-level Component creation.");
+      return { sessionIds: driver.recordedSessions(), specPath, consoleLogs: driver.consoleLines };
+    } finally {
+      await stack.stop();
+    }
+  },
+
+  async "UI-L3-04"(_tc, runDir, context, model) {
+    const stack = await CaseHarnessStack.start({ runDir, model });
+    const driver = new UiDriver(stack);
+    try {
+      const specPath = copySampleSpec("samples/parameterized_top/system.spec", join(stack.specRoot, "ui_param_sys.spec"));
+      const opened = await openSpecDocument(stack.urls.specUrl, specPath, { releaseLock: true });
+      const paramComp = opened.snapshot.components.find((c: any) => (c.parameters ?? []).length > 0);
+      assert.ok(paramComp, "Expected parameterized Component in system.spec");
+
+      const assistantPage = await context.newPage();
+      driver.attachLogs(assistantPage, "assistant");
+      await driver.openAssistantUrl(
+        assistantPage,
+        `${stack.urls.assistantUrl}/launch/spec-document?service_base_url=${encodeURIComponent(stack.urls.specUrl)}&document_id=${encodeURIComponent(opened.document_id)}&owner_document_key=${encodeURIComponent(opened.owner_document_key)}`,
+      );
+
+      await driver.sendPrompt(
+        assistantPage,
+        'Update the description of "Buffer" and append an overview narrative block documenting parameterized WIDTH usage while keeping all parameters unchanged.',
+      );
+      await driver.waitForFlowSettled(assistantPage, "succeeded");
+
+      const afterSnap = await jsonFetch(
+        `${stack.urls.specUrl}/documents/snapshot?owner_document_key=${encodeURIComponent(opened.owner_document_key)}`,
+      );
+      const afterBuf = (afterSnap.data.snapshot ?? afterSnap.data).components.find((c: any) => c.ref.entity_id === paramComp.ref.entity_id);
+      assert.deepEqual(afterBuf.parameters, paramComp.parameters, "Component parameters were mutated!");
+
+      await verifyAndGenerateRtl({
+        specUrl: stack.urls.specUrl,
+        ownerDocumentKey: opened.owner_document_key,
+        entityKind: "component",
+        entityId: afterBuf.ref.entity_id,
+        evidenceDir: runDir,
+      });
+      return { sessionIds: driver.recordedSessions(), specPath, consoleLogs: driver.consoleLines };
+    } finally {
+      await stack.stop();
+    }
+  },
+
+  async "UI-L4-01"(_tc, runDir, context, model) {
+    const stack = await CaseHarnessStack.start({ runDir, model, withCircuit: true });
+    const driver = new UiDriver(stack);
+    try {
+      const assistantPage = await context.newPage();
+      driver.attachLogs(assistantPage, "assistant");
+      await driver.openAssistantUrl(assistantPage, `${stack.urls.assistantUrl}/launch`);
+      await driver.sendPrompt(
+        assistantPage,
+        'Create a new Spec titled "L4 Composite" with leaf Component "inc8" taking x[7:0] and outputting y[7:0] computing y = x + 8\'d1.',
+      );
+      await driver.approveArchitecture(assistantPage, true);
+      const destPath = findCreatedSpecPath(stack.assistantStateDir, stack.specRoot);
+      await assistantPage.getByRole("button", { name: "Open Spec conversation", exact: true }).click();
+      await assistantPage.waitForSelector('[data-composer-input][contenteditable="true"]', { timeout: 30_000 });
+
+      await driver.sendPrompt(assistantPage, 'Add second leaf Component "inv8" taking d[7:0] and outputting q[7:0] computing q = ~d.');
+      await driver.approveArchitecture(assistantPage, true);
+
+      await driver.sendPrompt(assistantPage, 'Create composite entry Design "top_comp" containing an empty shell so we can wire it in Circuit Designer.');
+      await driver.waitForFlowSettled(assistantPage, "succeeded");
+
+      const opened = await openSpecDocument(stack.urls.specUrl, destPath);
+      const topDesign = opened.snapshot.designs.at(-1);
+      assert.ok(topDesign, "Missing composite Design.");
+
+      const circuitPage = await context.newPage();
+      driver.attachLogs(circuitPage, "circuit-ui");
+      const { documentId } = await openDesignInCircuitUi(circuitPage, stack, opened, topDesign.ref.entity_id);
+      const circuitAssist = await context.newPage();
+      driver.attachLogs(circuitAssist, "circuit-assistant");
+      await driver.openAssistantUrl(
+        circuitAssist,
+        `${stack.urls.assistantUrl}/launch/circuit?service_base_url=${encodeURIComponent(stack.urls.circuitUrl + "/api/circuit-designer/v1")}&document_id=${encodeURIComponent(documentId)}`,
+      );
+      await driver.sendPrompt(
+        circuitAssist,
+        'Prepare a circuit proposal placing u_inc (inc8) and u_inv (inv8), adding boundary input in_data[7:0] and output out_data[7:0], wiring in_data -> u_inc.x, u_inc.y -> u_inv.d, u_inv.q -> out_data.',
+      );
+      await driver.sendAcceptAndSaveCircuitProposal(circuitAssist, circuitPage);
+
+      await verifyAndGenerateRtl({
+        specUrl: stack.urls.specUrl,
+        ownerDocumentKey: opened.owner_document_key,
+        editContextId: opened.edit_access.context_id,
+        entityKind: "design",
+        entityId: topDesign.ref.entity_id,
+        evidenceDir: runDir,
+        testbenchFixtureCase: "increment_invert_8",
+        testbenchFixtureDirectory: resolve(REPO_ROOT, "tests/ui-scenarios/focused-lists/rtl"),
+      });
+      return { sessionIds: driver.recordedSessions(), specPath: destPath, consoleLogs: driver.consoleLines };
+    } finally {
+      await stack.stop();
+    }
+  },
+
+  async "UI-L4-02"(_tc, runDir, context, model) {
+    const stack = await CaseHarnessStack.start({ runDir, model });
+    const driver = new UiDriver(stack);
+    try {
+      const specA = await seedSpecDocument(stack.urls.specUrl, join(stack.specRoot, "ui_iso_a.spec"), "single_adder", "Spec A");
+      const specB = await seedSpecDocument(stack.urls.specUrl, join(stack.specRoot, "ui_iso_b.spec"), "single_adder", "Spec B");
+      const revBBefore = specB.source_revision_hash;
+
+      const editorB = await context.newPage();
+      driver.attachLogs(editorB, "editor-b");
+      await openSpecInEditor(editorB, stack, join(stack.specRoot, "ui_iso_b.spec"));
+
+      const assistantA = await context.newPage();
+      driver.attachLogs(assistantA, "assistant-a");
+      await driver.openAssistantUrl(
+        assistantA,
+        `${stack.urls.assistantUrl}/launch/spec-document?service_base_url=${encodeURIComponent(stack.urls.specUrl)}&document_id=${encodeURIComponent(specA.document_id)}&owner_document_key=${encodeURIComponent(specA.owner_document_key)}`,
+      );
+      await driver.sendPrompt(assistantA, 'Add scalar output overflow port to adder8 via flow_edit_spec.');
+      await assistantA.locator('[data-s2g-architecture-review="pending"]').waitFor({ state: "visible", timeout: UI_WAIT_TIMEOUT_MS });
+      await assistantA.reload({ waitUntil: "domcontentloaded" });
+      await driver.approveArchitecture(assistantA, true);
+
+      await stack.restartSpecService();
+      await driver.sendPrompt(assistantA, 'Append a short timing note to Spec A overview after Spec service restart.');
+      await driver.waitForFlowSettled(assistantA, "succeeded");
+
+      const reopenB = await openSpecDocument(stack.urls.specUrl, join(stack.specRoot, "ui_iso_b.spec"));
+      assert.equal(reopenB.source_revision_hash, revBBefore, "Spec B must remain completely untouched.");
+      return { sessionIds: driver.recordedSessions(), specPath: join(stack.specRoot, "ui_iso_a.spec"), consoleLogs: driver.consoleLines };
+    } finally {
+      await stack.stop();
+    }
+  },
+
+  async "UI-L4-03"(_tc, runDir, context, model) {
+    const stack = await CaseHarnessStack.start({ runDir, model });
+    const driver = new UiDriver(stack);
+    try {
+      const page = await context.newPage();
+      driver.attachLogs(page, "assistant");
+      await driver.openAssistantUrl(page, `${stack.urls.assistantUrl}/launch`);
+      await driver.sendPrompt(
+        page,
+        'I want to create a Spec titled "Clarified Counter" with a synchronous counter Component. Please ask me using ask_user_question for the bit width and reset polarity before starting the creation flow.',
+        true,
+      );
+      await driver.fillAndSubmitClarification(page, ["12-bit counter with synchronous active-low rst_n"]);
+      await driver.approveArchitecture(page, true);
+      const destPath = findCreatedSpecPath(stack.assistantStateDir, stack.specRoot);
+      assert.equal(existsSync(destPath), true, `Missing clarified Spec at ${destPath}`);
+      return { sessionIds: driver.recordedSessions(), specPath: destPath, consoleLogs: driver.consoleLines };
+    } finally {
+      await stack.stop();
+    }
+  },
+
+  async "UI-L4-04"(_tc, runDir, context, model) {
+    const stack = await CaseHarnessStack.start({ runDir, model });
+    const driver = new UiDriver(stack);
+    try {
+      const specPath = join(stack.specRoot, "ui_stale.spec");
+      const editorPage = await context.newPage();
+      driver.attachLogs(editorPage, "spec-editor");
+      await seedSpecDocument(stack.urls.specUrl, specPath, "single_adder", "Stale Conflict");
+      const opened = await openSpecInEditor(editorPage, stack, specPath);
+      const component = editorPage.locator(`#component-${opened.snapshot.components[0].ref.entity_id.replaceAll("_", "-")}`);
+      const privateText = "Private timing note survives the stale revision";
+      await component.locator(":scope > .spec-section__header").getByRole("button", { name: /^Options for / }).click();
+      await editorPage.getByRole("menuitem", { name: "Edit text…" }).click();
+      const draft = component.getByLabel("Component explanation");
+      await draft.fill(privateText);
+
+      const snapshotUrl = `${stack.urls.specUrl}/documents/snapshot?owner_document_key=${encodeURIComponent(opened.owner_document_key)}`;
+      const bumped = await jsonFetch(
+        `${stack.urls.specUrl}/transactions?owner_document_key=${encodeURIComponent(opened.owner_document_key)}`,
+        { expected_source_revision_hash: opened.source_revision_hash, operations: [{ type: "update_document", title: "Stale Concurrent Title" }] },
+        { "X-Spec-Edit-Context": opened.edit_access.context_id, "X-Spec-Participant": opened.edit_access.participant_id },
+      );
+      assert.equal(bumped.status, 200, "The competing transaction must succeed.");
+      const committed = (await jsonFetch(snapshotUrl)).data.source_revision_hash;
+      assert.notEqual(committed, opened.source_revision_hash);
+      const save = component.getByRole("button", { name: "Save to Spec", exact: true });
+      await save.click();
+      await expect(component.getByRole("alert")).toContainText("preserved draft");
+      await expect(draft).toHaveValue(privateText);
+      assert.equal((await jsonFetch(snapshotUrl)).data.source_revision_hash, committed);
+      await editorPage.getByRole("button", { name: "Use reviewed revision for next save" }).click();
+      await save.click();
+      await expect(component).toContainText(privateText);
+      await editorPage.reload();
+      await expect(component).toContainText(privateText);
+      return { sessionIds: driver.recordedSessions(), specPath, consoleLogs: driver.consoleLines };
+    } finally {
+      await stack.stop();
+    }
+  },
+
+  async "UI-L4-05"(_tc, runDir, context, model) {
+    const stack = await CaseHarnessStack.start({ runDir, model, requireHumanApproval: true, withCircuit: true });
+    const driver = new UiDriver(stack);
+    try {
+      const page = await context.newPage();
+      driver.attachLogs(page, "assistant");
+      await driver.openAssistantUrl(page, `${stack.urls.assistantUrl}/launch`);
+      await driver.sendPrompt(
+        page,
+        'Create a new Spec titled "Rejected Adder" with 4-bit adder Component "add4".',
+      );
+      await driver.approveArchitecture(page, false);
+      const reviewLink = page.locator("a", { hasText: "Review in Spec Editor" });
+      await reviewLink.waitFor({ state: "visible", timeout: UI_WAIT_TIMEOUT_MS });
+      const [editorPage] = await Promise.all([
+        context.waitForEvent("page", { timeout: 30_000 }),
+        reviewLink.click(),
+      ]);
+      driver.attachLogs(editorPage, "spec-editor");
+      const currentSpecs = () => readdirSync(stack.specRoot).filter((name) => name.endsWith(".spec")).sort();
+      const namesBefore = currentSpecs();
+      const bytesBefore = namesBefore.map((name) => readFileSync(join(stack.specRoot, name)));
+      await editorPage.locator(".activity-history .activity-item").first().locator('button[aria-label="Options for Assistant submission"]').click();
+      await editorPage.getByRole("menuitem", { name: "Reject", exact: true }).click();
+
+      await page.bringToFront();
+      await page.waitForSelector('[data-s2g-flow-status="failed"], [data-s2g-flow-status="cancelled"]', { timeout: UI_WAIT_TIMEOUT_MS });
+      assert.deepEqual(currentSpecs(), namesBefore, "The rejected submission must leave the same Spec files.");
+      assert.deepEqual(namesBefore.map((name) => readFileSync(join(stack.specRoot, name))), bytesBefore,
+        "The rejected submission must preserve saved Spec bytes.");
+
+      const specPath = join(stack.specRoot, "ui_negative.spec");
+      const source = await seedSpecDocument(stack.urls.specUrl, specPath, "circuit_pair", "Negative boundaries", { keepEditLock: true });
+      const sourceBytes = readFileSync(specPath);
+      const query = new URLSearchParams({ service_base_url: stack.urls.specUrl,
+        document_id: source.document_id, owner_document_key: source.owner_document_key });
+      const specAssistant = await context.newPage();
+      await driver.openAssistantUrl(specAssistant, `${stack.urls.assistantUrl}/launch/spec-document?${query}`);
+      await driver.sendPrompt(specAssistant, "Rename the VLNV of the existing add16 Component to acme:logic:new_adder:2.0.", false, true);
+      await expect(specAssistant.getByText(/unsupported|cannot|not support|needs attention/i).last()).toBeVisible();
+      assert.deepEqual(readFileSync(specPath), sourceBytes, "Unsupported VLNV renaming must preserve source.");
+
+      const circuitPage = await context.newPage();
+      const { documentId } = await openDesignInCircuitUi(circuitPage, stack, source, source.snapshot.designs[0].ref.entity_id);
+      const circuitQuery = new URLSearchParams({ service_base_url: `${stack.urls.circuitUrl}/api/circuit-designer/v1`, document_id: documentId });
+      const circuitAssistant = await context.newPage();
+      await driver.openAssistantUrl(circuitAssistant, `${stack.urls.assistantUrl}/launch/circuit?${circuitQuery}`);
+      await driver.sendPrompt(circuitAssistant, "Prepare a connection from nonexistent_instance.bogus_pin to nonexistent_other.pin. Do not create either instance.", false, true);
+      await expect(circuitAssistant.getByText(/invalid|cannot|unknown|needs attention/i).last()).toBeVisible();
+      await expect(circuitAssistant.getByRole("button", { name: "Send to Circuit Designer" })).toHaveCount(0);
+      assert.deepEqual(readFileSync(specPath), sourceBytes, "The invalid Circuit request must preserve source.");
+      return { sessionIds: driver.recordedSessions(), consoleLogs: driver.consoleLines };
+    } finally {
+      await stack.stop();
+    }
+  },
+};
+
+async function runUiCaseRepeat(
+  testCase: ManifestCase,
+  repeatIndex: number,
+  repeatCount: number,
+  baseOutputDir: string,
+  browser: Browser,
+  model: string,
+): Promise<CaseRunResult> {
+  const caseDir = resolve(baseOutputDir, testCase.id, `repeat_${repeatIndex}`);
+  mkdirSync(dirname(caseDir), { recursive: true });
+  mkdirSync(caseDir, { mode: 0o700 });
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  await context.tracing.start({ screenshots: true, snapshots: true });
+
+  const startMs = Date.now();
+  const impl = UI_CASES[testCase.id];
+  assert.ok(impl, `No UI case implementation registered for ${testCase.id}`);
+
+  let sessionIds: string[] = [];
+  let specPath: string | undefined;
+  let error: string | undefined;
+  let consoleLogs: string[] = [];
+
+  try {
+    const out = await impl(testCase, caseDir, context, model);
+    sessionIds = out.sessionIds;
+    specPath = out.specPath;
+    consoleLogs = out.consoleLogs;
+  } catch (err) {
+    error = err instanceof Error ? err.stack || err.message : String(err);
+    const pages = context.pages();
+    for (let i = 0; i < pages.length; i += 1) {
+      await pages[i].screenshot({ path: join(caseDir, `failure-page-${i}.png`) }).catch(() => undefined);
+    }
+  } finally {
+    await context.tracing.stop({ path: join(caseDir, "trace.zip") }).catch(() => undefined);
+    if (consoleLogs.length > 0) {
+      writeFileSync(join(caseDir, "browser-console.log"), consoleLogs.join("\n") + "\n", "utf8");
+    }
+    await context.close().catch(() => undefined);
+  }
+
+  return collectCaseResultWithTelemetry({
+    testCase,
+    repeatIndex,
+    repeatCount,
+    durationMs: Date.now() - startMs,
+    sessionIds,
+    specPath,
+    evidenceDir: caseDir,
+    error,
+  });
+}
+
+async function main(): Promise<void> {
+  const selection = parseRunnerCli("ui", process.argv.slice(2));
+  ensureTempDirectory(selection.outputDir);
+  const bedrock = resolveBedrockEnvironment(selection.model);
+  const manifest = loadManifest();
+  const cases = selectManifestCases(manifest, "ui", selection.lists, selection.caseIds);
+  const browser = await chromium.launch({ headless: !selection.headed });
+  const results: CaseRunResult[] = [];
+
+  try {
+    for (const testCase of cases) {
+      const repeatCount = selection.repeats ?? testCase.default_repeats ?? 1;
+      for (let repeatIndex = 1; repeatIndex <= repeatCount; repeatIndex += 1) {
+        console.log(`[ui] Running ${testCase.id} (${repeatIndex}/${repeatCount}) — ${testCase.title}`);
+        const result = await runUiCaseRepeat(
+          testCase,
+          repeatIndex,
+          repeatCount,
+          selection.outputDir,
+          browser,
+          bedrock.model,
+        );
+        results.push(result);
+      writeSuiteArtifacts({ outputDir: selection.outputDir, model: bedrock.model, selection, results });
+        console.log(`[ui] ${testCase.id} (${repeatIndex}/${repeatCount}) -> ${result.status.toUpperCase()}${result.error ? `: ${result.error.split("\n")[0]}` : ""}`);
+      }
+    }
+  } finally {
+    await browser.close();
+  }
+
+  const summary = writeSuiteArtifacts({
+    outputDir: selection.outputDir,
+    model: bedrock.model,
+    selection,
+    results,
+  });
+  console.log(`\nUI summary written to ${resolve(selection.outputDir, "summary.json")} (${summary.totals.passedRuns}/${summary.totals.totalRuns} passed)`);
+  if (summary.totals.failedRuns > 0) {
+    process.exitCode = 1;
+  }
+}
+
+await main();

@@ -54,6 +54,7 @@ def test_fast_selects_only_the_deterministic_baseline():
         "tests/spec/activities/test_activity_sdk.py",
         "testplan-service/tests/test_layer1_acceptance.py",
         "tests/test_service_config.py",
+        "tests/test_test_profiles.py",
     }
     assert all(not suite.dependencies for suite in suites.values())
 
@@ -344,3 +345,16 @@ def test_invalid_live_case_selection_is_rejected_before_execution(arguments):
     with pytest.raises(SystemExit) as error:
         runner.main([*arguments, "--dry-run"])
     assert error.value.code == 2
+
+
+def test_focused_live_uses_its_own_profile_and_credentials():
+    selected = runner.select_suites("focused-live", runner.SCOPES)
+    tracks = [suite for suite in selected if suite.id.startswith("focused-live-")]
+    assert {suite.id for suite in tracks} == {"focused-live-headless", "focused-live-ui"}
+    assert all("list1,list2,list3" in suite.command and "bedrock" in suite.requirements for suite in tracks)
+    for profile in ("fast", "browser-smoke", "live-smoke", "integration", "regression"):
+        assert not any(suite.id.startswith("focused-live-")
+                       for suite in runner.select_suites(profile, runner.SCOPES))
+    assert runner.prerequisite_errors(("bedrock",), {"AWS_DEFAULT_REGION": "test"})
+    assert runner.prerequisite_errors(("bedrock",), {"AWS_PROFILE": "test"})
+    assert not runner.prerequisite_errors(("bedrock",), {"AWS_REGION": "test", "AWS_PROFILE": "test"})

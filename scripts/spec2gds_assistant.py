@@ -110,7 +110,14 @@ def main(argv: list[str] | None = None) -> int:
         assistant_root = _REPO_ROOT / "ai-assistant"
         if not (assistant_root / "lib/index.js").exists():
             raise RuntimeError("Build the assistant first: cd ai-assistant && npm run build")
-        if not os.environ.get("OPENAI_API_KEY") and not (assistant_root / ".env").exists():
+        has_bedrock_override = bool(os.environ.get("SPEC2GDS_TEST_PATCH")) and bool(
+            os.environ.get("AWS_REGION") or os.environ.get("AWS_DEFAULT_REGION")
+        ) and bool(
+            os.environ.get("AWS_BEARER_TOKEN_BEDROCK")
+            or os.environ.get("AWS_PROFILE")
+            or (os.environ.get("AWS_ACCESS_KEY_ID") and os.environ.get("AWS_SECRET_ACCESS_KEY"))
+        )
+        if not os.environ.get("OPENAI_API_KEY") and not has_bedrock_override and not (assistant_root / ".env").exists():
             raise RuntimeError("Set OPENAI_API_KEY before running the assistant.")
         spec_path = resolve_spec_target(args.target)
         if not spec_path.is_file():

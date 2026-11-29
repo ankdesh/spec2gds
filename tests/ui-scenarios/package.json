@@ -6,8 +6,10 @@
   "scripts": {
     "test": "node --import tsx runner/run_scenario.ts",
     "test:headed": "node --import tsx runner/run_scenario.ts --headed",
-    "test:fixture": "node --import tsx --test runner/*.test.ts",
-    "test:e2e": "playwright test"
+    "test:fixture": "node --import tsx --test runner/*.test.ts focused-lists/*.test.ts",
+    "test:e2e": "playwright test",
+    "test:focused:ui": "node --import tsx focused-lists/ui_runner.ts",
+    "test:focused:headless": "node --import tsx focused-lists/headless_runner.ts"
   },
   "dependencies": {
     "@playwright/test": "1.61.1",

@@ -7,7 +7,7 @@ cd "${PROJECT_ROOT}"
 
 # Named profiles use a dependency-aware local runner.
 case "${1:-}" in
-  fast|browser-smoke|live-smoke|integration|regression)
+  fast|browser-smoke|live-smoke|focused-live|integration|regression)
     exec python3 "${PROJECT_ROOT}/scripts/test_profiles.py" "$@"
     ;;
 esac
@@ -26,12 +26,13 @@ for option in "$@"; do
     --help|-h)
       cat <<'HELP'
 Usage: scripts/test-all.sh [fundamental|extensive|all] [--no-browser] [--dry-run]
-       scripts/test-all.sh fast|browser-smoke|live-smoke|regression [--dry-run] [--output DIRECTORY]
+       scripts/test-all.sh fast|browser-smoke|live-smoke|focused-live|regression [--dry-run] [--output DIRECTORY]
        scripts/test-all.sh integration --scope spec,circuit [--dry-run] [--output DIRECTORY]
 
 fast: routine deterministic Python, JavaScript, fixture, and schema checks.
 browser-smoke: tagged Spec Editor and Circuit Designer checks with real services.
 live-smoke: exactly three short live model checks with configured credentials.
+focused-live: opt-in Bedrock evaluation of focused Lists 1–3 on both tracks.
 integration: affected real-service/API, Harness, browser and Activity checks.
 regression: full deterministic regression and broader repeated live evaluation.
 Scopes: spec, circuit, assistant, verification, activities, shared, all.

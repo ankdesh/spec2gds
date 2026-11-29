@@ -37,5 +37,14 @@ export function prepareServiceLaunch(args, directory, entries = []) {
   const overlay = resolve(run, "network.patch.yml");
   writeFileSync(overlay, JSON.stringify(patch, null, 2));
   writeFileSync(resolve(run, "services.json"), JSON.stringify(config, null, 2));
-  return { config, args: ["--patch", overlay, ...rest], url: endpointUrl(config.ai_assistant.ui, config.public_host) };
+  const testPatch = process.env.SPEC2GDS_TEST_PATCH?.trim();
+  const extraPatches = [];
+  if (testPatch) {
+    const resolvedPatch = resolve(testPatch);
+    if (!existsSync(resolvedPatch) || !statSync(resolvedPatch).isFile()) {
+      throw new Error(`SPEC2GDS_TEST_PATCH must point to an existing patch file: ${resolvedPatch}`);
+    }
+    extraPatches.push("--patch", resolvedPatch);
+  }
+  return { config, args: ["--patch", overlay, ...extraPatches, ...rest], url: endpointUrl(config.ai_assistant.ui, config.public_host) };
 }
