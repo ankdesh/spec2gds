@@ -203,3 +203,30 @@ parameter mappings, including different effective widths on reused Components.
 available, while saving is disabled. Request new access from Spec Editor before
 starting a new source-bound edit. Retained Component SV is reference text whenever
 an internal Design supplies the implementation.
+
+## Edit a Component FSM
+
+Open a Component from Spec Editor. Select **Create FSM** in Circuit Designer.
+Use **Add state** to add states. Drag between state handles to add a transition,
+or use **Add transition** on the toolbar. Set a
+target, guard, and any output overrides. Use **Raise priority** and **Lower
+priority** to change the order of a state's outgoing transitions.
+
+Select the clock input, reset input, reset polarity, reset timing, and reset
+state. Enter a default for every output. Select **Save to Spec** to commit the
+graph and its layout together. If the Component has an active SystemVerilog
+section, confirm that it becomes reference text. Select **Cancel changes** to
+discard the private draft. Reopen the Component to view the saved graph.
+
+The FSM toolbar provides **Add state**, **Add transition**, **Arrange**,
+**Fit FSM**, and **Panels**. Use **Edit** for state actions and **Connect**
+for transition creation and priority. Right-click the canvas, a state, or
+a transition for its available commands. Use **Inspector** for the selected
+state or transition. Use **Settings** for clock, reset, and output defaults.
+
+**Arrange** places states from left to right, starting with the reset state.
+States appear as circles. Transitions use circular arcs, with rounded routes
+when an arc would cross a state. Move a state to change its position, or
+use **Undo** to restore the previous arrangement. Ordinary edits preserve
+existing positions. If **Save to Spec** reports an invalid field, select the
+message to focus the corresponding control. The private draft stays open.

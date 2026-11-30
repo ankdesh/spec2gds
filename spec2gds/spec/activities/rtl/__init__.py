@@ -76,6 +76,7 @@ class RtlGenerationReport(pydantic.BaseModel):
     warnings: tuple[str, ...]
     name_mappings: tuple[RtlNameMapping, ...]
     source_sections: tuple[RtlSourceSection, ...]
+    source_fsms: tuple[dict[str, str], ...] = ()
     tree_sha256: str
     files: tuple[WorkspaceFile, ...]
 
@@ -156,6 +157,7 @@ def generate_rtl(context: ActivityContext) -> ActivityResult:
         unconnected_port_count=project.unconnected_port_count,
         warnings=project.warnings,
         name_mappings=tuple(RtlNameMapping(**item.as_json()) for item in project.name_mappings),
+        source_fsms=project.source_fsms,
         source_sections=tuple(RtlSourceSection(**item) for item in project.source_sections),
         tree_sha256=published.tree_sha256,
         files=published.files,

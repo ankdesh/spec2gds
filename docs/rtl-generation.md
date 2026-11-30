@@ -176,3 +176,19 @@ the complete generated project, including smoke output and local edits.
 
 The generated testbench is part of the existing file inventory and hashes in
 `generation-manifest.json` and the Activity report. The report schema is unchanged.
+
+## Generate RTL from a Component FSM
+
+In Spec Editor, select **Options → Generate RTL** on the FSM Component or a
+Design that instantiates it. The Activity uses the saved FSM graph and IP-XACT
+ports. The report records the FSM source digest and state mappings.
+
+The first true guard in priority order selects a transition. A final **Else**
+covers the remaining inputs. Without a match, the FSM holds its state. Outputs
+use their defaults unless the selected transition overrides them. The state
+updates on the rising clock edge. Mealy outputs can change before that edge.
+While reset is asserted, outputs use their defaults and transitions are disabled.
+
+The FSM supports input and output wires with scalar or literal packed ranges.
+If a port edit makes a graph binding invalid, correct the binding in Circuit
+Designer and save again before generation.

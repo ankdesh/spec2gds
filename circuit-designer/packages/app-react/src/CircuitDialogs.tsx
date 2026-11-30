@@ -68,6 +68,35 @@ function CircuitModal({ children, onClose, title }: { children: ReactNode; onClo
   </div>;
 }
 
+export function FsmTransitionDialog({ states, initialSource, onClose, onCreate }: {
+  states: Record<string, { name: string }>;
+  initialSource?: string;
+  onClose: () => void;
+  onCreate: (source: string, target: string) => void;
+}) {
+  const [source, setSource] = useState(initialSource ?? "");
+  const [target, setTarget] = useState("");
+  const options = Object.entries(states).map(([id, state]) =>
+    <option key={id} value={id}>{state.name || "Unnamed state"}</option>);
+  return <CircuitModal onClose={onClose} title="Add transition">
+    <form className="circuit-dialog__form" onSubmit={event => {
+      event.preventDefault();
+      if (states[source] && states[target]) onCreate(source, target);
+    }}>
+      <label>Source state<select autoFocus value={source} onChange={event => setSource(event.target.value)}>
+        <option value="">Select state</option>{options}
+      </select></label>
+      <label>Target state<select value={target} onChange={event => setTarget(event.target.value)}>
+        <option value="">Select state</option>{options}
+      </select></label>
+      <div className="circuit-dialog__actions">
+        <button type="button" onClick={onClose}>Cancel</button>
+        <button type="submit" className="primary" disabled={!source || !target}>Add transition</button>
+      </div>
+    </form>
+  </CircuitModal>;
+}
+
 export function CircuitConfirmationDialog({
   title,
   message,

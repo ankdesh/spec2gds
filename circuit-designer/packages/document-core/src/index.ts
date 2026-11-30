@@ -144,7 +144,7 @@ export interface DocumentSectionData {
   narrative: NarrativeBlock[];
   content_sections: EntityContentSection[];
   available_section_types: AvailableSectionType[];
-  implementation_kind?: "sv" | "internal_design" | "missing" | null;
+  implementation_kind?: "sv" | "internal_design" | "fsm" | "missing" | null;
   preview_mode?: "interface" | "design" | null;
 }
 

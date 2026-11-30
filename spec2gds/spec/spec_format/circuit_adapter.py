@@ -591,11 +591,25 @@ def project_component_to_circuit(
         boundary_name_by_id={},
         net_name_by_id={},
     )
+    from .fsm import diagnostics as fsm_diagnostics, fixed_ports
+    graph = revision.fsm(component_id)
+    ports, errors = fixed_ports(component)
+    if graph is not None:
+        errors, warnings = fsm_diagnostics(component, graph)
+    else:
+        warnings = []
+    fsm_interface = {
+        "ports": [{"id": key, "direction": direction, "width": width} for key, (direction, width) in ports.items()],
+        "active_sv": any(section.usage == "implementation" for section in revision.entity_sections_for(component.ref, "sv")),
+        "errors": [*errors, *warnings],
+    }
     return CircuitProjection(
         document={
             "protocol_version": "circuit-designer.v1",
             "document_id": document_id,
             "label": label,
+            "fsm_interface": fsm_interface,
+            **({"fsm": {"graph": graph.model_dump(mode="json"), "points": revision.fsm_layout(component_id)}} if graph else {}),
             "components": [
                 _component_definition(component, component_definition_id, terminals)
             ],

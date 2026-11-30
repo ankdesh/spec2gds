@@ -291,6 +291,8 @@ def prepare_import(
         raise ValueError("Stale Spec revision. Refresh the import preview.")
     root = EntityRef.model_validate(details["metadata"]["root"])
     entities = _closure(source, root)
+    if any(source.fsm(entity.ref.entity_id) is not None for entity in entities):
+        raise ValueError("Spec Catalog import does not support Components with FSM implementations.")
     records = origins(destination)
     if not request.renamed_copy and not request.renames:
         for record in records:

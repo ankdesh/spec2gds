@@ -17,6 +17,7 @@ def verify_target(revision: SpecRevision, target: EntityRef) -> dict:
     section_ids: set[str] = set()
     diagnostics: list[dict] = []
     interfaces: list[dict] = []
+    fsms: set[str] = set()
 
     def visit(entity: ComponentIR | DesignIR) -> None:
         if entity.ref.entity_id in seen:
@@ -28,6 +29,8 @@ def verify_target(revision: SpecRevision, target: EntityRef) -> dict:
             internal = revision.internal_design(entity)
             if internal is not None:
                 visit(internal)
+            elif revision.fsm(entity.ref.entity_id) is not None:
+                fsms.add(entity.ref.entity_id)
             elif not any(section.content.strip() for section in sections):
                 diagnostics.append({"code": "IMPLEMENTATION_MISSING", "message": f"{entity.display_name or entity.vlnv} has no implementation.", "blocking": True})
             else:
@@ -54,7 +57,7 @@ def verify_target(revision: SpecRevision, target: EntityRef) -> dict:
     visit(entity)
     sections = validate_revision_sections(revision, section_ids, context="section")
     diagnostics.extend(item.as_json() for result in sections for item in result.diagnostics)
-    if not sections:
+    if not sections and not fsms:
         diagnostics.append({"code": "NO_IMPLEMENTATION", "message": "No SystemVerilog implementation is available to lint.", "blocking": True})
     executable = shutil.which("verilator")
     try:
@@ -62,7 +65,7 @@ def verify_target(revision: SpecRevision, target: EntityRef) -> dict:
     except (OSError, subprocess.SubprocessError):
         version = "Unavailable"
     hierarchy_checked = False
-    if executable and sections and all(item.status in {"verified", "warnings"} for item in sections):
+    if executable and (sections or fsms) and all(item.status in {"verified", "warnings"} for item in sections):
         # Check the selected hierarchy separately from its leaf implementations.
         from spec2gds.spec.activities.rtl.codegen import generate_project
         from spec2gds.spec.activities.view import SpecAccess

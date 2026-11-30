@@ -23,6 +23,7 @@ export interface RouteObstacle {
 
 export interface OrthogonalRouterOptions {
   gridSize?: number;
+  onUnroutable?: (id: string) => void;
   clearance?: number;
   fixedRoutes?: Record<string, NetRoute>;
   /** Optional drawing boundary; it does not act as a filled obstacle. */
@@ -300,7 +301,7 @@ export function routeOrthogonalNets(
   // congestion against the accepted routes instead of rerouting earlier nets.
   const ordered = [...requests].sort((a, b) => b.anchors.length - a.anchors.length || requestSpan(b) - requestSpan(a) || a.netId.localeCompare(b.netId));
   const strictCongestion = requests.length <= 64;
-  for (const request of ordered) {
+  requestLoop: for (const request of ordered) {
     if (request.anchors.length < 2) continue;
     const anchors = [...request.anchors].sort((a, b) => Number(b.source) - Number(a.source) || a.terminalId.localeCompare(b.terminalId));
     const adjacency = new Map<string, Set<string>>();
@@ -313,7 +314,11 @@ export function routeOrthogonalNets(
         : undefined;
       // A crossing relaxes drawing congestion, never the obstacle or net model.
       path ??= findPath(anchor.stub, tree, bounds, blocked, occupiedPoints, occupiedEdges, grid, true, strictCongestion ? 250 : 12);
-      if (!path) throw new Error(`Unable to find an orthogonal route for net ${request.netId}.`);
+      if (!path) {
+        if (!options.onUnroutable) throw new Error(`Unable to find an orthogonal route for net ${request.netId}.`);
+        options.onUnroutable(request.netId);
+        continue requestLoop;
+      }
       addPath(adjacency, path);
       for (const point of path) tree.add(pointKey(point));
     }

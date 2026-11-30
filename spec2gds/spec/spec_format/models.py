@@ -352,7 +352,7 @@ class SpecManifest(StrictModel):
     @pydantic.field_validator("required_features")
     @classmethod
     def _required_features(cls, value):
-        if set(value) - {"design-interface-v1"}:
+        if set(value) - {"design-interface-v1", "fsm-v1"}:
             raise ValueError("This Spec requires unsupported source features.")
         return value
 

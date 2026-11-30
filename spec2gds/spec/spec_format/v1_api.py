@@ -1204,8 +1204,9 @@ def create_app(require_designer_approval: bool | None = None, *, require_human_a
             current_context = _request_context.get()
             permitted = access.status(session.service_document_key, current_context.get("context_id"), current_context.get("participant_id"))["mode"] == "edit"
             participation = access.acquire(session.service_document_key, current_context.get("context_id"), "circuit:" + launched.document_id) if permitted else {"mode": "read_only"}
-            writable = projection.editable_design_id is not None and permitted
-            can_create = permitted and projection.source_entity_kind == "component" and projection.editable_design_id is None
+            has_fsm = "fsm" in projection.document
+            writable = (projection.editable_design_id is not None or has_fsm) and permitted
+            can_create = permitted and projection.source_entity_kind == "component" and projection.editable_design_id is None and not has_fsm
             binding = {
                 "schema_version": 1,
                 "binding_id": binding_id,
@@ -1227,7 +1228,7 @@ def create_app(require_designer_approval: bool | None = None, *, require_human_a
                 "capabilities": ([
                     "topology", "layout", "timing", "local-components", "numeric-part-selects",
                     "boundary-ports",
-                ] if writable else ["create-internal-design"] if can_create else []),
+                ] if writable and not has_fsm else ["fsm"] if writable else ["create-internal-design", "create-fsm"] if can_create else []),
                 "omitted_bus_items": list(projection.omitted_bus_items),
                 "omitted_ports": list(projection.omitted_ports),
                 **({"message": "This Component has no internal Design. Select Begin editing, then Create internal Design." if can_create else
@@ -1271,6 +1272,15 @@ def create_app(require_designer_approval: bool | None = None, *, require_human_a
             "source_binding": binding,
             **({"recovery": recovered} if recovered is not None else {}),
         }
+
+    def fsm_binding_updates(projection, editable):
+        if "fsm_interface" not in projection.document:
+            return {}
+        if "fsm" in projection.document:
+            return {"writable": editable, "capabilities": ["fsm"] if editable else [],
+                    "message": "FSM implementation. Use Save to Spec to commit changes."}
+        return {"writable": False, "capabilities": ["create-internal-design", "create-fsm"] if editable else [],
+                "message": "Component interface preview."}
 
     def circuit_container_metadata(revision: SpecRevision, projection: typing.Any) -> dict[str, typing.Any]:
         component = next((item for item in revision.components if item.ref.entity_id == projection.parent_component_id), None)
@@ -1401,6 +1411,7 @@ def create_app(require_designer_approval: bool | None = None, *, require_human_a
             return sync_failure("source_projection_failed", str(exc), session.revision.source_revision_hash)
         record["binding"].pop("enclosing_component", None)
         record["binding"].update(circuit_container_metadata(session.revision, projection))
+        record["binding"].update(fsm_binding_updates(projection, has_circuit_edit_access(record, session)))
         record["binding"]["base_source_revision_hash"] = session.revision.source_revision_hash
         return {
             "accepted": True,
@@ -1431,13 +1442,37 @@ def create_app(require_designer_approval: bool | None = None, *, require_human_a
             projection = circuit_source_projection(record)
             pending = record.get("pending_internal_design")
             staging = pending.stage(session.revision) if pending else session.revision
-            operations = compile_circuit_sync_operations(staging, projection, request.candidate_document)
+            if "fsm_interface" in projection.document and not pending:
+                from .transactions import SetFsm
+                baseline = dict(projection.document)
+                before = baseline.pop("fsm", None)
+                candidate = dict(request.candidate_document)
+                after = candidate.pop("fsm", None)
+                if baseline != candidate:
+                    raise ValueError("Only FSM changes can be saved from this Component view.")
+                if before is None and after is None:
+                    raise ValueError("Create an FSM or an internal Design before saving.")
+                component = EntityRef(**record["binding"]["source_entity"])
+                if after is not None:
+                    from .fsm import save_diagnostics
+                    issues = save_diagnostics(staging.resolve(component), after.get("graph"))
+                    if issues:
+                        return record, {**fail("fsm_field_invalid", "Correct the FSM fields before saving."),
+                                        "diagnostics": issues}, None
+                operations = (SetFsm(component, after["graph"] if after else None, after["points"] if after else {},
+                                     request.sv_disposition == "retain_reference"),)
+            else:
+                if "fsm" in request.candidate_document:
+                    raise ValueError("Select a leaf Component to save an FSM.")
+                operations = compile_circuit_sync_operations(staging, projection, request.candidate_document)
             if pending:
                 operations = (*pending.creation_operations(), *operations, *pending.sv_operations(request.sv_disposition))
             result = SpecEditTransaction(session.revision.source_revision_hash, operations, "authoring").apply(session.revision)
         except (CircuitAdapterError, KeyError, TypeError, ValueError, pydantic.ValidationError) as exc:
             return record, fail("source_sync_invalid", str(exc)), None
         if not result.succeeded or result.revision is None:
+            if "fsm_interface" in projection.document and not pending:
+                return record, fail("source_sync_rejected", "The Spec service could not save this FSM. Check its layout and active implementation."), None
             return record, fail("source_sync_rejected", " · ".join(result.diagnostics)), None
         authoritative = circuit_source_projection(record, result.revision)
         response = {
@@ -1445,7 +1480,7 @@ def create_app(require_designer_approval: bool | None = None, *, require_human_a
             "source_revision_hash": result.revision.source_revision_hash,
             "document": authoritative.document,
             "diagnostics": [],
-            "binding": {**{key: value for key, value in record["binding"].items() if key != "enclosing_component"}, **circuit_container_metadata(result.revision, authoritative), "base_source_revision_hash": result.revision.source_revision_hash,
+            "binding": {**{key: value for key, value in record["binding"].items() if key != "enclosing_component"}, **circuit_container_metadata(result.revision, authoritative), **fsm_binding_updates(authoritative, True), "base_source_revision_hash": result.revision.source_revision_hash,
                 **({"pending_internal_design": False, "sv_choice_required": False,
                     "message": "Internal Design saved to Spec."} if pending else {})},
             "impact": {
@@ -1491,15 +1526,18 @@ def create_app(require_designer_approval: bool | None = None, *, require_human_a
             record["binding"] = response["binding"]
             record.pop("pending_internal_design", None)
             record.pop("original_binding", None)
+            affected = [record["binding"]["source_entity"]]
+            if design_id := record["binding"].get("editable_design_id"):
+                affected.append({
+                    "document_id": revision.document_id,
+                    "entity_id": design_id,
+                    "entity_kind": "design",
+                })
             _publish_source_event(
                 state,
                 session,
                 origin="circuit-designer",
-                affected_entities=[record["binding"]["source_entity"], {
-                    "document_id": revision.document_id,
-                    "entity_id": record["binding"]["editable_design_id"],
-                    "entity_kind": "design",
-                }],
+                affected_entities=affected,
             )
             state["circuit_source_results"][replay_key] = response
             return response

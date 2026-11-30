@@ -1,15 +1,18 @@
 import { useRef, type ReactNode } from "react";
 
-export type CircuitPanel = "inspector" | "ports" | "timing";
-const panels: Array<{ id: CircuitPanel; label: string }> = [
+export type CircuitPanel = "inspector" | "ports" | "timing" | "settings";
+const circuitPanels: Array<{ id: CircuitPanel; label: string }> = [
   { id: "inspector", label: "Inspector" }, { id: "ports", label: "Ports" }, { id: "timing", label: "Timing" },
 ];
 
 /** Keep panel contents mounted so each tab retains its scroll and selection. */
-export function CircuitSidebar({ open, active, onSelect, onClose, inspector, ports, timing }: {
+export function CircuitSidebar({ open, active, onSelect, onClose, inspector, ports, timing, settings }: {
   open: boolean; active: CircuitPanel; onSelect: (panel: CircuitPanel) => void; onClose: () => void;
-  inspector: ReactNode; ports: ReactNode; timing: ReactNode;
+  inspector: ReactNode; ports?: ReactNode; timing?: ReactNode; settings?: ReactNode;
 }) {
+  const panels = settings
+    ? [{ id: "inspector" as const, label: "Inspector" }, { id: "settings" as const, label: "Settings" }]
+    : circuitPanels;
   const tabs = useRef<HTMLDivElement>(null);
   return <aside className="circuit-sidebar" aria-label="Circuit panels" hidden={!open} onKeyDown={event => {
     if (event.key === "Escape") { event.stopPropagation(); onClose(); }
@@ -33,6 +36,6 @@ export function CircuitSidebar({ open, active, onSelect, onClose, inspector, por
       </button>
     </header>
     {panels.map(panel => <div key={panel.id} id={`circuit-panel-${panel.id}`} role="tabpanel" aria-labelledby={`circuit-tab-${panel.id}`}
-      className="circuit-sidebar__panel" hidden={active !== panel.id}>{({ inspector, ports, timing })[panel.id]}</div>)}
+      className="circuit-sidebar__panel" hidden={active !== panel.id}>{({ inspector, ports, timing, settings })[panel.id]}</div>)}
   </aside>;
 }

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from spec2gds.spec.spec_format.fsm import Fsm, canonical, diagnostics as fsm_diagnostics, path as fsm_path
+
 import hashlib
 import json
 import re
@@ -332,6 +334,7 @@ class GeneratedProject:
     source_sections: tuple[dict[str, str], ...]
     source_entities: tuple[EntityRef, ...]
     implementation_status: dict[str, str]
+    source_fsms: tuple[dict[str, str], ...]
 
 
 @dataclass(frozen=True)
@@ -374,6 +377,7 @@ class _Analysis:
     warnings: tuple[str, ...]
     sections_by_parent: dict[str, SectionIR]
     port_shapes: dict[tuple[str, str], _PortShape]
+    fsms: dict[str, Fsm]
 
 
 @dataclass(frozen=True)
@@ -420,6 +424,8 @@ class _RtlModule:
     design_sv: SectionIR | None = None
     assignments: tuple[str, ...] = ()
     parameters: tuple = ()
+    fsm_body: str = ""
+    fsm_source: dict[str, str] | None = None
 
 
 class _IdentifierPool:
@@ -453,6 +459,7 @@ class _Analyzer:
         }
         self.errors: list[str] = []
         self.warnings: list[str] = []
+        self.fsms: dict[str, Fsm] = {}
         self.shapes: dict[tuple[str, str], _PortShape] = {}
         self.sections_by_parent = {
             item.parent.entity_id: item
@@ -473,6 +480,7 @@ class _Analyzer:
                 warnings=(),
                 sections_by_parent={},
                 port_shapes={},
+                fsms={},
             )
 
         root_parent = entity if isinstance(entity, ComponentIR) else self.parent_by_design_id.get(entity.ref.entity_id)
@@ -522,6 +530,7 @@ class _Analyzer:
             warnings=tuple(sorted(set(self.warnings))),
             sections_by_parent=self.sections_by_parent,
             port_shapes=self.shapes,
+            fsms=self.fsms,
         )
 
     def _validate_active_body_names(self, analysis: _DesignAnalysis) -> None:
@@ -551,6 +560,14 @@ class _Analyzer:
                 seen[name] = kind
 
     def _validate_component(self, component: ComponentIR) -> None:
+        graph = self.spec.low.fsm(component.ref.entity_id)
+        if graph is not None:
+            self.fsms[component.ref.entity_id] = graph
+            errors, warnings = fsm_diagnostics(component, graph)
+            self.errors.extend(errors)
+            self.warnings.extend(warnings)
+            if errors:
+                return
         section = self.sections_by_parent.get(component.ref.entity_id)
         for interface in component.interfaces:
             self.errors.append(
@@ -774,6 +791,19 @@ class _Normalizer:
                 f"rtl/components/{name}.sv",
             )
         ports = self._ports(component)
+        identity = component.ref.entity_id
+        graph = self.analysis.fsms.get(identity)
+        body = ""
+        source = None
+        if graph is not None:
+            from .fsm import render
+            pool = _IdentifierPool({name, *(p.name for p in ports), *(p.name for p in component.parameters)})
+            body, codes = render(graph, ports, lambda candidate: pool.allocate(candidate, candidate))
+            self.mappings.extend(NameMapping("fsm_state", component.vlnv, key, symbol)
+                                 for key, symbol in codes.items())
+            source = {"component_id": identity, "source_path": fsm_path(identity),
+                      "sha256": sha256_digest(canonical(graph.model_dump(mode="json"))),
+                      "output_path": f"rtl/components/{name}.sv"}
         return _RtlModule(
             name=name,
             file_path=f"rtl/components/{name}.sv",
@@ -782,6 +812,8 @@ class _Normalizer:
             instances=(),
             leaf=True,
             parameters=component.parameters,
+            fsm_body=body,
+            fsm_source=source,
             component_sv=self.analysis.sections_by_parent.get(component.ref.entity_id),
         )
 
@@ -978,7 +1010,7 @@ def generate_project(spec: SpecAccess, target: EntityRef) -> GeneratedProject:
         for index, port in enumerate(top.ports)
     )
     has_scaffolds = any(
-        module.leaf and not any(
+        module.leaf and not module.fsm_body and not any(
             section is not None and section.content.strip()
             for section in (module.component_sv, module.design_sv)
         )
@@ -1015,7 +1047,7 @@ def generate_project(spec: SpecAccess, target: EntityRef) -> GeneratedProject:
         "target": target.model_dump(mode="json"),
         "target_vlnv": analysis.target.vlnv,
         "source_entities": [entity.ref.model_dump(mode="json") for entity in (*analysis.components, *(item.design for item in analysis.designs))],
-        "implementation_status": {item.ref.entity_id: ("stored_sv_section" if (section := analysis.sections_by_parent.get(item.ref.entity_id)) is not None and section.content.strip() else "structured_composition" if any(design.parent == item for design in analysis.designs) else "unimplemented_scaffold") for item in analysis.components},
+        "implementation_status": {item.ref.entity_id: ("fsm" if item.ref.entity_id in analysis.fsms else "stored_sv_section" if (section := analysis.sections_by_parent.get(item.ref.entity_id)) is not None and section.content.strip() else "structured_composition" if any(design.parent == item for design in analysis.designs) else "unimplemented_scaffold") for item in analysis.components},
         "top_module": top_module,
         "wrapper_generated": wrapper_generated,
         "warnings": list(warnings),
@@ -1033,6 +1065,9 @@ def generate_project(spec: SpecAccess, target: EntityRef) -> GeneratedProject:
         ],
         "files": inventory,
     }
+    source_fsms = tuple(module.fsm_source for module in modules if module.fsm_source is not None)
+    if source_fsms:
+        manifest["source_fsms"] = source_fsms
     files["generation-manifest.json"] = _json_bytes(manifest)
 
     return GeneratedProject(
@@ -1049,6 +1084,7 @@ def generate_project(spec: SpecAccess, target: EntityRef) -> GeneratedProject:
         source_sections=tuple(manifest["source_sections"]),
         source_entities=tuple(EntityRef.model_validate(item) for item in manifest["source_entities"]),
         implementation_status=manifest["implementation_status"],
+        source_fsms=source_fsms,
     )
 
 
@@ -1062,7 +1098,7 @@ def _render_module(module: _RtlModule) -> str:
         item for item in (module.component_sv, module.design_sv)
         if item is not None and item.content.strip()
     )
-    has_body = bool(body_sections)
+    has_body = bool(body_sections or module.fsm_body)
     unused_inputs = tuple(
         port.name
         for port in module.ports
@@ -1118,6 +1154,8 @@ def _render_module(module: _RtlModule) -> str:
             f"{item.content.rstrip()}\n"
             f"`line 1 \"{module.file_path}\" 0"
         )
+    if module.fsm_body:
+        sections.append(module.fsm_body)
     if default_assignments:
         sections.append("\n".join(default_assignments))
     if unused_inputs:

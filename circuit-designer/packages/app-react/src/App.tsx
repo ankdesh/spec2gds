@@ -37,6 +37,9 @@ import {
   type CircuitSnapshot,
   type ComponentDefinition,
   type EditLease,
+  type Diagnostic,
+  type FsmDraftValue,
+  type FsmPoint,
   type NetEndpoint,
   type NetRoute,
   type NodeGeometry,
@@ -53,8 +56,10 @@ import {
   routeCircuitNets,
   type LayoutResult,
 } from "@spec2gds/circuit-layout";
+import { freeFsmPoint, placeFsmStates } from "@spec2gds/circuit-layout";
 import {
   CircuitDesignerCanvas,
+  FsmEditor, FsmInspector, FsmSettings, type FsmSelection,
   type CircuitCanvasContextMenuRequest,
   type CircuitCanvasContextTarget,
   type CircuitCanvasSelection,
@@ -74,7 +79,7 @@ import { TimingPanel } from "./TimingPanel";
 import { CircuitSidebar, type CircuitPanel } from "./CircuitSidebar";
 import { CircuitPortsPanel } from "./CircuitPortsPanel";
 import { CircuitMenuBar } from "./CircuitMenuBar";
-import { CircuitBoundaryPortDialog, CircuitConfirmationDialog, CircuitSvDispositionDialog, CircuitDialogs, type CircuitDialogId } from "./CircuitDialogs";
+import { CircuitBoundaryPortDialog, CircuitConfirmationDialog, CircuitSvDispositionDialog, CircuitDialogs, FsmTransitionDialog, type CircuitDialogId } from "./CircuitDialogs";
 import { CircuitContextMenu } from "./CircuitActionMenu";
 import {
   buildCircuitContextMenu,
@@ -103,6 +108,8 @@ import type {
   CircuitToolContribution,
 } from "./adapters";
 import { noopCircuitTelemetry } from "./adapters";
+import { fsmCommandEnabled, fsmCommandSelection } from "./fsm-commands";
+
 const operationId = (prefix: string) => `${prefix}_${browserRandomUuid()}`;
 const emptyDocument = () => createEmptyCircuitDocument(
   `local_${browserRandomUuid().replaceAll("-", "_")}`,
@@ -170,6 +177,10 @@ export function App({
   const [editingBusy, setEditingBusy] = useState(false);
   const [saved, setSaved] = useState(false);
   const [recoveryCollapsed, setRecoveryCollapsed] = useState(false);
+  const [fsmSelection, setFsmSelection] = useState<FsmSelection>();
+  const [fsmTransitionDialog, setFsmTransitionDialog] = useState<{ source?: string }>();
+  const [fsmIssues, setFsmIssues] = useState<Diagnostic[]>([]);
+  const fsmCanvasRef = useRef<CircuitDesignerCanvasHandle>(null);
   const [activePanel, setActivePanel] = useState<CircuitPanel>("inspector");
   const [catalogComponentId, setCatalogComponentId] = useState<string>();
   const savingRef = useRef(false);
@@ -184,7 +195,7 @@ export function App({
   const [selection, setSelection] = useState<CircuitCanvasSelection>([]);
   const [message, setMessage] = useState("Ready. Unlock to make a private draft.");
   const [saveError, setSaveError] = useState("");
-  useEffect(() => { setSaveError(""); setSaved(false); setActivePanel("inspector"); }, [snapshot?.document.document_id]);
+  useEffect(() => { setSaveError(""); setSaved(false); setActivePanel("inspector"); setFsmSelection(undefined); setFsmIssues([]); }, [snapshot?.document.document_id]);
   const [componentName, setComponentName] = useState("");
   const [endpointA, setEndpointA] = useState("");
   const [endpointB, setEndpointB] = useState("");
@@ -241,7 +252,14 @@ export function App({
     const timer = window.setInterval(() => void check(), 5000);
     return () => { active = false; window.clearInterval(timer); };
   }, [source, snapshot?.document.document_id, sourceBinding?.id]);
-  const canEditCircuit = Boolean(lease && (!sourceBinding || sourceBinding.writable) && !sourceBusy && !sourceSaveRef.current);
+  const editingFsm = Boolean(document?.fsm || snapshot?.document.fsm ||
+    draftRef.current?.operations.some(item => item.type === "set_fsm"));
+  const canEditFsm = Boolean(lease && !sourceBusy && !sourceSaveRef.current &&
+    sourceBinding?.capabilities.some(item => item === "fsm" || item === "create-fsm"));
+  const mayCreateFsm = Boolean(sourceBinding?.capabilities.includes("create-fsm") &&
+    document?.fsm_interface && !document.fsm_interface.errors.length &&
+    document.fsm_interface.ports.filter(port => port.direction === "in" && port.width === 1).length >= 2);
+  const canEditCircuit = Boolean(!editingFsm && lease && (!sourceBinding || sourceBinding.writable) && !sourceBusy && !sourceSaveRef.current);
   const boundaryPortsAvailable = !sourceBinding || sourceBinding.capabilities.includes("boundary-ports");
   const canAddBoundaryPort = canEditCircuit && boundaryPortsAvailable;
   const addPortDisabledReason = !lease ? "Select Begin editing first."
@@ -416,7 +434,7 @@ export function App({
   useEffect(() => setContextRequest(undefined), [document]);
 
   useEffect(() => {
-    if (!graph) return;
+    if (!graph || editingFsm) return;
     let active = true;
     layoutCircuitGraph(graph).then((result) => {
       if (active) {
@@ -427,7 +445,7 @@ export function App({
       if (active) setMessage(`Layout failed: ${String(reason)}`);
     });
     return () => { active = false; };
-  }, [graph]);
+  }, [graph, editingFsm]);
 
   useEffect(() => {
     if (!graph) return;
@@ -550,7 +568,7 @@ export function App({
 
   function mutateBatch(operations: CircuitOperation[], success: string): boolean {
     const draft = draftRef.current;
-    if (!draft || !canEditCircuit || savingRef.current) {
+    if (!draft || !(operations.every(item => item.type === "set_fsm") ? canEditFsm : canEditCircuit) || savingRef.current) {
       setMessage(sourceBinding && !sourceBinding.writable ? "Select Edit → Create internal Design before changing this Component." : "Begin editing before changing this circuit.");
       return false;
     }
@@ -564,6 +582,151 @@ export function App({
     draftChangeRef.current += 1;
     setMessage(success);
     return true;
+  }
+
+  function openFsmPanel(panel: "inspector" | "settings"): void {
+    setActivePanel(panel);
+    setPreferences(current => current.ui.inspector_open ? current
+      : { ...current, ui: { ...current.ui, inspector_open: true } });
+  }
+
+  function focusFsmIssue(path: string | undefined): void {
+    const [, section, encodedState, , edgeIndex] = path?.split("/") ?? [];
+    const panel = section === "states" ? "inspector" : "settings";
+    if (encodedState && section === "states") {
+      const stateId = encodedState.replaceAll("~1", "/").replaceAll("~0", "~");
+      setFsmSelection({ stateId, transitionId: document?.fsm?.graph.states[stateId]?.transitions[Number(edgeIndex)]?.id });
+    }
+    openFsmPanel(panel);
+    requestAnimationFrame(() => {
+      const root = appRef.current;
+      const field = Array.from(root?.querySelectorAll<HTMLElement>("[data-fsm-field]") ?? [])
+        .find(element => element.dataset.fsmField === path);
+      (field ?? root?.querySelector<HTMLElement>(`[aria-label="FSM ${panel}"]`))?.focus();
+    });
+  }
+
+  function saveFsmDraft(value: FsmDraftValue): boolean {
+    const points = placeFsmStates(value.graph, value.points);
+    const saved = mutate({ operation_id: operationId("fsm"), type: "set_fsm", value: { ...value, points } }, "FSM draft updated.");
+    if (saved && fsmIssues.length) { setFsmIssues([]); setSaveError(""); }
+    return saved;
+  }
+
+  function changeFsm(edit: (value: FsmDraftValue) => void): boolean {
+    const value = draftRef.current?.document.fsm;
+    if (!value || !canEditFsm) return false;
+    const next = structuredClone(value);
+    next.points = placeFsmStates(next.graph, next.points);
+    edit(next);
+    return saveFsmDraft(next);
+  }
+
+  async function createFsm(): Promise<void> {
+    if (!draftRef.current) await unlock();
+    const draft = draftRef.current;
+    if (!draft?.document.fsm_interface || draft.document.fsm) return;
+    const issues = draft.apply({ operation_id: operationId("fsm"), type: "set_fsm", value: {
+      graph: { version: 1, clock: "", reset: "", reset_state: "", reset_active: 0, reset_mode: "sync", defaults: {}, states: {} },
+      points: {},
+    } });
+    if (issues.some(issue => issue.severity === "error")) {
+      setMessage(issues.map(issue => issue.message).join(" · "));
+      return;
+    }
+    draftChangeRef.current += 1;
+    setDocument(draft.document);
+    setFsmSelection(undefined);
+    openFsmPanel("settings");
+    setMessage("Private FSM draft opened. Use Save to Spec to keep it.");
+  }
+
+  function addFsmTransition(source: string, target: string): boolean {
+    const states = draftRef.current?.document.fsm?.graph.states;
+    if (!states?.[source] || !states[target]) return false;
+    const id = operationId("edge");
+    if (!changeFsm(value => {
+      const edges = value.graph.states[source].transitions;
+      const fallback = edges.findIndex(edge => edge.guard === null);
+      edges.splice(fallback < 0 ? edges.length : fallback, 0, {
+        id, target, guard: { kind: "compare", port: "", op: "==", value: "0" }, outputs: {},
+      });
+    })) return false;
+    setFsmSelection({ stateId: source, transitionId: id });
+    openFsmPanel("inspector");
+    return true;
+  }
+
+  function executeFsmCommand(invocation: CircuitActionInvocation): boolean | undefined {
+    const selected = fsmCommandSelection(invocation.target, fsmSelection);
+    switch (invocation.commandId) {
+      case "add-fsm-state": {
+        const id = operationId("state");
+        if (!changeFsm(value => {
+          value.points[id] = freeFsmPoint(value.points, invocation.circuitPoint);
+          let number = Object.keys(value.graph.states).length + 1;
+          const names = new Set(Object.values(value.graph.states).map(state => state.name));
+          while (names.has(`State ${number}`)) number++;
+          value.graph.states[id] = { name: `State ${number}`, transitions: [] };
+        })) return false;
+        setFsmSelection({ stateId: id });
+        openFsmPanel("inspector");
+        requestAnimationFrame(() => appRef.current?.querySelector<HTMLElement>(`[data-fsm-field="/states/${id}/name"]`)?.focus());
+        return true;
+      }
+      case "add-fsm-transition": setFsmTransitionDialog({ source: selected?.stateId }); return true;
+      case "set-fsm-reset": return Boolean(selected && changeFsm(value => { value.graph.reset_state = selected.stateId; }));
+      case "delete-selection": {
+        if (!selected) return false;
+        if (!changeFsm(value => {
+          if (selected.transitionId) {
+            const state = value.graph.states[selected.stateId];
+            state.transitions = state.transitions.filter(edge => edge.id !== selected.transitionId);
+            return;
+          }
+          delete value.graph.states[selected.stateId];
+          delete value.points[selected.stateId];
+          if (value.graph.reset_state === selected.stateId) value.graph.reset_state = "";
+          for (const state of Object.values(value.graph.states)) {
+            state.transitions = state.transitions.filter(edge => edge.target !== selected.stateId);
+          }
+        })) return false;
+        setFsmSelection(selected.transitionId ? { stateId: selected.stateId } : undefined);
+        return true;
+      }
+      case "raise-fsm-priority":
+      case "lower-fsm-priority": return Boolean(selected && changeFsm(value => {
+        const edges = value.graph.states[selected.stateId].transitions;
+        const index = edges.findIndex(edge => edge.id === selected.transitionId);
+        const other = index + (invocation.commandId === "raise-fsm-priority" ? -1 : 1);
+        [edges[index], edges[other]] = [edges[other], edges[index]];
+      }));
+      case "remove-fsm":
+        setConfirmation({ title: "Remove FSM?", message: "Save to Spec will remove the graph and its layout.",
+          confirmLabel: "Remove FSM", onConfirm: () => {
+            setConfirmation(undefined);
+            if (mutate({ operation_id: operationId("fsm"), type: "set_fsm", value: null }, "FSM removal staged.")) {
+              setFsmIssues([]); setSaveError(""); setActivePanel("inspector");
+            }
+          } });
+        return true;
+      case "arrange-all": return changeFsm(value => { value.points = placeFsmStates(value.graph); });
+      case "fit-circuit": fsmCanvasRef.current?.fitView(); return true;
+      case "clear-selection": setFsmSelection(undefined); return true;
+      case "center-selection":
+        if (invocation.target) setFsmSelection(selected);
+        requestAnimationFrame(() => fsmCanvasRef.current?.centerSelection());
+        return true;
+      case "zoom-in": fsmCanvasRef.current?.zoomIn(); return true;
+      case "zoom-out": fsmCanvasRef.current?.zoomOut(); return true;
+      case "pan-up":
+      case "pan-down":
+      case "pan-left":
+      case "pan-right":
+        fsmCanvasRef.current?.pan(invocation.commandId.slice(4) as "left" | "right" | "up" | "down");
+        return true;
+      default: return undefined;
+    }
   }
 
   async function unlock(): Promise<void> {
@@ -672,11 +835,21 @@ export function App({
 
   async function save(disposition?: "retain_reference" | "remove"): Promise<void> {
     if (savingRef.current || sourceBusy) return;
+    if (editingFsm && document?.fsm && document.fsm_interface?.active_sv && !disposition && !sourceSaveRef.current) {
+      setConfirmation({
+        title: "Save FSM implementation?",
+        message: "The existing SystemVerilog section will become reference text.",
+        confirmLabel: "Retain reference and save",
+        onConfirm: () => { setConfirmation(undefined); void save("retain_reference"); },
+      });
+      return;
+    }
     if (sourceBinding?.pendingInternalDesign && sourceBinding.svChoiceRequired && !disposition && !sourceSaveRef.current) {
       setSvChoiceOpen(true);
       return;
     }
     setSvChoiceOpen(false);
+    setFsmIssues([]);
     setSaveError("");
     savingRef.current = true;
     setSourceBusy(true);
@@ -699,8 +872,8 @@ export function App({
       return;
     }
     if (sourceBinding) {
-      if (!sourceBinding.writable) return;
-      if (!layout || layoutGraphRef.current !== graph) {
+      if (!editingFsm && !sourceBinding.writable) return;
+      if (!editingFsm && (!layout || layoutGraphRef.current !== graph)) {
         setSaveError("Wait for the circuit layout to finish, then save again.");
         setMessage("Wait for the visible circuit layout before saving to the source.");
         return;
@@ -708,7 +881,7 @@ export function App({
       // Persist the actual visible geometry alongside semantic edits. Generated
       // layout is not source state until it joins this revision-guarded save batch.
       const retry = sourceSaveRef.current?.version === draftChangeRef.current ? sourceSaveRef.current : undefined;
-      const materialize: CircuitOperation[] = retry ? [] : [
+      const materialize: CircuitOperation[] = retry || editingFsm || !layout ? [] : [
         // Layout settings also give a blank Design a valid source-save batch.
         { operation_id: operationId("save_layout"), type: "set_layout_settings", direction: layout.layout.direction, grid_size: draft.document.layout.grid_size },
         ...Object.entries(layout.layout.node_geometry).map(([instanceId, geometry]) => ({
@@ -763,11 +936,15 @@ export function App({
       }
       if (!result.accepted || !result.snapshot) {
         sourceSaveRef.current = undefined;
-        setSaveError(result.diagnostics.map((item) => item.message).join(" · ") || "The Spec service rejected the save.");
+        const issues = editingFsm ? result.diagnostics.filter(item => item.code === "fsm_field_invalid") : [];
+        const detail = issues.length ? `Correct ${issues.length} FSM ${issues.length === 1 ? "field" : "fields"} before saving.`
+          : result.diagnostics.map(item => item.message).join(" · ") || "The Spec service rejected the save.";
+        setFsmIssues(issues);
+        setSaveError(detail);
         const conflict = result.diagnostics.some((item) => item.code === "source_revision_conflict");
         setSourceConflict(conflict);
         setRecoveryCollapsed(false);
-        setMessage(result.diagnostics.map((item) => item.message).join(" · ") || "Source save was rejected.");
+        setMessage(detail);
         return;
       }
       // Close the private draft only after the adapter returns its authoritative
@@ -936,6 +1113,7 @@ export function App({
     setStagedProposalId(undefined);
     setDocument((restored ?? snapshot).document);
     setSaveError("");
+    setFsmIssues([]);
     setSourceConflict(false);
     setMessage(`Draft cancelled. No changes were persisted.${releaseWarning}`);
     try {
@@ -955,6 +1133,7 @@ export function App({
     const draft = draftRef.current;
     if (!draft) return;
     setDocument(direction === "undo" ? draft.undo() : draft.redo());
+    if (fsmIssues.length) { setFsmIssues([]); setSaveError(""); }
     draftChangeRef.current += 1;
     setMessage(direction === "undo" ? "Draft change undone." : "Draft change redone.");
   }
@@ -1463,6 +1642,7 @@ export function App({
   const contextCycleEdgeId = contextRequest?.target.kind === "cycle-edge" ? contextRequest.target.edgeId : undefined;
   const contextEntries = contextRequest ? buildCircuitContextMenu({
     target: contextRequest.target,
+    fsmMode: editingFsm,
     selectionWide: contextSelectionWide,
     inspectorOpen,
     terminalConnected: Boolean(contextNet),
@@ -1473,6 +1653,7 @@ export function App({
   }) : [];
 
   function openCanvasContextMenu(request: CircuitCanvasContextMenuRequest): void {
+    if (editingFsm && request.target.kind !== "canvas") setFsmSelection(fsmCommandSelection(request.target, fsmSelection));
     const item = selectionItemForTarget(request.target);
     const preservedSelection = item && !selection.some((selected) => selected.kind === item.kind && selected.id === item.id) ? [item] : selection;
     if (preservedSelection !== selection) setSelection(preservedSelection);
@@ -1643,6 +1824,12 @@ export function App({
   function isCommandEnabled(invocation: CircuitActionInvocation): boolean {
     if (recovering) return false;
     const actionId = invocation.commandId;
+    if (actionId === "create-fsm") return mayCreateFsm && !editingFsm && !sourceBusy && !editingBusy && Boolean(lease || (!remoteLease && !draftRef.current));
+    if (editingFsm && !["save-document", "cancel-changes", "begin-edit", "undo", "redo",
+      "new-document", "open-document", "open-preferences", "getting-started", "about"].includes(actionId)) {
+      return fsmCommandEnabled(actionId, document?.fsm?.graph, fsmCommandSelection(invocation.target, fsmSelection),
+        canEditFsm, Boolean(snapshot?.document.fsm)) ?? false;
+    }
     const contextualNetId = targetNetId(invocation.target) ?? selectedNet?.id;
     const contextualRoute = contextualNetId ? layout?.layout.net_routes[contextualNetId] : undefined;
     const contextualRouteLocked = Boolean(contextualRoute?.segments.some((segment) => segment.locked)
@@ -1657,15 +1844,15 @@ export function App({
     switch (actionId) {
       case "new-document": return !lease && !draftRef.current && !openingFile;
       case "open-document": return Boolean(snapshot) && !lease && !draftRef.current && !openingFile;
-      case "save-document": return !sourceConflict && Boolean((canEditCircuit || (sourceSaveRef.current && sourceBinding?.writable)) && !sourceBusy && (!sourceBinding || (layout && layoutGraphRef.current === graph)));
+      case "save-document": return !sourceConflict && Boolean((canEditCircuit || canEditFsm && editingFsm || (sourceSaveRef.current && (editingFsm || sourceBinding?.writable))) && !sourceBusy && (!sourceBinding || editingFsm || (layout && layoutGraphRef.current === graph)));
       case "cancel-changes": return Boolean(lease || draftRef.current) && !sourceBusy;
       case "download-json":
       case "export-svg":
       case "export-png": return Boolean(snapshot && layout && layoutGraphRef.current === graph) && !lease;
       case "begin-edit": return Boolean(snapshot) && !lease && !draftRef.current && Boolean(!sourceBinding || sourceBinding.writable || sourceBinding.capabilities.includes("create-internal-design")) && !sourceBusy && !editingBusy;
       case "create-internal-design": return Boolean(lease && source?.prepareInternalDesign && sourceBinding?.capabilities.includes("create-internal-design") && !sourceBinding.pendingInternalDesign && !sourceBusy);
-      case "undo": return Boolean(canEditCircuit && draftRef.current?.canUndo);
-      case "redo": return Boolean(canEditCircuit && draftRef.current?.canRedo);
+      case "undo": return Boolean((canEditCircuit || canEditFsm) && draftRef.current?.canUndo);
+      case "redo": return Boolean((canEditCircuit || canEditFsm) && draftRef.current?.canRedo);
       case "delete-selection": return Boolean(canEditCircuit && (selection.length || (invocation.target && selectionItemForTarget(invocation.target))));
       case "open-component-catalog": return Boolean(document);
       case "create-local-component": return Boolean(canEditCircuit && document);
@@ -1721,12 +1908,18 @@ export function App({
       case "terminal-move-earlier": return Boolean(canEditCircuit && terminal && terminal.index > 0);
       case "terminal-move-later": return Boolean(canEditCircuit && terminal && terminal.index >= 0 && terminal.index < terminal.sameSide.length - 1);
       case "terminal-reset-placement": return Boolean(canEditCircuit && terminal && document?.layout.terminal_placements[terminal.terminalKey]);
+      default: return false;
     }
   }
 
   function executeCircuitAction(invocation: CircuitActionInvocation): boolean {
     if (!isCommandEnabled(invocation)) return false;
     const actionId = invocation.commandId;
+    if (actionId === "create-fsm") { void createFsm(); return true; }
+    if (editingFsm) {
+      const handled = executeFsmCommand(invocation);
+      if (handled !== undefined) return handled;
+    }
     const contextualNetId = targetNetId(invocation.target) ?? selectedNet?.id;
     const contextualRoute = contextualNetId ? layout?.layout.net_routes[contextualNetId] : undefined;
     const contextualInstanceId = invocation.target?.kind === "node" ? invocation.target.nodeId
@@ -1850,13 +2043,14 @@ export function App({
       case "terminal-lock-placement": return setTerminalPlacementLocked(invocation.target, true);
       case "terminal-unlock-placement": return setTerminalPlacementLocked(invocation.target, false);
       case "terminal-reset-placement": return resetTerminalPlacement(invocation.target);
+      default: return false;
     }
   }
 
   actionExecutorRef.current = executeCircuitAction;
 
   useEffect(() => {
-    if (activePage !== "canvas" || dialog || portDialogOpen) return;
+    if (activePage !== "canvas" || dialog || portDialogOpen || fsmTransitionDialog) return;
     const runShortcut = (event: KeyboardEvent) => {
       const target = event.target;
       if (target instanceof HTMLInputElement || target instanceof HTMLSelectElement || target instanceof HTMLTextAreaElement
@@ -1868,7 +2062,7 @@ export function App({
     };
     window.addEventListener("keydown", runShortcut);
     return () => window.removeEventListener("keydown", runShortcut);
-  }, [actionBindings, activePage, dialog, portDialogOpen]);
+  }, [actionBindings, activePage, dialog, portDialogOpen, fsmTransitionDialog]);
 
   function actionForMouseShortcut(mouse: MouseShortcut): CircuitActionId | undefined {
     return circuitActionDefinitions.find((action) => actionBindings[action.id].mouse === mouse)?.id;
@@ -1906,9 +2100,9 @@ export function App({
     : leaseLost ? "Editing access lost · Draft preserved"
     : sourceBinding?.pendingInternalDesign ? "Unsaved Design"
     : hasChanges ? "Unsaved changes"
-    : lease ? sourceBinding?.interfacePreview ? "Editing · Component preview" : "Editing · No changes"
-    : saved ? "Saved" : sourceBinding?.interfacePreview ? "Component preview" : sourceBinding && !sourceBinding.writable ? "Viewing · Read-only" : "Viewing";
-  const canCreateInternalDesign = Boolean(sourceBinding?.capabilities.includes("create-internal-design") && source?.prepareInternalDesign && !sourceBinding.pendingInternalDesign);
+    : lease ? !editingFsm && sourceBinding?.interfacePreview ? "Editing · Component preview" : "Editing · No changes"
+    : saved ? "Saved" : !editingFsm && sourceBinding?.interfacePreview ? "Component preview" : sourceBinding && !sourceBinding.writable ? "Viewing · Read-only" : "Viewing";
+  const canCreateInternalDesign = Boolean(!editingFsm && sourceBinding?.capabilities.includes("create-internal-design") && source?.prepareInternalDesign && !sourceBinding.pendingInternalDesign);
   const startDisabledReason = editingBusy || sourceBusy ? "Wait for the current action to finish."
     : draftRef.current && !lease ? "Download or discard the preserved draft first."
     : remoteLease && !lease ? "This circuit is in use. Select Take over editing to continue."
@@ -1932,6 +2126,8 @@ export function App({
         onOpenChange={(open) => { if (open) closeContextMenu(false); }}
         proposalCount={proposals.length}
         sourceBound={Boolean(sourceBinding)}
+        fsmMode={editingFsm}
+        createFsmAvailable={mayCreateFsm}
         sourceSaveLabel={sourceBinding?.saveLabel}
         createInternalDesignHint={sourceBinding?.pendingInternalDesign ? "Save or cancel the pending Design first."
           : !sourceBinding?.capabilities.includes("create-internal-design") ? sourceBinding?.interfacePreview ? "Spec edit access is required." : "Select a Component without an internal Design in Spec Editor."
@@ -1992,7 +2188,10 @@ export function App({
       <strong>{sourceConflict ? "The Spec changed. Your draft is safe." : draftRef.current ? "Save failed. Your draft is still open." : "The saved Circuit could not be downloaded."}</strong>
       {recoveryCollapsed && sourceConflict ? <button type="button" onClick={() => setRecoveryCollapsed(false)}>Review save conflict</button> : <>
         <p>{saveError}</p>
-        {draftRef.current && <p>Save or cancel the draft before exporting the saved Circuit.</p>}
+        {!!fsmIssues.length && <ul className="fsm-issues">{fsmIssues.map((issue, index) => <li key={index}>
+          <button type="button" onClick={() => focusFsmIssue(issue.path)}>{issue.message}</button>
+        </li>)}</ul>}
+        {draftRef.current && !fsmIssues.length && <p>Save or cancel the draft before exporting the saved Circuit.</p>}
         {sourceConflict && <div className="recovery-actions">
           <button type="button" onClick={() => { setRecoveryCollapsed(true); canvasRef.current?.centerSelection(); }}>Keep editing draft</button>
           <button type="button" onClick={() => { if (document) void downloadCircuitDocument(document); }}>Download draft</button>
@@ -2016,25 +2215,46 @@ export function App({
         <div className="canvas-actions" aria-label="Circuit view controls">
           {canCreateInternalDesign ? <button className="primary" type="button" disabled={!!startDisabledReason} aria-describedby="editing-guidance" onClick={() => void createInternalDesign(true)}>{sourceBusy ? "Preparing…" : "Create internal Design"}</button>
             : !lease && <button className="primary" type="button" disabled={!!startDisabledReason} aria-describedby="editing-guidance" onClick={() => void unlock()}>{editingBusy ? "Starting…" : "Begin editing"}</button>}
-          {lease && !sourceBinding?.interfacePreview && <>
+          {mayCreateFsm && !editingFsm && <button type="button"
+            disabled={!isCommandEnabled({ commandId: "create-fsm", source: "toolbar" })}
+            onClick={() => executeCircuitAction({ commandId: "create-fsm", source: "toolbar" })}>Create FSM</button>}
+          {editingFsm && document?.fsm && ([
+            ["add-fsm-state", "Add state"], ["add-fsm-transition", "Add transition"],
+            ["arrange-all", "Arrange"], ["fit-circuit", "Fit FSM"], ["toggle-inspector", "Panels"],
+          ] as const).map(([commandId, label]) => <button key={commandId} type="button"
+            className={commandId === "add-fsm-state" ? "primary" : undefined}
+            aria-expanded={commandId === "toggle-inspector" ? inspectorOpen : undefined}
+            disabled={!isCommandEnabled({ commandId, source: "toolbar" })}
+            onClick={() => executeCircuitAction({ commandId, source: "toolbar" })}>{label}</button>)}
+          {editingFsm && lease && <button type="button" disabled={sourceBusy}
+            onClick={() => executeCircuitAction({ commandId: "cancel-changes", source: "toolbar" })}>Cancel changes</button>}
+          {!editingFsm && lease && !sourceBinding?.interfacePreview && <>
             <button className="primary" type="button" disabled={!canEditCircuit} onClick={() => { setCatalogComponentId(undefined); setDialog("catalog"); }}>Add component</button>
             {boundaryPortsAvailable && <button type="button" aria-label="Add port to Design" disabled={!canAddBoundaryPort} onClick={() => setPortDialogOpen(true)}>Add port</button>}
             <button type="button" disabled={!canEditCircuit || terminals.length < 2} onClick={() => executeCircuitAction({ commandId: "open-connect", source: "menubar" })}>Connect ports</button>
             <button type="button" disabled={sourceBusy} onClick={() => void cancel()}>Cancel changes</button>
           </>}
-          <button className="canvas-actions__view-start" type="button" disabled={!layout} onClick={() => executeCircuitAction({ commandId: "fit-circuit", source: "menubar" })}>Fit circuit</button>
+          {!editingFsm && <><button className="canvas-actions__view-start" type="button" disabled={!layout} onClick={() => executeCircuitAction({ commandId: "fit-circuit", source: "menubar" })}>Fit circuit</button>
           <button type="button" disabled={!canEditCircuit || !layout || Boolean(layoutProgress)} onClick={() => executeCircuitAction({ commandId: "arrange-all", source: "menubar" })}>Arrange</button>
           <button type="button" aria-label="Panels" aria-expanded={inspectorOpen} onClick={() => {
             if (inspectorOpen) closeSidebar();
             else setPreferences(current => ({ ...current, ui: { ...current.ui, inspector_open: true } }));
-          }}>Panels</button>
+          }}>Panels</button></>}
         </div>
         {startDisabledReason && !lease && <p className="editing-guidance" id="editing-guidance">{startDisabledReason}</p>}
         {canCreateInternalDesign && !startDisabledReason && <p className="editing-guidance" id="editing-guidance">Create a private Design inside this Component. Use Save to Spec to keep it.</p>}
         {lease && !sourceBinding?.interfacePreview && !document?.design.instances.length && <p className="editing-guidance">Add your first Component, or add a port to this Design.</p>}
 
         </div>
-        <div
+        {editingFsm ? document?.fsm
+          ? <FsmEditor ref={fsmCanvasRef} key={document.document_id} value={document.fsm} editable={canEditFsm}
+              selection={fsmSelection} onSelect={setFsmSelection}
+              onMove={(id: string, point: FsmPoint) => changeFsm(value => {
+                if (value.graph.states[id]) value.points[id] = point;
+              })}
+              onConnect={addFsmTransition} onContextMenu={openCanvasContextMenu} />
+          : <p className="editing-guidance">FSM removal is ready to save.</p>
+          : <div
           className={`canvas-surface${placingCycleEdge ? " canvas-surface--placing-cycle-edge" : ""}`}
           onClick={(event) => {
             if (!placingCycleEdge && event.detail === 1 && emptyCanvasPointer(event)) runCanvasMouseShortcut("primary-click", event);
@@ -2088,9 +2308,14 @@ export function App({
             onViewportChange={setViewport}
           />}
           {layout && <details className="layout-time"><summary>Layout diagnostics</summary>Grid router · {layout.elapsed_ms} ms</details>}
-        </div>
+        </div>}
       </div>
-      <CircuitSidebar open={inspectorOpen} active={activePanel} onSelect={setActivePanel} onClose={closeSidebar}
+      {editingFsm ? document?.fsm && document.fsm_interface && <CircuitSidebar open={inspectorOpen}
+        active={activePanel === "settings" ? "settings" : "inspector"} onSelect={setActivePanel} onClose={closeSidebar}
+        inspector={<FsmInspector value={document.fsm} interfaceInfo={document.fsm_interface}
+          editable={canEditFsm} onChange={saveFsmDraft} selection={fsmSelection} onSelect={setFsmSelection} />}
+        settings={<FsmSettings value={document.fsm} interfaceInfo={document.fsm_interface} editable={canEditFsm} onChange={saveFsmDraft} />}
+      /> : <CircuitSidebar open={inspectorOpen} active={activePanel} onSelect={setActivePanel} onClose={closeSidebar}
         inspector={<section className="inspector" aria-label="Inspector">
         {selection.length === 0 && <div className="empty-inspector"><span>⌁</span><p>Select an instance, boundary terminal, or net to inspect its properties.</p></div>}
         {selection.length > 1 && <div className="multi-inspector"><span className="kind">selection</span><h2>{selection.length} items selected</h2><p>{selection.filter((item) => item.kind === "node").length} instances · {selection.filter((item) => item.kind === "boundary").length} boundary terminals · {selection.filter((item) => item.kind === "net").length} nets</p></div>}
@@ -2161,8 +2386,11 @@ export function App({
         timing={document && <TimingPanel document={document} timing={timing} analysis={timingAnalysis} onSelect={netId => {
           setSelection([{ kind: "net", id: netId }]); requestAnimationFrame(() => canvasRef.current?.centerSelection());
         }} />}
-      />
+      />}
     </section>}
+    {fsmTransitionDialog && document?.fsm && <FsmTransitionDialog states={document.fsm.graph.states}
+      initialSource={fsmTransitionDialog.source} onClose={() => setFsmTransitionDialog(undefined)}
+      onCreate={(source, target) => { if (addFsmTransition(source, target)) setFsmTransitionDialog(undefined); }} />}
     <CircuitDialogs
       componentName={componentName}
       dialog={dialog}

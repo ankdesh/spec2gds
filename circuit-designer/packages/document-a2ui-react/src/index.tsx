@@ -1191,7 +1191,7 @@ const SpecSection = createComponentImplementation(
           <header className="spec-section__header">
             <div>
               <Heading tabIndex={-1}>{section.title}</Heading>
-              {section.entity_ref && <span className="spec-section-type">{section.eyebrow || titleCase(section.entity_ref.entity_kind)}</span>}
+              {section.entity_ref && <span className="spec-section-type">{section.implementation_kind === "fsm" ? "Component · FSM" : section.eyebrow || titleCase(section.entity_ref.entity_kind)}</span>}
             </div>
             <SectionOptionsMenu
               instanceAvailability={instanceAvailability}

@@ -789,3 +789,125 @@ for (const theme of ["blueprint-slate", "obsidian"]) test(`compact desktop panel
   expect(saved.document.design).toEqual(document.design);
   expect(saved.document.layout).toEqual(document.layout);
 });
+
+test("creates, reopens, and generates RTL from a saved Mealy FSM", async ({ page, stack }) => {
+  const created = await stack.json("/documents/create", { path: stack.path(), document_id: "fsm_source" });
+  const snapshot = (await stack.commit([{ type: "create_entity", kind: "component", name: "Handshake control" }], created)).snapshot;
+  const ref = snapshot.components[0].ref;
+  await stack.json("/transactions", { expected_source_revision_hash: snapshot.source_revision_hash, validation_mode: "authoring",
+    operations: ["clk", "rst_n", "req", "ack"].map(name => ({ type: "add_component_port", component: ref,
+      port: { name, family: "wire", direction: name === "ack" ? "out" : "in" } })) });
+  await launch(page, stack, "component", ref.entity_id);
+  await page.getByRole("button", { name: "Create FSM", exact: true }).click();
+  const editor = page.getByRole("region", { name: "FSM editor" });
+  const sidebar = page.getByRole("complementary", { name: "Circuit panels" });
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const field = (name: string) => sidebar.getByRole("combobox", { name, exact: true });
+  const alert = page.getByRole("alert").filter({ hasText: "Your draft is still open" });
+  const before = stack.archive(stack.path());
+  await button("Save to Spec").click();
+  await expect(alert).toContainText("Select a reset state.");
+  await expect(alert).not.toContainText("validation error for Fsm");
+  expect(stack.archive(stack.path())).toEqual(before);
+  await button("Select a clock port.").click();
+  await expect(field("Clock")).toBeFocused();
+  await field("Clock").selectOption("clk");
+  await expect(alert).toHaveCount(0);
+  await field("Reset").selectOption("rst_n");
+  await sidebar.getByLabel("ack", { exact: true }).fill("0");
+  await button("Add state").click();
+  await sidebar.getByLabel("State name", { exact: true }).fill("Wait");
+  const wait = editor.getByRole("group", { name: "State Wait", exact: true });
+  await expect(wait).toBeVisible();
+  await menu(page, "Edit", "Set as reset state");
+  await menu(page, "Edit", "Add state");
+  await sidebar.getByLabel("State name", { exact: true }).fill("Done");
+  const done = editor.getByRole("group", { name: "State Done", exact: true });
+  await expect(done).toBeVisible();
+  await field("Selected state").selectOption({ label: "Wait" });
+  for (const [index, target] of ["Done", "Wait"].entries()) {
+    if (index === 0) await button("Add transition").click();
+    else {
+      const connect = page.getByRole("menuitem", { name: "Connect", exact: true });
+      await connect.focus();
+      await page.keyboard.press("ArrowDown");
+      await page.getByRole("menuitem", { name: "Add transition…", exact: true }).focus();
+      await page.keyboard.press("Enter");
+    }
+    const dialog = page.getByRole("dialog", { name: "Add transition" });
+    await expect(dialog.getByRole("combobox", { name: "Source state" }).locator("option:checked")).toHaveText("Wait");
+    await dialog.getByRole("combobox", { name: "Target state" }).selectOption({ label: target });
+    await dialog.getByRole("button", { name: "Add transition", exact: true }).press("Enter");
+    await field("Input").selectOption("req");
+    await sidebar.getByLabel("Value", { exact: true }).fill("1");
+    await sidebar.getByLabel("Override ack", { exact: true }).fill("1");
+  }
+  await expect(editor.locator(".fsm-transition")).toHaveCount(2);
+  for (const path of await editor.locator(".fsm-transition").all()) await expect(path).toBeVisible();
+  await menu(page, "Connect", "Raise priority");
+  await expect(field("Transition").locator("option:checked")).toHaveText("1. Wait");
+  const position = (node: typeof done) => node.evaluate(element => (element as HTMLElement).style.transform);
+  const from = await wait.locator(".react-flow__handle.source").boundingBox();
+  const to = await done.locator(".react-flow__handle.target").boundingBox();
+  expect(from && to).toBeTruthy();
+  await page.mouse.move(from!.x + from!.width / 2, from!.y + from!.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(to!.x + to!.width / 2, to!.y + to!.height / 2, { steps: 12 });
+  await page.mouse.up();
+  await sidebar.getByRole("checkbox", { name: "Else", exact: true }).check();
+  await expect(editor.locator(".fsm-transition")).toHaveCount(3);
+  await expect(wait.locator(".fsm-state")).toHaveCSS("border-radius", "50%");
+  for (const path of await editor.locator(".fsm-transition .react-flow__edge-path").all()) {
+    await expect(path).toHaveAttribute("d", / A /);
+  }
+  const original = await position(done);
+  await menu(page, "Route", "Arrange all");
+  await expect.poll(() => position(done)).not.toBe(original);
+  await menu(page, "Edit", /Undo/);
+  await expect.poll(() => position(done)).toBe(original);
+  await menu(page, "Edit", /Redo/);
+  await expect.poll(() => position(done)).not.toBe(original);
+  await button("Fit FSM").click();
+  const placed = [await position(wait), await position(done)];
+  const screenshot = async (stage: string) => {
+    for (const theme of ["blueprint-slate", "obsidian"]) {
+      if (await page.locator(".cd-app").getAttribute("data-theme") !== theme) await page.getByRole("button", { name: /^Switch theme/ }).click();
+      await expect(wait).toBeInViewport();
+      await expect(done).toBeInViewport();
+      await page.screenshot({ path: test.info().outputPath(`fsm-${stage}-${theme}.png`) });
+    }
+  };
+  await screenshot("editing");
+  await page.route("**/source/commit", async route => {
+    const response = await route.fetch();
+    expect(await response.json()).toMatchObject({ accepted: true });
+    await route.abort();
+  }, { times: 1 });
+  await button("Save to Spec").click();
+  await expect(alert).toContainText("save response could not be confirmed");
+  await button("Save to Spec").click();
+  await expect(page.getByRole("status", { name: "Circuit save state" })).toHaveText("Saved");
+  await expect(wait).toBeVisible();
+  await expect(done).toBeVisible();
+  for (const path of await editor.locator(".fsm-transition").all()) await expect(path).toBeVisible();
+  expect([await position(wait), await position(done)]).toEqual(placed);
+  expect(stack.archive(stack.path())).not.toEqual(before);
+  await screenshot("saved");
+  await page.reload();
+  await expect(wait).toBeVisible();
+  await expect(done).toBeVisible();
+  expect([await position(wait), await position(done)]).toEqual(placed);
+  await sidebar.getByRole("tab", { name: "Inspector" }).click();
+  await field("Selected state").selectOption({ label: "Wait" });
+  await expect(field("Transition").getByRole("option")).toHaveText(["Select transition", "1. Wait", "2. Done", "3. Done (Else)"]);
+  await button("Begin editing").click();
+  await button("Add state").click();
+  await button("Cancel changes").click();
+  await expect(field("Selected state").locator("option")).toHaveCount(3);
+  await page.goto(`${stack.spec}/editor?owner_document_key=${encodeURIComponent(created.owner_document_key)}&edit_context_id=${encodeURIComponent(created.edit_access.context_id)}`);
+  const component = page.locator(`[data-source-target-id="${ref.entity_id}"]`).first();
+  await expect(component).toContainText("Component · FSM");
+  await component.locator(":scope > .spec-section__header").getByRole("button", { name: /^Options for / }).click();
+  await page.getByRole("menu").getByRole("menuitem", { name: "Generate RTL", exact: true }).click();
+  await expect.poll(async () => (await stack.json("/documents/view")).activity.executions.some((item: any) => item.status === "succeeded")).toBe(true);
+});
