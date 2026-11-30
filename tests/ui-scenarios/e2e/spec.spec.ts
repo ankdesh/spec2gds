@@ -614,6 +614,41 @@ test("exports target Section details as a downloadable saved JSON artifact", asy
   await expect(page.getByRole("link", { name: "Download JSON" })).toBeVisible();
 });
 
+test("downloads a generated RTL project", async ({ page, stack }) => {
+  await newSpec(page, stack);
+  const component = await addComponent(page, stack);
+  const target = (await stack.snapshot()).components[0].ref;
+  await stack.commit([
+    { type: "add_component_port", component: target, port: { name: "a", family: "wire", direction: "in" } },
+    { type: "add_component_port", component: target, port: { name: "y", family: "wire", direction: "out" } },
+    { type: "upsert_entity_section", parent: target, section_type: "sv", payload: { content: "assign y = a;" } },
+  ]);
+  await openSpec(page, stack);
+  const before = await stack.snapshot();
+  await component.locator(":scope > .spec-section__header").getByRole("button", { name: /^Options for / }).click();
+  await page.getByRole("menuitem", { name: "Generate RTL", exact: true }).click();
+  await page.locator("#editor-activity-trigger").click();
+  const job = page.locator(".activity-item").filter({ has: page.getByText("Generate RTL", { exact: true }) });
+  const link = job.getByRole("link", { name: "Download RTL project", exact: true });
+  await expect(link).toBeVisible();
+  const event = page.waitForEvent("download");
+  await link.click();
+  const download = await event;
+  expect(download.suggestedFilename()).toBe("rtl-project.zip");
+  const path = stack.path(download.suggestedFilename());
+  await download.saveAs(path);
+  const files = stack.archive(path);
+  const manifest = JSON.parse(files["generation-manifest.json"]);
+  expect(manifest).toMatchObject({ target, source_revision_hash: before.source_revision_hash });
+  expect(Object.keys(files).sort()).toEqual([
+    "generation-manifest.json", ...manifest.files.map((file: { path: string }) => file.path),
+  ].sort());
+  expect(Object.keys(files)).toEqual(expect.arrayContaining(["Makefile", "README.md", "rtl/files.f", "sim/smoke_tb.sv"]));
+  expect(Object.entries(files).filter(([name]) => name.startsWith("rtl/") && name.endsWith(".sv"))
+    .some(([, content]) => content.includes("assign y = a;"))).toBe(true);
+  await expect(page.getByRole("link", { name: "Download report", exact: true })).toBeVisible();
+});
+
 test("catalog: browse, import, rename a copy, reopen, and generate RTL without prior Verify", async ({ page, stack }) => {
   await stack.start("catalog");
   await newSpec(page, stack);

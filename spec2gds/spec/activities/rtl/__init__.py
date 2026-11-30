@@ -24,6 +24,8 @@ from spec2gds.spec.activities.rtl.codegen import (
 from spec2gds.spec.spec_format.models import EntityRef
 
 REPORT_ROLE = "rtl.generation_report"
+PROJECT_ZIP_ROLE = "rtl.project_zip"
+PROJECT_ZIP_NAME = "rtl-project.zip"
 
 
 class RtlNameMapping(pydantic.BaseModel):
@@ -107,7 +109,7 @@ def _availability(context: ActivitySelectionContext) -> ActivityAvailability:
     description="Generate deterministic SystemVerilog and a runnable smoke testbench from IP-XACT structure and stored module bodies.",
     scopes=ActivityScopes(entity_kinds=("component", "design")),
     report_model=RtlGenerationReport,
-    artifact_roles=(REPORT_ROLE,),
+    artifact_roles=(REPORT_ROLE, PROJECT_ZIP_ROLE),
     requires_workspace_output=True,
     availability=_availability,
 )
@@ -120,6 +122,12 @@ def generate_rtl(context: ActivityContext) -> ActivityResult:
     target = context.spec.high.entity(context.target)
     project = generate_project(context.spec, context.target)
     source_entities = tuple(sorted(project.source_entities, key=lambda ref: (ref.entity_kind, ref.entity_id)))
+    project_zip = context.outputs.add_zip(
+        role=PROJECT_ZIP_ROLE,
+        name=PROJECT_ZIP_NAME,
+        files=project.files,
+        source_entities=source_entities,
+    )
     relative_path = context.spec.high.project_path(context.target, "rtl")
     published = context.workspace.replace_directory(
         relative_path=relative_path,
@@ -161,7 +169,7 @@ def generate_rtl(context: ActivityContext) -> ActivityResult:
     return ActivityResult(
         summary=f"Generated RTL project at {published.relative_path}.",
         report=report.model_dump(mode="json"),
-        artifacts=(artifact,),
+        artifacts=(artifact, project_zip),
     )
 
 

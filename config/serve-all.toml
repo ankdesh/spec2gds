@@ -1,0 +1,21 @@
+# Common settings for scripts/serve-all.sh.
+# Uncomment a setting to override its default. Paths are relative to this file.
+# services = ["spec", "circuit", "assistant", "catalog"]
+# port_range = "6100-6120"
+# host = "0.0.0.0"
+# public_host = "auto"
+# spec_root = "../specs"
+# require_designer_approval = true
+# video_release = "../temp/TEMP_tutorial_videos/my-run/release"
+# service_config = "services.json"
+
+# Pin individual listeners, including when using a port range.
+# [ports]
+# spec = 6010
+# circuit = 6011
+# circuit-ui = 6012
+# assistant = 6013
+# logs = 6014
+# verification = 6016
+# catalog = 6017
+# tutorials = 6018

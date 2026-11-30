@@ -1,6 +1,7 @@
 """V1.4 API/editor acceptance checks for the current deterministic format."""
 
 import inspect
+import io
 import json
 import os
 import tempfile
@@ -195,7 +196,7 @@ def test_v1_api_browses_server_local_directories(tmp_path: Path) -> None:
     assert missing.value.status_code == 422
 
 
-def test_v1_api_enqueues_and_persists_rtl_activity(tmp_path: Path, monkeypatch) -> None:
+def test_v1_api_enqueues_and_persists_rtl_activity(tmp_path: Path) -> None:
     """Run the product RTL Activity through the durable HTTP host contract."""
     config_path = Path(__file__).parents[3] / "config" / "services.json"
     config = json.loads(config_path.read_text(encoding="utf-8"))
@@ -244,31 +245,49 @@ def test_v1_api_enqueues_and_persists_rtl_activity(tmp_path: Path, monkeypatch) 
         )
     assert stale.value.status_code == 409
 
-    execution = endpoints["launch_activity"](
-        "design",
-        target["entity_id"],
-        "rtl.generate",
-        ActivityExecutionRequest(expected_source_revision_hash=created["source_revision_hash"]),
-    )
-    for _ in range(100):
-        execution = endpoints["execution"](execution["execution_id"])
-        if execution["status"] in {"succeeded", "failed", "cancelled"}:
-            break
-        time.sleep(0.02)
-    assert execution["status"] == "succeeded", execution
+    def run_rtl(snapshot):
+        job = endpoints["launch_activity"](
+            "design", target["entity_id"], "rtl.generate",
+            ActivityExecutionRequest(expected_source_revision_hash=snapshot["source_revision_hash"]),
+        )
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            job = endpoints["execution"](job["execution_id"])
+            if job["status"] in {"succeeded", "failed", "cancelled"}:
+                break
+            time.sleep(0.02)
+        assert job["status"] == "succeeded", job
+        return job
+
+    execution = run_rtl(created)
     output_path = Path(execution["workspace_output_path"])
     assert output_path.is_dir()
     assert output_path == Path(str(path) + ".artifacts") / "generated" / "rtl" / "activity-api" / "top"
     assert not (tmp_path / "generated" / "rtl").exists()
-    assert execution["artifact_ids"]
     assert endpoints["activities"]()["workspace_root"] == str(Path(str(path) + ".artifacts") / "generated")
-    assert endpoints["artifacts"]()["artifacts"][0]["producer_action_id"] == "rtl.generate"
+    report_id, first_zip_id = execution["artifact_ids"]
+    artifacts = endpoints["artifacts"]()["artifacts"]
+    assert [(item["artifact_id"], item["role"]) for item in artifacts] == [
+        (report_id, "rtl.generation_report"), (first_zip_id, "rtl.project_zip"),
+    ]
+    assert artifacts[1]["producer_execution_id"] == execution["execution_id"]
+    assert artifacts[1]["source_revision_hash"] == created["source_revision_hash"]
+    first_zip = endpoints["artifact_content"](first_zip_id).body
+
+    updated = endpoints["transaction"](TransactionRequest(
+        expected_source_revision_hash=created["source_revision_hash"],
+        operations=[{"type": "set_entity_metadata", "entity": target, "description": "Revised top"}],
+    ))["snapshot"]
+    assert updated["source_revision_hash"] != created["source_revision_hash"]
+    regenerated = run_rtl(updated)
+    assert regenerated["workspace_output_path"] == str(output_path)
+    second_zip_id = regenerated["artifact_ids"][1]
 
     systemc_execution = endpoints["launch_activity"](
         "design",
         target["entity_id"],
         "systemc.generate_at_skeleton",
-        ActivityExecutionRequest(expected_source_revision_hash=created["source_revision_hash"]),
+        ActivityExecutionRequest(expected_source_revision_hash=updated["source_revision_hash"]),
     )
     for _ in range(100):
         systemc_execution = endpoints["execution"](systemc_execution["execution_id"])
@@ -282,7 +301,22 @@ def test_v1_api_enqueues_and_persists_rtl_activity(tmp_path: Path, monkeypatch) 
 
     endpoints["open_document"](OpenDocumentRequest(path=str(path)))
     persisted = endpoints["executions"]()["executions"]
-    assert any(item["execution_id"] == execution["execution_id"] for item in persisted)
+    assert {execution["execution_id"], regenerated["execution_id"]} <= {
+        item["execution_id"] for item in persisted
+    }
+    for zip_id, snapshot in [(first_zip_id, created), (second_zip_id, updated)]:
+        response = endpoints["artifact_content"](zip_id)
+        assert response.headers["content-type"] == "application/zip"
+        assert response.headers["content-disposition"] == 'attachment; filename="rtl-project.zip"'
+        with zipfile.ZipFile(io.BytesIO(response.body)) as archive:
+            manifest = json.loads(archive.read("generation-manifest.json"))
+        assert manifest["source_revision_hash"] == snapshot["source_revision_hash"]
+        assert manifest["target"] == target
+    assert endpoints["artifact_content"](first_zip_id).body == first_zip
+    other = endpoints["create_document"](CreateDocumentRequest(path=str(tmp_path / "other.spec")))
+    with pytest.raises(fastapi.HTTPException) as missing:
+        endpoints["artifact_content"](first_zip_id, owner_document_key=other["owner_document_key"])
+    assert missing.value.status_code == 404
     app.state.activity_jobs.close()
 
 

@@ -6,7 +6,12 @@ type LogLevel = "info" | "debug";
 export interface ServiceLocation { service_url: string; ui_url: string }
 export interface PublicServiceDirectory {
   schema_version: 2;
-  services: { spec_editor: ServiceLocation; circuit_designer: ServiceLocation; ai_assistant: ServiceLocation };
+  services: {
+    spec_editor: ServiceLocation;
+    circuit_designer: ServiceLocation;
+    ai_assistant: ServiceLocation;
+    spec_catalog?: ServiceLocation;
+  };
   logging: { enabled: boolean; level: LogLevel };
 }
 export const loadServiceRegistry = resolveConfig;

@@ -1119,6 +1119,9 @@ function ActivityView({
   onRefresh: () => Promise<void>;
   onReview: (id: string, decision: "accept" | "reject") => Promise<void>;
 }) {
+  const rtlProjectArtifactIds = new Set(activity.artifacts.map(record)
+    .filter((item) => item.role === "rtl.project_zip" && item.media_type === "application/zip")
+    .map((item) => text(item.artifact_id, "")));
   return (
     <div className="utility-page">
       <header className="utility-heading">
@@ -1134,6 +1137,9 @@ function ActivityView({
             const activityExecution = text(item.execution_type, "action") === "activity";
             const executionId = text(item.execution_id);
             const status = text(item.status, "unknown");
+            const rtlSucceeded = activityExecution && item.activity_id === "rtl.generate" && status === "succeeded";
+            const artifactIds = Array.isArray(item.artifact_ids) ? item.artifact_ids : [];
+            const projectArtifactId = rtlSucceeded && artifactIds.find((id) => typeof id === "string" && rtlProjectArtifactIds.has(id));
             const cancelling = Boolean(item.cancel_requested) && ["queued", "running"].includes(status);
             const warnings = Array.isArray(item.presentation_warnings) ? item.presentation_warnings : Array.isArray(report.warnings) ? report.warnings : [];
             const files = Array.isArray(report.files) ? report.files : [];
@@ -1146,6 +1152,9 @@ function ActivityView({
                 <p>{text(item.target_name, "")}</p>
                 <TechnicalDetails value={item} />
                 <p>{text(item.presentation_summary, text(report.summary, text(diagnostics[0], "No report summary")))}</p>
+                {rtlSucceeded && snapshot && (projectArtifactId ? (
+                  <p><a href={client.artifactContentUrl(projectArtifactId, snapshot.owner_document_key)} download>Download RTL project</a></p>
+                ) : <p>Generate RTL again to download a ZIP.</p>)}
                 {activityExecution && text(item.workspace_output_path, "") && (
                   <div className="activity-output"><CopyPathButton path={text(item.workspace_output_path)} /><details><summary>Server path</summary><code>{text(item.workspace_output_path)}</code></details></div>
                 )}
@@ -1168,7 +1177,7 @@ function ActivityView({
             const item = record(value);
             return (
               <article className="activity-item" key={text(item.artifact_id)}>
-                <strong>{item.role === "spec.summary" && item.media_type === "application/json" ? "Target Section details" : text(item.role, "Artifact")}</strong>
+                <strong>{item.role === "spec.summary" && item.media_type === "application/json" ? "Target Section details" : item.role === "rtl.project_zip" ? "RTL project ZIP" : text(item.role, "Artifact")}</strong>
                 <TechnicalDetails value={item} />
                 <p>{text(item.media_type)} · {text(item.size, "0")} bytes</p>
                 {["spec.summary", "rtl.generation_report"].includes(String(item.role)) && item.media_type === "application/json" && snapshot && <a
