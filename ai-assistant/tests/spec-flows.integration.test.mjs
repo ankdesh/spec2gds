@@ -239,6 +239,7 @@ test('browser reload and closure preserve the host flow and Spec Editor approval
     await expect(page.getByRole('button', { name: 'Approve architecture', exact: true })).toBeVisible();
     await expect(page.locator('#review pre')).toHaveCount(0);
     await expect(page.locator('#review')).toContainText('Unsigned adder');
+    await expect(page.locator('#dock').getByRole('button', { name: 'Approve architecture', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Approve architecture', exact: true })).toHaveCount(1);
     await page.goto(`http://127.0.0.1:${app.address().port}/?dock-only`);
     await expect(page.locator('#dock').getByRole('button', { name: 'Approve architecture', exact: true })).toBeVisible();
@@ -386,15 +387,50 @@ test('a closed source conversation retains Goal accounting and its pending relea
   } finally { if (runtime) await runtime.ctx.fiber.dispose(); if (owner) await owner.close(); await rm(directory, { recursive: true, force: true }); }
 });
 
+test('the native stream recovers a typed Bedrock reply without a second request', { timeout: 30000 }, async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'spec-bedrock-stream-'));
+  let owner, runtime;
+  try {
+    owner = await service(directory, 'automatic');
+    runtime = await boot(directory, owner.url);
+    assert.equal((await runtime.api('/capabilities')).status, 200);
+    runtime.ctx.llm.registerAdapter(['amazon-bedrock'], runtime.adapter);
+    let requests = 0;
+    runtime.adapter.stream = async function* () {
+      requests++;
+      yield { type: 'block-start', index: 0, blockType: 'text' };
+      yield { type: 'block-end', index: 0, block: { type: 'text', text: '```json\n{"title":"Updated title"}\n```' } };
+      yield { type: 'usage', usage: { inputTokens: 100, outputTokens: 20 } };
+      yield { type: 'finish', reason: { kind: 'stop' } };
+    };
+    const chunks = await Array.fromAsync(runtime.ctx.llm.stream({
+      provider: 'amazon-bedrock', model: 'mock', messages: [],
+      tools: [{ name: 'structured_output', description: 'Accept the title.',
+        parameters: { type: 'object', properties: { title: { type: 'string' } }, required: ['title'], additionalProperties: false } }],
+    }));
+    const call = chunks.find(chunk => chunk.type === 'block-end' && chunk.block.type === 'tool-call');
+    assert.equal(call?.block.name, 'structured_output');
+    assert.deepEqual(JSON.parse(call.block.arguments), { title: 'Updated title' });
+    assert.deepEqual(chunks.at(-1), { type: 'finish', reason: { kind: 'tool-calls' } });
+    assert.equal(requests, 1);
+  } finally {
+    if (runtime) await runtime.ctx.fiber.dispose();
+    if (owner) await owner.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 async function edited(runtime, destination, { componentId, documentId, structural = false, stale = false }) {
   runtime.adapter.stream = async function* (options) {
     this.requests.push(options);
     assert.deepEqual(options.tools.map(tool => tool.name), ['structured_output']);
     const phase = JSON.parse(options.messages.at(-1).content.find(block => block.type === 'text').text);
     const entity = { document_id: documentId, entity_kind: 'component', entity_id: componentId };
-    const args = phase.phase.startsWith('architecture/') ? plan('editable_adder') : {
-      supported: true, unsupported_reason: null, base_source_revision_hash: stale ? 'sha256:stale' : phase.inputs.context.source_revision_hash,
-      title: 'Refine the saved Component', summary: 'Refine its description.', rationale: 'Requested edit.', assumptions: [],
+    const args = phase.phase.startsWith('architecture/') ? {
+      title: 'Add a port to the existing Component', components: [], designs: [], interfaces: [], concrete_configuration: {},
+    } : {
+      supported: true, unsupported_reason: null, base_source_revision_hash: stale ? 'sha256:' + '1'.repeat(64) : phase.inputs.context.source_revision_hash,
+      title: 'Refine the saved Component', summary: 'Refine its description.', rationale: 'Requested edit.',
       operations: [{ operation_id: 'describe', type: 'set_entity_metadata', entity, description: 'Revised by the explicit edit flow.' },
         ...(structural ? [{ operation_id: 'extra', type: 'upsert_component_port', component: entity, port: { name: 'enable', family: 'wire', direction: 'in' } }] : [])],
     };
@@ -437,6 +473,17 @@ for (const policy of ['automatic', 'review']) test(`flow-only Spec edits and rem
     assert.equal((await runtime.api('/reviews/' + created.result.proposal_id + '/actions', { action: 'discard' })).status, 410);
     const initial = saved(creation.destination), before = await readFile(creation.destination);
     const info = { componentId: initial.components[0].id, documentId: creation.documentId };
+    const requestsBefore = runtime.adapter.requests.length;
+    const staleStart = await runtime.api('/flow-runs/start', {
+      sessionId: String(destination.id), toolName: 'flow_edit_spec', requestId: 'known-stale',
+      inputs: { title: 'Stale edit', request: 'Update the description', base_source_revision_hash: 'sha256:stale' },
+    });
+    assert.equal(staleStart.status, 202, JSON.stringify(staleStart));
+    const staleBeforeAuthoring = await runtime.ctx.flows.settled(staleStart.value.flow.id);
+    assert.equal(staleBeforeAuthoring.status, 'failed');
+    assert.match(staleBeforeAuthoring.error, /Spec changed before the edit flow started/);
+    assert.equal(runtime.adapter.requests.length, requestsBefore);
+    assert.deepEqual(await readFile(creation.destination), before);
     const stale = await edited(runtime, destination, { ...info, stale: true });
     assert.equal(stale.status, 'failed'); assert.match(stale.error, /authored source revision/); assert.deepEqual(await readFile(creation.destination), before);
     let edit = await edited(runtime, destination, info);
@@ -454,7 +501,12 @@ for (const policy of ['automatic', 'review']) test(`flow-only Spec edits and rem
     const structural = await edited(runtime, destination, { ...info, structural: true });
     assert.equal(structural.status, 'waiting', structural.error); assert.equal(structural.pending.request.kind, 'architecture');
     const review = await runtime.api('/architecture-reviews/' + structural.pending.request.review_id);
-    assert.equal(typeof review.value.architecture_review.approved_operations_digest, 'string');
+    const architecture = review.value.architecture_review;
+    assert.equal(typeof architecture.approved_operations_digest, 'string');
+    assert.deepEqual(architecture.plan.components, []);
+    assert.equal(architecture.plan.concrete_configuration.operation_count, 2);
+    assert.match(architecture.plan.decomposition_rationale, /operation batch/);
+    assert.equal(architecture.proposed_operations[1].type, 'upsert_component_port');
     const complete = await approve(runtime, structural, policy);
     assert.equal(complete.usage.requests, 2); assert.equal(saved(creation.destination).components[0].ports.length, 4);
     noLegacy(destination);

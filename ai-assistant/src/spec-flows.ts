@@ -77,7 +77,8 @@ function known(error: unknown): never { if (error instanceof FlowOperationError)
 function architectureRevisionRequest(request: string, feedback: string, previousPlan: unknown): string {
   return request + "\nPrevious proposed architecture for reference: " + JSON.stringify(previousPlan)
     + "\nDesigner revision: " + feedback
-    + "\nReturn a complete replacement architecture. Preserve details that the designer did not ask to change.";
+    + "\nUse the previous architecture as a template. Return all of its top-level fields and keep their exact field names."
+    + "\nChange only the values affected by the designer revision.";
 }
 
 /** Product adapter owns semantic guards, approvals, and authoritative receipt reads. */
@@ -138,7 +139,17 @@ export class SpecFlows {
       ? "The flow controls this request. Resolve its wait or use its controls." : undefined);
   }
   instructions(sessionId: string): string | undefined {
-    return this.attached.has(sessionId) ? "All Spec writes use published flows. Use flow_create_empty_spec for an empty new Spec, flow_create_spec_with_component for a new Spec with a complete leaf Component, flow_add_component for a new leaf Component in this document, and flow_edit_spec for edits to the bound Spec or selected Component or Design. Supply a readable title and the full original request. The flow reads fresh context, obtains required architecture approval, and waits for the exact saved receipt. Read-only explanations can use get_bound_context. If no published flow supports the request, report that limitation. Do not use another write path or infer completion from a preview." : undefined;
+    if (!this.attached.has(sessionId)) return undefined;
+    const binding = this.options.state.getBinding(sessionId);
+    const scopeGuidance = binding?.scope === "entity"
+      ? "Edit only the selected Component or Design with flow_edit_spec. For a new top-level Component or Design in this Spec, report that the document conversation is required and end the turn."
+      : binding?.scope === "document"
+        ? "Use flow_add_component to add a Component to this existing Spec. Use flow_edit_spec for edits to this Spec or its contents."
+        : "This conversation can start a Spec when the designer asks for one.";
+    return scopeGuidance
+      + " Use flow_create_empty_spec or flow_create_spec_with_component only when the designer explicitly requests a separate new Spec file. Let the host select the Spec service unless the designer supplied its URL."
+      + " Start the published flow when the designer gives a complete write request. Pass a readable title and the complete request. Use the review inside the flow for any required approval. The flow reads fresh context and waits for the exact saved receipt."
+      + " Use get_bound_context for read-only explanations. Omit base_source_revision_hash when starting an edit unless the designer supplied an expected revision. Report any scope or flow limitation directly.";
   }
   creationConfirmation(flow: FlowView): Record<string, unknown> | undefined {
     if (!["spec2gds.create_empty_spec", "spec2gds.create_spec_with_component"].includes(flow.definition.id)) return undefined;
@@ -241,14 +252,28 @@ export class SpecFlows {
     });
     const saveArchitecture = async (input: Record<string, any>, context: FlowOperationContext) => {
       const instructions = this.options.instructionsFor(String(context.sourceSessionId));
-      if (flows.get(context.executionId, { kind: "host", sessionId: context.sourceSessionId }).definition.id !== "spec2gds.edit_spec" && (input.plan.components.length !== 1 || input.plan.designs.length)) throw new Error("Select one leaf Component for this flow.");
+      const isEdit = flows.get(context.executionId, { kind: "host", sessionId: context.sourceSessionId }).definition.id === "spec2gds.edit_spec";
+      if (!isEdit && (input.plan.components.length !== 1 || input.plan.designs.length)) throw new Error("Select one leaf Component for this flow.");
+      const proposedOperations = input.context.proposed_changes
+        ? normalizeSpecFormatting(input.context.proposed_changes.operations, input.context.document_id) : undefined;
       const serviceUrl = input.context.service ?? state.getBinding(String(context.sourceSessionId))?.serviceUrl ?? this.options.preferredService;
       const reviewPlan = structuredClone(input.plan);
       reviewPlan.clocks_resets = Array.isArray(reviewPlan.clocks_resets) ? reviewPlan.clocks_resets : [];
-      reviewPlan.decomposition_rationale = typeof reviewPlan.decomposition_rationale === "string" ? reviewPlan.decomposition_rationale : "";
+      reviewPlan.decomposition_rationale ??= isEdit
+        ? "Review the exact changes listed in the operation batch."
+        : "Keep the behavior and interface in one leaf Component.";
       reviewPlan.assumptions = Array.isArray(reviewPlan.assumptions) ? reviewPlan.assumptions : [];
       reviewPlan.open_questions = Array.isArray(reviewPlan.open_questions) ? reviewPlan.open_questions : [];
-      reviewPlan.concrete_configuration = typeof reviewPlan.concrete_configuration === "object" && reviewPlan.concrete_configuration !== null ? reviewPlan.concrete_configuration : {};
+      // Use the authored request and identified scope when the model supplies
+      // no presentation summary. Review still covers the exact interface and
+      // operation batch.
+      if (!Object.keys(reviewPlan.concrete_configuration ?? {}).length) {
+        reviewPlan.concrete_configuration = {
+          requested_behavior: input.request,
+          ...(proposedOperations ? { operation_count: proposedOperations.length }
+            : { components: reviewPlan.components.map((component: Record<string, any>) => component.name) }),
+        };
+      }
       for (const group of reviewPlan.interfaces) group.ports = group.ports.map((port: Record<string, any>) => ({ ...port, range: compactWireRange(port.range) }));
       const elaborations = [];
       for (const group of reviewPlan.interfaces) {
@@ -259,12 +284,12 @@ export class SpecFlows {
         } catch (error) { reviewPlan.open_questions.push(`Cannot check ${group.component}: ${error instanceof Error ? error.message : String(error)}`); }
       }
       const command = prepareArchitectureCommand({ id: String(context.sourceSessionId) }, state, owners, () => input.request,
-        undefined, instructions, input.creation);
+        undefined, instructions, input.creation, isEdit && Boolean(proposedOperations?.length));
       const output = record(json(await command.execute(reviewPlan, this.commandContext(context, String(context.sourceSessionId), reviewPlan))));
       if (!output.architecture_review) throw new Error(String(output.creation_error ?? "Architecture review failed."));
       const saved = output.architecture_review;
       state.storeArchitecture({ ...saved, elaborations, flow_execution_id: context.executionId,
-        ...(input.context.proposed_changes ? { proposed_operations: normalizeSpecFormatting(input.context.proposed_changes.operations, input.context.document_id), approved_operations_digest: artifactDigest(normalizeSpecFormatting(input.context.proposed_changes.operations, input.context.document_id)) } : {}),
+        ...(proposedOperations ? { proposed_operations: proposedOperations, approved_operations_digest: artifactDigest(proposedOperations) } : {}),
         ...(input.context?.existing_created_spec ? { destinationSessionId: input.context.destination_session_id, destinationSourceRevision: input.context.source_revision_hash, destinationServiceDocumentKey: input.context.service_document_key } : {}) });
       return { review_id: saved.reviewId };
     };
@@ -341,8 +366,9 @@ export class SpecFlows {
       if (!input.draft.operations.length) throw new Error("The edit draft contains no changes.");
       if (input.draft.operations.some((operation: Record<string, unknown>) => operation.type === "create_entity" && operation.kind !== "design")) throw new Error("Use a dedicated creation flow for new Components.");
       if (input.draft.operations.some((operation: Record<string, unknown>) => operation.type === "create_entity") && binding.scope !== "document") throw new Error("Design creation requires a document-bound Spec conversation.");
-      if (input.draft.base_source_revision_hash === "sha256:stale") throw new Error("The draft did not preserve the authored source revision.");
-      const draft = { ...input.draft, base_source_revision_hash: input.context.source_revision_hash, operations: normalizeSpecFormatting(input.draft.operations, binding.documentId) };
+      if (input.draft.base_source_revision_hash !== input.context.source_revision_hash) throw new Error("The draft did not preserve the authored source revision.");
+      const draft = { ...input.draft, assumptions: input.draft.assumptions ?? [],
+        operations: normalizeSpecFormatting(input.draft.operations, binding.documentId) };
       validateServiceOperations(parseServiceOperationContract(input.context.operation_schema), draft.operations);
       return { session_id: binding.sessionId, context: input.context, draft, architecture_required: requiresSpecArchitecture(draft.operations) };
     });

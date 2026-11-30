@@ -15,14 +15,15 @@ export function prepareArchitectureCommand(
   onPrepared?: (record: Record<string, any>) => Promise<void>,
   instructions: InstructionBundle = defaultInstructions,
   independentCreation = false,
+  hasExactEditBatch = false,
 ) {
   return {
     async execute(args: ArchitectureInputs, exec: ToolRunContext) {
       try {
         if (!args.title.trim()) throw new Error("title must be nonempty.");
         if (!args.decomposition_rationale.trim()) throw new Error("decomposition_rationale must be nonempty.");
-        if (!args.components.length) throw new Error("components must contain at least one named component.");
-        if (!args.interfaces.length) throw new Error("interfaces must contain {component, ports:[{name,direction,range,description}]} for each component; use ports:[] for a portless component.");
+        if (!args.components.length && !hasExactEditBatch) throw new Error("components must contain at least one named component.");
+        if (args.components.length && !args.interfaces.length) throw new Error("interfaces must contain {component, ports:[{name,direction,range,description}]} for each component; use ports:[] for a portless component.");
         if (!Object.keys(args.concrete_configuration).length) throw new Error("concrete_configuration must contain concrete values such as width, reset behavior or overflow behavior.");
         for (const [field, entities] of [["components", args.components], ["designs", args.designs]] as const) {
           if (entities.some(entity => !isRecord(entity) || typeof entity.name !== "string" || !entity.name.trim())

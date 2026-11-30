@@ -162,7 +162,24 @@ export function normalizeSpecOperations(input: unknown[], proposalId?: string, d
   return operations;
 }
 
-export function normalizeCircuitOperations(input: unknown[]): Record<string, unknown>[] {
+function sourceCircuitNames(operation: Record<string, unknown>): void {
+  const terminal = operation.type === "add_boundary_terminal" && isRecord(operation.terminal) ? operation.terminal : null;
+  if (terminal && typeof terminal.id === "string" && typeof terminal.width === "number" && terminal.width > 1
+    && terminal.label === `${terminal.id}[${terminal.width - 1}:0]`) terminal.label = terminal.id;
+
+  const net = operation.type === "create_net" && isRecord(operation.net) ? operation.net : null;
+  if (net && typeof net.id === "string" && Array.isArray(net.endpoints)) {
+    const namesSlicedBoundary = net.endpoints.some(endpoint => {
+      if (!isRecord(endpoint) || endpoint.kind !== "boundary" || !isRecord(endpoint.slice)) return false;
+      const { lsb, width } = endpoint.slice;
+      return typeof lsb === "number" && typeof width === "number"
+        && net.label === `${endpoint.terminal_id}[${lsb + width - 1}:${lsb}]`;
+    });
+    if (namesSlicedBoundary) net.label = net.id;
+  }
+}
+
+export function normalizeCircuitOperations(input: unknown[], sourceBound = false): Record<string, unknown>[] {
   return input.map((item, index) => {
     if (!isRecord(item) || typeof item.type !== "string") {
       throw new Error(`Circuit operation ${index} must be an object with a type.`);
@@ -177,6 +194,7 @@ export function normalizeCircuitOperations(input: unknown[]): Record<string, unk
     }
     const instance = isRecord(operation.instance) ? operation.instance : null;
     if (instance) instance.parameter_values = entriesToMap(instance.parameter_values);
+    if (sourceBound) sourceCircuitNames(operation);
     return operation;
   });
 }

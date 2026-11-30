@@ -39,6 +39,8 @@ test("Circuit validation failures stop the turn while a clarification can resume
   assert.equal(focusedToolValidationFailed(result('Error: missing required property "supported"', true)), true);
   assert.equal(focusedToolValidationFailed(result('Error: "assumptions" must be an array', true)), true);
   assert.equal(focusedToolValidationFailed(result('Error: "inputs.base_source_revision_hash" is not a declared property', true)), true);
+  assert.equal(focusedToolValidationFailed(result('Error: "operations[1]" must match exactly one oneOf branch (matched 0)', true)), true);
+  assert.equal(focusedToolValidationFailed(result('Error: Context cursor is stale or belongs to a different selection', true)), true);
   for (const error_code of ["INVALID_PROPOSAL", "SERVICE_REJECTED", "SERVICE_CONTRACT_ERROR", "STALE_REVISION"]) {
     assert.equal(focusedToolValidationFailed(result(JSON.stringify({ success: false, error: { error_code } }))), true);
   }

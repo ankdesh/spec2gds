@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ToolCallId, type GenerateOptions, type StreamChunk, type ToolSchema } from "@ankdesh/dsh-llm";
+import { createAssistantMessage, createToolResultMessage, ToolCallId, type GenerateOptions, type StreamChunk, type ToolSchema } from "@ankdesh/dsh-llm";
 import { bedrockToolWire } from "../src/bedrock-tool-wire.js";
 
 const schema = { type: "object", properties: {
@@ -40,6 +40,8 @@ test("Bedrock prose assumptions survive Circuit and Spec admission without anoth
     { assumptions: [], operations });
   assert.deepEqual(await dispatch(flow, { value: { assumptions: "", operations } }),
     { value: { assumptions: [], operations } });
+  assert.deepEqual(await dispatch(flow, { assumptions: "Keep SV.", operations: JSON.stringify(operations) }),
+    { assumptions: ["Keep SV."], operations });
 });
 
 test("the transport preserves unrelated values and lets schema admission reject other invalid types", async () => {
@@ -62,6 +64,71 @@ test("Circuit wire conversion uses explicit intent and preserves proposed operat
   assert.deepEqual(await dispatch(circuit, contradiction), contradiction);
 });
 
+test("Circuit whole-terminal null slices are omitted without changing explicit ranges", async () => {
+  const whole = { kind: "instance", instance_id: "u_add", terminal_id: "sum" };
+  const range = { kind: "boundary", terminal_id: "bus", slice: { lsb: 32, width: 32 } };
+  const batch = { operations: [
+    { type: "create_net", net: { id: "sum", endpoints: [{ ...whole, slice: null }, range] } },
+    { type: "update_net", net: { id: "existing", endpoints: [{ ...whole, slice: null }] } },
+    { type: "connect_endpoint", net_id: "existing", endpoint: { ...whole, slice: null } },
+  ] };
+  assert.deepEqual(await dispatch(circuit, batch), { operations: [
+    { type: "create_net", net: { id: "sum", endpoints: [whole, range] } },
+    { type: "update_net", net: { id: "existing", endpoints: [whole] } },
+    { type: "connect_endpoint", net_id: "existing", endpoint: whole },
+  ] });
+});
+
+test("a supported Circuit batch keeps its order and any unsatisfied dependency", async () => {
+  const first = { operation_id: "port", type: "add_boundary_terminal" };
+  const second = { operation_id: "net", type: "create_net", dependencies: ["port"] };
+  const forward = { operation_id: "later", type: "create_net", dependencies: ["missing"] };
+  assert.deepEqual(await dispatch(circuit, { supported: true, operations: [first, second, forward] }), {
+    supported: true, unsupported_reason: null, operations: [first, { operation_id: "net", type: "create_net" }, forward],
+  });
+  const encodedNull = { unsupported_reason: "null\n", operations: [first] };
+  assert.deepEqual(await dispatch(circuit, encodedNull), { supported: true, unsupported_reason: null, operations: [first] });
+  const unsupported = { supported: false, unsupported_reason: "null", operations: [] };
+  assert.deepEqual(await dispatch(circuit, unsupported), unsupported);
+});
+
+test("Bedrock decodes consecutive assumption arrays and a redundant Circuit payload wrapper", async () => {
+  const terminal = { id: "cout", label: "cout", direction: "output", width: 1, category: "port" };
+  const nested = { operation_id: "port", type: "add_boundary_terminal", terminal: { terminal } };
+  const ambiguous = { ...nested, terminal: { terminal, other: "keep" } };
+  assert.deepEqual(await dispatch(circuit, { assumptions: '["Keep the net."]\n["Expose the bit."]', operations: [nested, ambiguous] }), {
+    assumptions: ["Keep the net.", "Expose the bit."],
+    operations: [{ ...nested, terminal }, ambiguous],
+  });
+  const delimited = { assumptions: '["Keep req; preserve code."; "Retain valid."]', operations: [] };
+  assert.deepEqual(await dispatch(circuit, delimited), { ...delimited, assumptions: ["Keep req; preserve code.", "Retain valid."] });
+  const bullets = { assumptions: '[- First item.\n- Second item.]', operations: [] };
+  assert.deepEqual(await dispatch(circuit, bullets), { ...bullets, assumptions: ["First item.", "Second item."] });
+  const invalid = { assumptions: '["text"]\n[1]', operations: [] };
+  assert.deepEqual(await dispatch(circuit, invalid), invalid);
+});
+
+test("Circuit operation arrays recover only complete, uniquely identified objects", async () => {
+  const operation = { type: "create_net", operation_id: "net" };
+  const finished = { operations: [operation] };
+  assert.deepEqual(await dispatch(circuit, { operations: "[" + JSON.stringify(operation) }), finished);
+  const duplicates = { operations: "[" + [operation, operation].map(value => JSON.stringify(value)).join(",") };
+  assert.deepEqual(await dispatch(circuit, duplicates), duplicates);
+  const incomplete = { operations: '[{"type":"create_net"' };
+  assert.deepEqual(await dispatch(circuit, incomplete), incomplete);
+});
+
+test("a missing architecture array delimiter can be recovered when every named interface is present", async () => {
+  const properties = { components: { type: "array" }, interfaces: { type: "array" } };
+  const tool = { ...flow, parameters: { properties: { value: { type: "object", properties } } } };
+  const components = [{ name: "adder" }];
+  const group = { component: "adder", ports: [] };
+  const interfaces = "[" + JSON.stringify(group);
+  assert.deepEqual(await dispatch(tool, { components, interfaces }), { components, interfaces: [group] });
+  const incomplete = { components: [...components, { name: "reg" }], interfaces };
+  assert.deepEqual(await dispatch(tool, incomplete), incomplete);
+});
+
 test("a missing context selection is distinct from a supplied cursor", async () => {
   const tool = { name: "get_bound_context", description: "", parameters: { properties: {
     cursor: { type: "string" }, entity_ids: { type: "array", items: { type: "string" } },
@@ -75,16 +142,48 @@ test("a sole structured flow tool accepts a complete validated JSON response wit
   const options: GenerateOptions = { provider: "amazon-bedrock", model: "test", tools: [directFlow], messages: [] };
   const sample = { assumptions: ["Keep SV."], operations: [{ type: "set_document_title", title: "Updated title" }] };
   const body = "```json\n" + JSON.stringify(sample) + "\n```";
-  const dispatchText = (text: string) => Array.fromAsync(bedrockToolWire(options, async function* (): AsyncIterable<StreamChunk> {
+  const dispatchText = (text: string, tools = [directFlow]) => Array.fromAsync(bedrockToolWire({ ...options, tools }, async function* (): AsyncIterable<StreamChunk> {
+    yield { type: "block-start", index: 0, blockType: "text" };
     yield { type: "block-end", index: 0, block: { type: "text", text } };
+    yield { type: "usage", usage: { inputTokens: 100, outputTokens: 25 } };
     yield { type: "finish", reason: { kind: "stop" } };
   }));
   const recovered = await dispatchText(body);
-  assert.deepEqual(recovered[0], { type: "block-end", index: 0, block: { type: "text", text: body } });
-  const call = recovered[1];
+  assert.deepEqual(recovered[1], { type: "block-end", index: 0, block: { type: "text", text: body } });
+  assert.deepEqual(recovered[2], { type: "usage", usage: { inputTokens: 100, outputTokens: 25 } });
+  assert.deepEqual(recovered[3], { type: "block-start", index: 1, blockType: "tool-call" });
+  const call = recovered[4];
   assert.ok(call?.type === "block-end" && call.block.type === "tool-call");
   assert.deepEqual(JSON.parse(call.block.arguments), sample);
-  assert.deepEqual(recovered[2], { type: "finish", reason: { kind: "tool-calls" } });
-  assert.equal((await dispatchText("I would edit this Spec.")).length, 2);
-  assert.equal((await dispatchText('{"operations":"wrong shape"}')).length, 2);
+  assert.deepEqual(recovered[5], { type: "finish", reason: { kind: "tool-calls" } });
+  const wrappedFlow = { ...flow, parameters: { type: "object", properties: { value: schema },
+    required: ["value"], additionalProperties: false } };
+  const wrapped = (await dispatchText(body, [wrappedFlow]))[4];
+  assert.ok(wrapped?.type === "block-end" && wrapped.block.type === "tool-call");
+  assert.deepEqual(JSON.parse(wrapped.block.arguments), { value: sample });
+  assert.equal((await dispatchText("I would edit this Spec.")).length, 4);
+  assert.equal((await dispatchText('{"operations":"wrong shape"}')).length, 4);
+});
+
+test("valid Circuit text becomes a proposal only after the matching context result", async () => {
+  const callId = ToolCallId("read");
+  const read = createAssistantMessage({ source: { provider: "amazon-bedrock", model: "test" },
+    content: [{ type: "tool-call", name: "get_bound_context", id: callId, arguments: "{}" }] });
+  const observation = createToolResultMessage({ callId, isError: false, content: [{ type: "text", text: "{}" }] });
+  const tool = { ...circuit, parameters: { ...schema, properties: {
+    ...schema.properties, supported: { type: "boolean" }, unsupported_reason: { type: "null" },
+  }, additionalProperties: false, required: ["assumptions", "operations", "supported", "unsupported_reason"] } };
+  const args = { supported: true, unsupported_reason: null, assumptions: [], operations: [{ type: "create_net" }] };
+  const dispatch = (messages: GenerateOptions["messages"], value: unknown) => Array.fromAsync(
+    bedrockToolWire({ provider: "amazon-bedrock", model: "test", tools: [tool], messages }, async function* () {
+      yield { type: "block-start", index: 0, blockType: "text" } as const;
+      yield { type: "block-end", index: 0, block: { type: "text", text: JSON.stringify(value) } } as const;
+      yield { type: "finish", reason: { kind: "stop" } } as const;
+    }));
+  const accepted = (await dispatch([read, observation], args))[3];
+  assert.ok(accepted?.type === "block-end" && accepted.block.type === "tool-call");
+  assert.equal(accepted.block.name, "prepare_circuit_proposal");
+  assert.deepEqual(JSON.parse(accepted.block.arguments), args);
+  assert.equal((await dispatch([read], args)).length, 3);
+  assert.equal((await dispatch([read, observation], { ...args, supported: false })).length, 3);
 });

@@ -1,6 +1,6 @@
 {
   "id": "spec2gds.add_component",
-  "version": "3.0.0",
+  "version": "3.0.3",
   "description": "Add one complete leaf Component to this document-bound Spec after architecture approval. Save its ports, description, narrative and functional SystemVerilog together.",
   "inputSchema": {
     "type": "object",
@@ -57,7 +57,7 @@
       "kind": "flow",
       "flow": {
         "id": "spec2gds.architecture",
-        "version": "3.0.0"
+        "version": "3.0.2"
       },
       "inputs": {
         "title": {
@@ -74,7 +74,7 @@
       "kind": "flow",
       "flow": {
         "id": "spec2gds.component_content",
-        "version": "3.0.0"
+        "version": "3.0.1"
       },
       "inputs": {
         "session_id": {

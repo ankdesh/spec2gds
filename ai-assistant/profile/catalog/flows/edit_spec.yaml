@@ -1,6 +1,6 @@
 {
   "id": "spec2gds.edit_spec",
-  "version": "3.0.0",
+  "version": "3.0.6",
   "description": "Edit the bound Spec or selected Component or Design through a reviewed, revision-checked atomic save.",
   "inputSchema": {
     "type": "object",
@@ -10,6 +10,10 @@
       },
       "request": {
         "type": "string"
+      },
+      "base_source_revision_hash": {
+        "type": "string",
+        "description": "Omit unless the designer explicitly supplied an expected revision. The host checks a supplied value before authoring and always reads current context."
       }
     },
     "required": [
@@ -64,6 +68,13 @@
       "outputSchema": {
         "type": "object",
         "properties": {
+          "operations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
           "supported": {
             "type": "boolean"
           },
@@ -95,13 +106,6 @@
             "items": {
               "type": "string"
             }
-          },
-          "operations": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "additionalProperties": true
-            }
           }
         },
         "required": [
@@ -111,7 +115,6 @@
           "title",
           "summary",
           "rationale",
-          "assumptions",
           "operations"
         ],
         "additionalProperties": false
@@ -148,7 +151,7 @@
       "kind": "flow",
       "flow": {
         "id": "spec2gds.architecture",
-        "version": "3.0.0"
+        "version": "3.0.2"
       },
       "inputs": {
         "title": {

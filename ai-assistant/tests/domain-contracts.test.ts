@@ -109,12 +109,14 @@ test("deterministic Circuit context lists exact endpoints and complete values", 
       id: "alu", label: "ALU", origin: "local", editable: true,
       terminals: [{ id: "sum", label: "sum", direction: "output", width: 8, category: "port" }],
       parameters: [], appearance: { renderer_key: "default", properties: { color: "blue" } },
-    }], design: { id: "top", instances: [{ id: "u1", label: "u1", component_id: "alu", parameter_values: { WIDTH: 8 } }], boundary_terminals: [], nets: [] } },
+    }], design: { id: "top", instances: [{ id: "u1", label: "u1", component_id: "alu", parameter_values: { WIDTH: 8 } }], boundary_terminals: [{ id: "result", label: "Result", direction: "output", width: 8, category: "port" }], nets: [] } },
   }, '<svg viewBox="0 0 100 80"><g data-instance-id="u1"/><path data-net-id="n1"/></svg>');
   assert.match(context.text, /VALID ENDPOINT CATALOG/);
   assert.match(context.text, /u1\.sum/);
-  assert.match(context.text, /model-output parameter_values/);
-  assert.match(context.text, /"name":"color"/);
+  assert.match(context.text, /payload=\{"instance_id":"u1","kind":"instance","terminal_id":"sum"\}/);
+  assert.match(context.text, /payload=\{"kind":"boundary","terminal_id":"result"\}/);
+  assert.match(context.text, /"parameter_values":\{"WIDTH":8\}/);
+  assert.match(context.text, /"properties":\{"color":"blue"\}/);
   assert.match(context.text, /viewBox=0 0 100 80/);
   assert.match(context.text, /net ids=\["n1"\]/);
 });

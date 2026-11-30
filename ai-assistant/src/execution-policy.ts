@@ -55,7 +55,7 @@ export function focusedToolValidationFailed(block: unknown): boolean {
   if (!isRecord(block) || block.type !== "tool-result" || !Array.isArray(block.content)) return false;
   for (const item of block.content) {
     if (!isRecord(item) || item.type !== "text" || typeof item.text !== "string") continue;
-    if (block.isError === true && /missing required|must be|invalid (?:json|argument)|unexpected property|not a declared property/i.test(item.text)) return true;
+    if (block.isError === true && /missing required|must be|invalid (?:json|argument)|unexpected property|not a declared property|must match exactly one oneOf branch|Context cursor is stale/i.test(item.text)) return true;
     try {
       const result: unknown = JSON.parse(item.text);
       if (isRecord(result) && result.success === false && isRecord(result.error)

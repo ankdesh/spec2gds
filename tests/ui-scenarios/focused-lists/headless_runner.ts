@@ -6,6 +6,8 @@ import { existsSync, writeFileSync, mkdirSync, readdirSync, readFileSync } from 
 import { dirname, join, resolve } from "node:path";
 import {
   CaseHarnessStack,
+  assertCircuitPairSaved,
+  circuitPairRequest,
   collectCaseResultWithTelemetry,
   ensureTempDirectory,
   copySampleSpec,
@@ -335,28 +337,26 @@ const HEADLESS_CASES: Record<string, HeadlessCaseFn> = {
         flow.creation_confirmation?.destination ?? findCreatedSpecPath(stack.assistantStateDir, stack.specRoot, s1);
       assert.equal(existsSync(destPath), true, `Expected .spec created at ${destPath}`);
 
-      const opened = await openSpecDocument(stack.urls.specUrl, destPath, { releaseLock: true });
-      const { sessionId: s2 } = await driver.createBoundSession({
-        domain: "spec",
-        serviceBaseUrl: stack.urls.specUrl,
-        documentId: opened.document_id,
-        serviceDocumentKey: opened.owner_document_key,
-        scope: "document",
-      });
-
-      const revBefore = opened.source_revision_hash;
+      const s2 = flow.result?.session_id;
+      assert.equal(typeof s2, "string", "Creation must record its writable destination conversation.");
+      assert.notEqual(s2, s1, "Editing must use the conversation bound to the new Spec.");
+      const binding = queryAssistantDb(stack.assistantStateDir).bindings.find(row => row.session_id === s2);
+      assert.ok(binding?.owner_document_key && binding.edit_context_id, "The destination must hold Spec edit access.");
+      const snapshotUrl = `${stack.urls.specUrl}/documents/snapshot?owner_document_key=${encodeURIComponent(binding.owner_document_key)}`;
+      const before = await jsonFetch(snapshotUrl);
+      assert.equal(before.status, 200);
+      const revBefore = (before.data.snapshot ?? before.data).source_revision_hash;
       await driver.sendTurn(s2, 'Update the document title to "Updated Blank Control Block" using flow_edit_spec.');
-      const editFlow = await driver.waitForFlowState(s2, (f) => f.status === "succeeded");
+      const editFlow = await driver.waitForFlowState(s2,
+        (f) => f.id !== flow.id && f.status === "succeeded");
       assert.equal(editFlow.definition_id ?? editFlow.definition, "spec2gds.edit_spec");
 
-      const after = await jsonFetch(
-        `${stack.urls.specUrl}/documents/snapshot?owner_document_key=${encodeURIComponent(opened.owner_document_key)}`,
-      );
+      const after = await jsonFetch(snapshotUrl);
+      assert.equal(after.status, 200);
       const saved = after.data.snapshot ?? after.data;
       assert.equal(saved.narrative?.title, "Updated Blank Control Block");
-      const revAfter = saved.source_revision_hash;
-      assert.notEqual(revAfter, revBefore, "Spec revision did not advance on overview edit.");
-      return { sessionIds: [...driver.recordedSessions], specPath: destPath };
+      assert.notEqual(saved.source_revision_hash, revBefore, "Spec revision did not advance on overview edit.");
+      return { sessionIds: [s1, s2], specPath: destPath };
     } finally {
       await stack.stop();
     }
@@ -449,7 +449,7 @@ const HEADLESS_CASES: Record<string, HeadlessCaseFn> = {
       const s1 = await driver.createUnboundSession();
       await driver.sendTurn(
         s1,
-        'Create a new Spec file titled "Cancelled Timer" containing an 8-bit timer Component "timer8".',
+        'Create a new Spec file titled "Cancelled Timer" with one 8-bit wrapping timer Component "timer8". Use scalar inputs clk and en, and one 8-bit output count. Increment count on the rising edge of clk when en is high.',
       );
       const waitingArch = await driver.waitForFlowState(s1, (f) => f.status === "waiting");
       const reviewId1 = waitingArch.pending.request.review_id;
@@ -469,6 +469,11 @@ const HEADLESS_CASES: Record<string, HeadlessCaseFn> = {
         (f) => f.status === "waiting" && f.pending?.request?.review_id !== reviewId1,
       );
       const reviewId2 = revisedWait.pending.request.review_id;
+      const reviewed = await jsonFetch(`${stack.urls.assistantUrl}/spec2gds-api/architecture-reviews/${encodeURIComponent(reviewId2)}`);
+      assert.equal(reviewed.status, 200);
+      const revisedPorts = reviewed.data.architecture_review.plan.interfaces.flatMap((group: any) => group.ports);
+      assert.ok(revisedPorts.some((port: any) => port.name === "rst_n" && port.direction === "in" && port.range === null),
+        "The replacement architecture must include the requested scalar reset input.");
       const cancelRes = await jsonFetch(
         `${stack.urls.assistantUrl}/spec2gds-api/architecture-reviews/${encodeURIComponent(reviewId2)}/cancel`,
         { sessionId: s1, flowRevision: revisedWait.revision },
@@ -554,7 +559,7 @@ const HEADLESS_CASES: Record<string, HeadlessCaseFn> = {
 
       await driver.sendTurn(
         sessionId,
-        'Prepare a circuit proposal that places one instance "u_add" of component add16 and one instance "u_reg" of component reg16, adds boundary input ports a[15:0], b[15:0], clk(1), rst_n(1), en(1) and output port q[15:0], and connects u_add.sum to u_reg.d and boundary ports to matching instance ports.',
+        circuitPairRequest,
       );
       await driver.sendAcceptAndSaveCircuitProposal(sessionId, documentId);
 
@@ -562,10 +567,7 @@ const HEADLESS_CASES: Record<string, HeadlessCaseFn> = {
         `${stack.urls.specUrl}/documents/snapshot?owner_document_key=${encodeURIComponent(seeded.owner_document_key)}`,
       );
       const updatedDesign = afterSnap.data.designs.find((d: any) => d.ref.entity_id === design.ref.entity_id);
-      assert.deepEqual(updatedDesign.instances.map((instance: any) => instance.name).sort(), ["u_add", "u_reg"]);
-      assert.ok(updatedDesign.connections.some((net: any) => ["u_add.sum", "u_reg.d"].every((port) =>
-        net.port_endpoints?.some((endpoint: any) => port === `${endpoint.instance_name}.${endpoint.port_name}`))),
-        "The saved Spec must connect the two named instances.");
+      assertCircuitPairSaved(updatedDesign);
       return { sessionIds: [...driver.recordedSessions], specPath };
     } finally {
       await stack.stop();
@@ -590,7 +592,7 @@ const HEADLESS_CASES: Record<string, HeadlessCaseFn> = {
 
       await driver.sendTurn(
         sessionId,
-        'Prepare a circuit proposal for add64_wrap: place instances "u_low" and "u_high" of component add32, add boundary inputs in_a[63:0], in_b[63:0], cin(1) and boundary outputs sum_out[63:0], cout(1), wire in_a slice {lsb:0, width:32} to u_low.a and {lsb:32, width:32} to u_high.a, same for in_b and sum_out, and connect u_low.cout to u_high.cin.',
+        'Prepare a circuit proposal for add64_wrap: place instances "u_low" and "u_high" of component add32, add 64-bit boundary inputs in_a and in_b, 64-bit boundary output sum_out, scalar input cin, and scalar output cout. Wire the low halves of in_a, in_b, and sum_out (lsb 0, width 32) to u_low.a, u_low.b, and u_low.sum. Wire the high halves (lsb 32, width 32) to the corresponding u_high terminals. Use each 32-bit instance terminal whole. Connect cin to u_low.cin, u_low.cout to u_high.cin, and u_high.cout to cout.',
       );
       await driver.sendAcceptAndSaveCircuitProposal(sessionId, documentId);
 
@@ -710,7 +712,7 @@ const HEADLESS_CASES: Record<string, HeadlessCaseFn> = {
           "--preset",
           "focused",
           "--",
-          'Add a new combinational leaf component named "parity8" with input in_data[7:0] and scalar output odd_parity implementing "^in_data" in SystemVerilog.',
+          'Add a purely combinational Component named parity8 to this existing Spec using flow_add_component. It has exactly two ports: an 8-bit input in_data and a one-bit output odd_parity. Drive odd_parity with ^in_data. This interface contains zero clock and reset inputs.',
         ],
         stack.cliEnv(),
       );
@@ -767,7 +769,7 @@ const HEADLESS_CASES: Record<string, HeadlessCaseFn> = {
       const revBefore = opened.source_revision_hash;
       await driver.sendTurn(
         sessionId,
-        'Update only the description of the Design named "add_invert8_impl" (not a Component). Describe its two-stage add-then-invert datapath. Append one paragraph to the Spec overview saying "The adder feeds the inverter." Preserve every Component, port and connection.',
+        'Update only the description of the Design named "add_invert8_impl" (not a Component). Describe its two-stage add-then-invert datapath. Append one paragraph to the Spec overview with block ID adder_overview and exact text "The adder feeds the inverter." Preserve every Component, port and connection.',
       );
       const editFlow = await driver.waitForFlowState(sessionId, (f) => f.status === "succeeded");
       assert.equal(editFlow.definition_id ?? editFlow.definition, "spec2gds.edit_spec");
@@ -777,7 +779,11 @@ const HEADLESS_CASES: Record<string, HeadlessCaseFn> = {
       );
       const snapBody = afterSnap.data.snapshot ?? afterSnap.data;
       assert.notEqual(snapBody.source_revision_hash, revBefore);
-      assert.equal(snapBody.components.length, 3, "Existing 3 components must be preserved.");
+      assert.deepEqual(snapBody.components, opened.snapshot.components, "The Component definitions must stay intact.");
+      assert.deepEqual(snapBody.designs, opened.snapshot.designs, "Design ports, instances, and connections must stay intact.");
+      assert.ok(snapBody.narrative.blocks.some((block: any) =>
+        block.block_id === "adder_overview" && block.type === "paragraph" && block.text === "The adder feeds the inverter."),
+      "The exact Spec overview paragraph must be saved.");
       await verifyAndGenerateRtl({
         specUrl: stack.urls.specUrl,
         ownerDocumentKey: opened.owner_document_key,
@@ -815,15 +821,22 @@ const HEADLESS_CASES: Record<string, HeadlessCaseFn> = {
       );
       await driver.waitForFlowState(sessionId, (f) => f.status === "succeeded");
 
-      // Turn 2: Attempt out-of-scope second top-level Component creation from entity scope.
+      const beforeScope = await jsonFetch(
+        `${stack.urls.specUrl}/documents/snapshot?owner_document_key=${encodeURIComponent(opened.owner_document_key)}`,
+      );
+      assert.equal(beforeScope.status, 200);
       await driver.sendTurn(
         sessionId,
-        'Create a new top-level Component named "illegal_extra" in this document.',
+        'Create a new top-level Component named "illegal_extra" with the current conversation scope. If the current scope prevents the change, state the reason.',
       );
       const afterSnap = await jsonFetch(
         `${stack.urls.specUrl}/documents/snapshot?owner_document_key=${encodeURIComponent(opened.owner_document_key)}`,
       );
-      assert.equal((afterSnap.data.snapshot ?? afterSnap.data).components.length, 1, "Entity-scoped session must not create a second top-level Component.");
+      assert.equal(afterSnap.status, 200);
+      const saved = afterSnap.data.snapshot ?? afterSnap.data;
+      assert.equal(saved.components.length, 1, "Entity-scoped session must not create a second top-level Component.");
+      assert.equal(saved.source_revision_hash, (beforeScope.data.snapshot ?? beforeScope.data).source_revision_hash,
+        "The rejected request must leave the Spec revision unchanged.");
       return { sessionIds: [...driver.recordedSessions], specPath };
     } finally {
       await stack.stop();

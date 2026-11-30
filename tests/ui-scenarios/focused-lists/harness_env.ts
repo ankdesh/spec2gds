@@ -727,6 +727,25 @@ export async function openSpecDocument(
   };
 }
 
+export const circuitPairRequest = 'Place u_add from add16 and u_reg from reg16. Add 16-bit boundary inputs a and b, scalar inputs clk, rst_n and en, and 16-bit boundary output q. Use one distinct net for each pair: a to u_add.a, b to u_add.b, u_add.sum to u_reg.d, clk to u_reg.clk, rst_n to u_reg.rst_n, en to u_reg.en, and u_reg.q to q.';
+
+export function assertCircuitPairSaved(design: {
+  instances: { name: string }[];
+  connections: { port_endpoints: { instance_name: string; port_name: string }[]; external_ports: { port_name: string }[] }[];
+}): void {
+  assert.deepEqual(design.instances.map(instance => instance.name).sort(), ["u_add", "u_reg"]);
+  const actual = design.connections.map(net => [
+    ...net.port_endpoints.map(endpoint => `${endpoint.instance_name}.${endpoint.port_name}`),
+    ...net.external_ports.map(endpoint => `boundary.${endpoint.port_name}`),
+  ].sort().join(",")).sort();
+  const expected = [
+    ["boundary.a", "u_add.a"], ["boundary.b", "u_add.b"], ["u_add.sum", "u_reg.d"],
+    ["boundary.clk", "u_reg.clk"], ["boundary.rst_n", "u_reg.rst_n"], ["boundary.en", "u_reg.en"],
+    ["u_reg.q", "boundary.q"],
+  ].map(pair => pair.sort().join(",")).sort();
+  assert.deepEqual(actual, expected, "The Spec must contain exactly the seven requested connections.");
+}
+
 interface SeedComponentSpec {
   readonly name: string;
   readonly description: string;

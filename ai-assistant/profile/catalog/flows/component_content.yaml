@@ -1,6 +1,6 @@
 {
   "id": "spec2gds.component_content",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "description": "Author and save a complete Component.",
   "inputSchema": {
     "type": "object",

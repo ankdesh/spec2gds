@@ -54,17 +54,28 @@ test("published flow definitions pass the real Harness schema and instruction lo
   for (const file of readdirSync(root).filter(file => file.endsWith(".yaml"))) {
     const definition = parseFlowYaml(readFileSync(join(root, file), "utf8"), file, 1_000_000,
       instruction => readFileSync(join(root, instruction), "utf8"));
-    assert.equal(definition.version, "3.0.0");
+    const updated: Record<string, string> = {
+      "architecture.yaml": "3.0.2",
+      "add_component.yaml": "3.0.3",
+      "component_content.yaml": "3.0.1",
+      "create_spec_with_component.yaml": "3.0.3",
+      "edit_spec.yaml": "3.0.6",
+    };
+    assert.equal(definition.version, updated[file] ?? "3.0.0");
   }
 });
 
-test("the published wire-edit prompt example satisfies the current service schema", async () => {
+test("the published wire and narrative examples satisfy the current service schema", async () => {
   const { readFileSync } = await import("node:fs");
   const { parseServiceOperationContract, validateServiceOperations } = await import("../src/service-operation-schema.js");
   const text = readFileSync(new URL("../profile/catalog/flows/prompts/edit.md", import.meta.url), "utf8");
   const port = JSON.parse(text.match(/port object has this shape: (\{[^\n]+\})\./)![1]);
   const contract = parseServiceOperationContract(JSON.parse(readFileSync(new URL("./fixtures/spec-document-operation-contract.json", import.meta.url), "utf8")));
   assert.doesNotThrow(() => validateServiceOperations(contract, [{ operation_id: "range", type: "upsert_component_port", component: { document_id: "doc", entity_kind: "component", entity_id: "component" }, port }]));
+  const block = JSON.parse(text.match(/a block such as (\{[^\n]+\})\./)![1]);
+  const narrative = { operation_id: "note", type: "upsert_narrative_block", block };
+  assert.doesNotThrow(() => validateServiceOperations(contract, [narrative]));
+  assert.throws(() => validateServiceOperations(contract, [{ ...narrative, block: { ...block, title: "Unexpected" } }]), /published schema/);
 });
 
 test("cosmetic range brackets cannot cause an approved creation to fail", () => {

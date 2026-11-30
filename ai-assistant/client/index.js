@@ -31,7 +31,7 @@ window.__ModuleLoader__.load({ id: "@spec2gds/harness-web", factory: (require) =
     .s2g-error{color:#b42318;margin-top:7px}
     .s2g-flow-approval{box-sizing:border-box;width:min(var(--dsh-chat-content-width,760px),calc(100% - 32px));margin-inline:auto;padding-inline:var(--dsh-composer-dock-inset,8px)}
     .s2g-flow-approval .s2g-actions{flex-wrap:wrap}
-    body:has([data-s2g-flow-review] [data-s2g-architecture-review="pending"]) .s2g-dock-pending-architecture{display:none}
+    body:has(.s2g-dock-pending-architecture [data-s2g-architecture-review="pending"]) [data-s2g-flow-review] [data-s2g-architecture-review="pending"]{display:none}
     .s2g-mask{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;padding:20px;background:rgba(8,18,16,.48);backdrop-filter:blur(3px)}
     .s2g-dialog{width:min(520px,100%);padding:20px;border:1px solid color-mix(in srgb,#176b5b 35%,transparent);border-radius:14px;background:var(--dsw-surface-primary,#fff);box-shadow:0 18px 55px rgba(0,0,0,.24);color:var(--text-primary,#17211f);font:14px/1.45 system-ui}
     .s2g-dialog h2{margin:0 0 5px;font-size:20px}.s2g-dialog>p{margin:0 0 16px;color:var(--text-secondary,#52615e)}

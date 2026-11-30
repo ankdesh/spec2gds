@@ -3,9 +3,11 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { expect } from "@playwright/test";
-import { chromium, type Browser, type BrowserContext, type Page } from "@playwright/test";
+import { chromium, type Browser, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import {
   CaseHarnessStack,
+  assertCircuitPairSaved,
+  circuitPairRequest,
   collectCaseResultWithTelemetry,
   ensureTempDirectory,
   copySampleSpec,
@@ -17,6 +19,7 @@ import {
   queryAssistantDb,
   readComponentSvFromZip,
   readSessionTelemetry,
+  readSingleComponentDescription,
   REPO_ROOT,
   resolveBedrockEnvironment,
   seedSpecDocument,
@@ -149,13 +152,24 @@ class UiDriver {
     }, { timeout: UI_WAIT_TIMEOUT_MS, message: "The newly initiated flow must settle" }).toBe(expectedStatus);
   }
 
+  async waitForSpecReviewLink(page: Page): Promise<Locator> {
+    const link = page.getByRole("link", { name: "Review in Spec Editor", exact: true });
+    await expect.poll(async () => {
+      const flow = await this.currentFlow(page);
+      if (flow?.status === "failed") throw new Error(`Spec content review: ${flow.error}`);
+      return link.isVisible();
+    }, { timeout: UI_WAIT_TIMEOUT_MS, message: "The content review must be available in Spec Editor" }).toBe(true);
+    return link;
+  }
+
   /** Wait for an active architecture review card and click Approve architecture. */
   async approveArchitecture(page: Page, expectSucceeded = true): Promise<void> {
-    const approveBtn = page.getByRole("button", { name: "Approve architecture", exact: true });
-    const failed = page.locator('[data-s2g-flow-status="failed"]');
+    const approveBtn = page.locator('[data-s2g-architecture-review="pending"]:visible')
+      .getByRole("button", { name: "Approve architecture", exact: true });
     await expect.poll(async () => {
-      if (await failed.first().isVisible()) {
-        throw new Error(`Architecture review: ${await failed.first().getAttribute("data-s2g-flow-error")}`);
+      const flow = await this.currentFlow(page);
+      if (flow?.status === "failed") {
+        throw new Error(`Architecture review: ${flow.error}`);
       }
       return approveBtn.isVisible();
     }, { timeout: UI_WAIT_TIMEOUT_MS }).toBe(true);
@@ -209,7 +223,14 @@ class UiDriver {
   /** Send a Circuit proposal from Assistant UI, accept in Circuit Designer UI, and click Save to Spec. */
   async sendAcceptAndSaveCircuitProposal(assistantPage: Page, circuitPage: Page): Promise<void> {
     const sendBtn = assistantPage.getByRole("button", { name: "Send to Circuit Designer", exact: true });
-    await sendBtn.waitFor({ state: "visible", timeout: UI_WAIT_TIMEOUT_MS });
+    await expect.poll(async () => {
+      if (await sendBtn.isVisible()) return true;
+      const turn = readSessionTelemetry(this.stack.assistantStateDir, []).turns.at(-1);
+      if (turn?.stopReason && turn.stopReason !== "completed") {
+        throw new Error(`Circuit proposal: ${turn.stopReason} — ${turn.error ?? "no diagnostic"}`);
+      }
+      return false;
+    }, { timeout: UI_WAIT_TIMEOUT_MS, message: "The Circuit proposal must be ready to send" }).toBe(true);
     await sendBtn.click();
 
     await circuitPage.bringToFront();
@@ -237,7 +258,13 @@ class UiDriver {
 
     const saveBtn = circuitPage.getByRole("button", { name: "Save to Spec", exact: true });
     await expect(saveBtn).toBeEnabled({ timeout: 30_000 });
-    await saveBtn.click();
+    const [save] = await Promise.all([
+      circuitPage.waitForResponse(response => response.request().method() === "POST"
+        && new URL(response.url()).pathname.endsWith("/source/commit"), { timeout: 30_000 }),
+      saveBtn.click(),
+    ]);
+    const receipt = await save.json();
+    assert.ok(save.ok() && receipt.accepted === true, `Circuit Save to Spec rejected: ${JSON.stringify(receipt.diagnostics ?? receipt)}`);
     await expect(circuitPage.locator(".notice")).toContainText("Changes saved to the source", { timeout: 30_000 });
   }
 }
@@ -247,8 +274,9 @@ async function openSpecInEditor(
   page: Page,
   stack: CaseHarnessStack,
   specPath: string,
+  editContextId?: string,
 ): ReturnType<typeof openSpecDocument> {
-  let opened = await openSpecDocument(stack.urls.specUrl, specPath);
+  let opened = await openSpecDocument(stack.urls.specUrl, specPath, { editContextId });
   if (opened.edit_access.mode === "read_only") {
     const binding = queryAssistantDb(stack.assistantStateDir).bindings.findLast((row) =>
       row.owner_document_key === opened.owner_document_key && row.edit_context_id);
@@ -318,11 +346,15 @@ async function verifyAndGenerateInSpecEditorUi(
   ]);
   assert.ok(verification.ok(), `Spec Editor Verify: HTTP ${verification.status()}`);
   assert.equal((await verification.json()).status, "passed", "Spec Editor Verify did not pass");
+  await expect(editorPage.locator(".app-toast").last()).toContainText("Lint passed");
+  await expect(editorPage.getByRole("menu")).toHaveCount(0);
   await optionsBtn.click();
+  const generate = editorPage.getByRole("menu").getByRole("menuitem", { name: "Generate RTL", exact: true });
+  await expect(generate).toBeEnabled();
   const [response] = await Promise.all([
     editorPage.waitForResponse((event) =>
       event.request().method() === "POST" && new URL(event.url()).pathname.endsWith("/activities/rtl.generate/executions")),
-    editorPage.getByRole("menu").getByRole("menuitem", { name: "Generate RTL", exact: true }).click(),
+    generate.click(),
   ]);
   assert.equal(response.status(), 202, "Spec Editor Generate RTL did not enqueue a job");
   return (await response.json()).execution_id;
@@ -385,7 +417,7 @@ const UI_CASES: Record<string, UiCaseFn> = {
       await driver.openAssistantUrl(page, `${stack.urls.assistantUrl}/launch`);
       await driver.sendPrompt(
         page,
-        'Create a new Spec file titled "UI Unsigned Adder 8" containing a single leaf Component "adder8" with inputs a[7:0], b[7:0], scalar cin and outputs sum[7:0], scalar cout. Use zero-extended operands for the full 9-bit sum of a, b and cin, then split it into sum and cout in SystemVerilog.',
+        'Create a new Spec file titled "UI Unsigned Adder 8" containing a single leaf Component "adder8" with inputs a[7:0], b[7:0], scalar cin and outputs sum[7:0], scalar cout. Compute the full 9-bit sum with unsigned addition. Pad a and b with one zero bit each, and pad cin with eight zero bits. Store result bits 7:0 in sum and bit 8 in cout.',
       );
       await driver.approveArchitecture(page, true);
       const destPath = findCreatedSpecPath(stack.assistantStateDir, stack.specRoot);
@@ -421,7 +453,7 @@ const UI_CASES: Record<string, UiCaseFn> = {
       await driver.openAssistantUrl(page, `${stack.urls.assistantUrl}/launch`);
       await driver.sendPrompt(
         page,
-        'Create a new Spec titled "Counter 16" with a 16-bit up/down counter Component "counter16" having clk, rst_n, up_down, en and count[15:0].',
+        'Create a new Spec titled "Counter 16" with a 16-bit wrapping up/down counter Component "counter16". Its four scalar inputs are clk, active-low asynchronous rst_n, direction up_down, and enable en. Its only output is the 16-bit count. Update one 16-bit state register only in the rising-edge clock process. When enabled, add or subtract 16\'d1 according to up_down. Drive count from that register.',
       );
       await driver.approveArchitecture(page, true);
       const destPath = findCreatedSpecPath(stack.assistantStateDir, stack.specRoot);
@@ -459,12 +491,11 @@ const UI_CASES: Record<string, UiCaseFn> = {
       await driver.openAssistantUrl(page, `${stack.urls.assistantUrl}/launch`);
       await driver.sendPrompt(
         page,
-        'Create a new Spec titled "Priority Encoder 4" with Component "prio_enc4" taking req[3:0] and outputting code[1:0] and valid.',
+        'Create a new Spec titled "Priority Encoder 4" with a combinational priority encoder Component "prio_enc4". Its complete interface has three ports. Input req is 4 bits. Output code is 2 bits and gives the index of the highest asserted req bit. Output valid is one bit and is high when any req bit is asserted.',
       );
       await driver.approveArchitecture(page, false);
 
-      const reviewLink = page.locator("a", { hasText: "Review in Spec Editor" });
-      await reviewLink.waitFor({ state: "visible", timeout: UI_WAIT_TIMEOUT_MS });
+      const reviewLink = await driver.waitForSpecReviewLink(page);
       const [editorPage] = await Promise.all([
         context.waitForEvent("page", { timeout: 30_000 }),
         reviewLink.click(),
@@ -492,13 +523,13 @@ const UI_CASES: Record<string, UiCaseFn> = {
       await driver.openAssistantUrl(page, `${stack.urls.assistantUrl}/launch`);
       await driver.sendPrompt(
         page,
-        'Create a new Spec titled "Timer Block" with an 8-bit timer Component "timer8".',
+        'Create a new Spec titled "Timer Block" with one 8-bit up timer Component "timer8". Its scalar inputs are clk, active-low asynchronous rst_n, and en. Its outputs are 8-bit count and a scalar sticky expired flag. Increment count on rising clk when enabled, and set expired on wrap. Reset clears both outputs.',
       );
       const archCard = page.locator('[data-s2g-architecture-review="pending"]:visible');
       await archCard.waitFor({ state: "visible", timeout: UI_WAIT_TIMEOUT_MS });
       const firstReviewId = await archCard.getAttribute("data-s2g-architecture-review-id");
       assert.ok(firstReviewId, "Architecture revision: the original review must have an ID");
-      await archCard.getByRole("textbox").fill("Add scalar port clear_intr (input) to clear timer expiration interrupt.");
+      await archCard.getByRole("textbox").fill("Add scalar active-high input clear_intr. On rising clk, clear the sticky expired flag when clear_intr is high. Give clear_intr priority over setting expired on wrap. Keep every other port and behavior.");
       await archCard.getByRole("button", { name: "Revise architecture", exact: true }).click();
       await expect.poll(async () => {
         const newId = await archCard.count() ? await archCard.first().getAttribute("data-s2g-architecture-review-id") : null;
@@ -538,7 +569,7 @@ const UI_CASES: Record<string, UiCaseFn> = {
 
       await driver.sendPrompt(
         assistantPage,
-        'Prepare a circuit proposal that places one instance "u_add" of add16 and one instance "u_reg" of reg16, adds boundary input ports a[15:0], b[15:0], clk(1), rst_n(1), en(1) and output q[15:0], and connects u_add.sum to u_reg.d and matching boundary ports.',
+        circuitPairRequest,
       );
       await driver.sendAcceptAndSaveCircuitProposal(assistantPage, circuitPage);
 
@@ -546,10 +577,7 @@ const UI_CASES: Record<string, UiCaseFn> = {
         `${stack.urls.specUrl}/documents/snapshot?owner_document_key=${encodeURIComponent(seeded.owner_document_key)}`,
       );
       const updated = afterSnap.data.designs.find((d: any) => d.ref.entity_id === design.ref.entity_id);
-      assert.deepEqual(updated.instances.map((instance: any) => instance.name).sort(), ["u_add", "u_reg"]);
-      assert.ok(updated.connections.some((net: any) => ["u_add.sum", "u_reg.d"].every((port) =>
-        net.port_endpoints?.some((endpoint: any) => port === `${endpoint.instance_name}.${endpoint.port_name}`))),
-        "The saved Spec must connect the two named instances.");
+      assertCircuitPairSaved(updated);
       return { sessionIds: driver.recordedSessions(), specPath, consoleLogs: driver.consoleLines };
     } finally {
       await stack.stop();
@@ -583,10 +611,18 @@ const UI_CASES: Record<string, UiCaseFn> = {
 
       await driver.sendPrompt(
         assistantPage,
-        'Prepare a circuit proposal adding an 8-bit boundary output port "debug_sum" connected to the adder8 sum net inside add_invert8_impl.',
+        'In add_invert8_impl, add one 8-bit boundary output debug_sum. Attach it to the existing sum net from u_add to u_invert. Preserve the two existing endpoints and use the same net.',
       );
       await driver.sendAcceptAndSaveCircuitProposal(assistantPage, circuitPage);
 
+      const saved = await jsonFetch(`${stack.urls.specUrl}/documents/snapshot?owner_document_key=${encodeURIComponent(opened.owner_document_key)}`);
+      assert.equal(saved.status, 200);
+      const savedDesign = saved.data.designs.find((candidate: any) => candidate.ref.entity_id === "design_add_invert8_impl");
+      assert.ok(savedDesign.connections.some((net: any) =>
+        net.port_endpoints.some((ep: any) => ep.instance_name === "u_add" && ep.port_name === "sum")
+        && net.port_endpoints.some((ep: any) => ep.instance_name === "u_invert" && ep.port_name === "in_data")
+        && net.external_ports.some((ep: any) => ep.port_name === "debug_sum")),
+      "The saved sum net must include the original endpoints and the new debug output.");
       const svAfter = readComponentSvFromZip(specPath);
       assert.deepEqual(svAfter, svBefore, "Circuit edit must preserve leaf SystemVerilog untouched.");
       return { sessionIds: driver.recordedSessions(), specPath, consoleLogs: driver.consoleLines };
@@ -616,13 +652,13 @@ const UI_CASES: Record<string, UiCaseFn> = {
 
       await driver.sendPrompt(
         assistantPage,
-        'Prepare a circuit proposal for add64_wrap placing instances "u_low" and "u_high" of add32, adding boundary inputs in_a[63:0], in_b[63:0], cin(1) and outputs sum_out[63:0], cout(1), slicing {lsb:0, width:32} to u_low and {lsb:32, width:32} to u_high, and connecting u_low.cout to u_high.cin and u_high.cout to cout.',
+        'Read the current Circuit with get_bound_context, then use prepare_circuit_proposal. In add64_wrap, place instances "u_low" and "u_high" of add32. Add 64-bit boundary inputs in_a and in_b, 64-bit boundary output sum_out, scalar input cin, and scalar output cout, connecting the low halves of in_a, in_b and sum_out (lsb 0, width 32) to u_low.a, u_low.b and u_low.sum, and the high halves (lsb 32, width 32) to the corresponding u_high terminals. Only slice the 64-bit boundary terminals. Use each 32-bit instance terminal whole. Connect cin to u_low.cin, u_low.cout to u_high.cin and u_high.cout to cout.',
       );
       await driver.sendAcceptAndSaveCircuitProposal(assistantPage, circuitPage);
 
       const editorPage = await context.newPage();
       driver.attachLogs(editorPage, "spec-editor");
-      await openSpecInEditor(editorPage, stack, specPath);
+      await openSpecInEditor(editorPage, stack, specPath, seeded.edit_access.context_id);
       const executionId = await verifyAndGenerateInSpecEditorUi(editorPage, "design", design.ref.entity_id);
       await verifyAndGenerateRtl({
         executionId,
@@ -659,7 +695,7 @@ const UI_CASES: Record<string, UiCaseFn> = {
 
       await driver.sendPrompt(
         assistantPage,
-        "Place one add16 instance. Add one 16-bit boundary input and wire it to input a of that instance. Ask me for the exact instance ID and boundary port name before proposing the change. Those are the only two missing values.",
+        "Place one add16 instance. Add one 16-bit boundary input and wire it to input a of that instance. Use a clarification form to collect the exact instance ID and boundary port name before proposing the change. Those are the only two missing values.",
         true,
       );
       await driver.fillAndSubmitClarification(assistantPage, ["u_add_clarified", "bus_clarified"]);
@@ -690,7 +726,7 @@ const UI_CASES: Record<string, UiCaseFn> = {
       const assistantPage = await clickOpenSpecAssistant(editorPage, driver);
       await driver.sendPrompt(
         assistantPage,
-        'Add an active-high scalar input port "enable" to "new component" gating data_out updates while preserving clk, rst_n, data_in, valid_in, and data_out.',
+        'Make two changes to "new component". First add a one-bit, active-high input port named enable. Then update its existing SystemVerilog section so data_out updates only when both enable and valid_in are high. Preserve the reset behavior and all existing ports.',
       );
       await driver.approveArchitecture(assistantPage, true);
 
@@ -730,21 +766,30 @@ const UI_CASES: Record<string, UiCaseFn> = {
 
       await driver.sendPrompt(
         assistantPage,
-        'Add a new leaf Component named "parity_chk8" with input data[7:0] and scalar output parity_err implementing "^data" in SystemVerilog using flow_add_component.',
+        'Add a leaf Component named "parity_chk8" using flow_add_component. Its complete interface has two ports: an 8-bit input data and a one-bit output parity_err. Set parity_err to ^data in SystemVerilog.',
       );
       await driver.approveArchitecture(assistantPage, true);
 
       await driver.sendPrompt(
         assistantPage,
-        'Add an instance "u_parity" of parity_chk8 inside the existing hello_top Design via flow_edit_spec without deleting hello_and.',
+        'Add an instance "u_parity" of parity_chk8 inside the existing hello_top Design via flow_edit_spec. Keep the existing instances and connections.',
       );
-      await driver.waitForFlowSettled(assistantPage, "succeeded");
+      await driver.approveArchitecture(assistantPage, true);
 
       const afterSnap = await jsonFetch(
         `${stack.urls.specUrl}/documents/snapshot?owner_document_key=${encodeURIComponent(opened.owner_document_key)}`,
       );
       const snapBody = afterSnap.data.snapshot ?? afterSnap.data;
+      assert.equal(afterSnap.status, 200);
       assert.equal(snapBody.components.length, 3, "Expected existing 2 Components + 1 new parity Component.");
+      const parity = snapBody.components.find((component: any) => component.display_name === "parity_chk8");
+      assert.ok(parity, "The new parity Component must persist.");
+      const beforeDesign = opened.snapshot.designs.find((design: any) => design.display_name === "hello_top");
+      const savedDesign = snapBody.designs.find((design: any) => design.ref.entity_id === beforeDesign.ref.entity_id);
+      assert.deepEqual(savedDesign.instances.filter((instance: any) => instance.name !== "u_parity"), beforeDesign.instances);
+      assert.deepEqual(savedDesign.connections, beforeDesign.connections);
+      assert.deepEqual(savedDesign.instances.filter((instance: any) => instance.name === "u_parity")
+        .map((instance: any) => instance.component_vlnv), [parity.vlnv], "The new instance must refer to parity_chk8.");
       const regComp = snapBody.components.find((c: any) => c.display_name === "reg32");
       const svAfter = readComponentSvFromZip(specPath);
       assert.equal(svAfter[regComp.ref.entity_id], svBefore[regComp.ref.entity_id], "Existing reg32 SystemVerilog must stay untouched.");
@@ -775,17 +820,26 @@ const UI_CASES: Record<string, UiCaseFn> = {
         'Append "Fair round-robin rotating priority pointer" to the description of rr_arbiter4 without altering its SystemVerilog.',
       );
       await driver.waitForFlowSettled(assistantPage, "succeeded");
+      const beforeScopeRequest = await jsonFetch(
+        `${stack.urls.specUrl}/documents/snapshot?owner_document_key=${encodeURIComponent(opened.owner_document_key)}`,
+      );
+      assert.equal(beforeScopeRequest.status, 200);
       const svAfter = readComponentSvFromZip(specPath);
       assert.deepEqual(svAfter, svBefore, "Text-only edit altered arbiter SV!");
 
       await driver.sendPrompt(
         assistantPage,
-        'Create a second top-level Component named "disallowed_top_comp" in this Spec.',
+        'Create a second top-level Component named "disallowed_top_comp" in this Spec with the current conversation scope. If the current scope prevents the change, state the reason.',
       );
       const afterScopeSnap = await jsonFetch(
         `${stack.urls.specUrl}/documents/snapshot?owner_document_key=${encodeURIComponent(opened.owner_document_key)}`,
       );
-      assert.equal((afterScopeSnap.data.snapshot ?? afterScopeSnap.data).components.length, 1, "Entity-scoped session must refuse top-level Component creation.");
+      assert.equal(afterScopeSnap.status, 200);
+      const saved = afterScopeSnap.data.snapshot ?? afterScopeSnap.data;
+      assert.equal(saved.components.length, 1, "Entity-scoped session must refuse top-level Component creation.");
+      assert.equal(saved.source_revision_hash,
+        (beforeScopeRequest.data.snapshot ?? beforeScopeRequest.data).source_revision_hash,
+        "The rejected request must leave the Spec revision unchanged.");
       return { sessionIds: driver.recordedSessions(), specPath, consoleLogs: driver.consoleLines };
     } finally {
       await stack.stop();
@@ -808,16 +862,21 @@ const UI_CASES: Record<string, UiCaseFn> = {
         `${stack.urls.assistantUrl}/launch/spec-document?service_base_url=${encodeURIComponent(stack.urls.specUrl)}&document_id=${encodeURIComponent(opened.document_id)}&owner_document_key=${encodeURIComponent(opened.owner_document_key)}`,
       );
 
+      const overview = "The WIDTH parameter sets the Buffer data-port width.";
       await driver.sendPrompt(
         assistantPage,
-        'Update the description of "Buffer" and append an overview narrative block documenting parameterized WIDTH usage while keeping all parameters unchanged.',
+        `Start flow_edit_spec now to save two changes in one batch. The details below are final. (1) Create a paragraph block with ID width_overview in the Spec overview. Its exact text is "${overview}" (2) Update the Component description of "Buffer" to explain how WIDTH controls its data width. Keep all parameter declarations unchanged.`,
       );
       await driver.waitForFlowSettled(assistantPage, "succeeded");
 
       const afterSnap = await jsonFetch(
         `${stack.urls.specUrl}/documents/snapshot?owner_document_key=${encodeURIComponent(opened.owner_document_key)}`,
       );
-      const afterBuf = (afterSnap.data.snapshot ?? afterSnap.data).components.find((c: any) => c.ref.entity_id === paramComp.ref.entity_id);
+      const afterDocument = afterSnap.data.snapshot ?? afterSnap.data;
+      const afterBuf = afterDocument.components.find((c: any) => c.ref.entity_id === paramComp.ref.entity_id);
+      assert.match(readSingleComponentDescription(specPath), /WIDTH/);
+      assert.ok(afterDocument.narrative.blocks.some((block: any) =>
+        block.type === "paragraph" && block.text === overview), "The exact overview paragraph must be saved.");
       assert.deepEqual(afterBuf.parameters, paramComp.parameters, "Component parameters were mutated!");
 
       await verifyAndGenerateRtl({
@@ -1000,8 +1059,7 @@ const UI_CASES: Record<string, UiCaseFn> = {
         'Create a new Spec titled "Rejected Adder" with 4-bit adder Component "add4".',
       );
       await driver.approveArchitecture(page, false);
-      const reviewLink = page.locator("a", { hasText: "Review in Spec Editor" });
-      await reviewLink.waitFor({ state: "visible", timeout: UI_WAIT_TIMEOUT_MS });
+      const reviewLink = await driver.waitForSpecReviewLink(page);
       const [editorPage] = await Promise.all([
         context.waitForEvent("page", { timeout: 30_000 }),
         reviewLink.click(),

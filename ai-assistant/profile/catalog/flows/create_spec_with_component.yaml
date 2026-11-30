@@ -1,6 +1,6 @@
 {
   "id": "spec2gds.create_spec_with_component",
-  "version": "3.0.0",
+  "version": "3.0.3",
   "description": "Create a new Spec containing one complete leaf Component. Obtain architecture approval, then save its ports, description, narrative and functional SystemVerilog.",
   "inputSchema": {
     "type": "object",
@@ -51,7 +51,7 @@
       "kind": "flow",
       "flow": {
         "id": "spec2gds.architecture",
-        "version": "3.0.0"
+        "version": "3.0.2"
       },
       "inputs": {
         "title": {
@@ -110,7 +110,7 @@
       "kind": "flow",
       "flow": {
         "id": "spec2gds.component_content",
-        "version": "3.0.0"
+        "version": "3.0.1"
       },
       "inputs": {
         "session_id": {

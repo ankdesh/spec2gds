@@ -61,7 +61,7 @@ export function buildCircuitArtifact(
     batch: {
       request_id: requestId,
       expected_revision: revision,
-      operations: normalizeCircuitOperations(input.operations),
+      operations: normalizeCircuitOperations(input.operations, binding.workspaceDomain === "spec"),
     },
   };
 }

@@ -120,19 +120,11 @@ function shapeCircuitContext(snapshot: Record<string, unknown>, svg: string | un
   for (const component of components) {
     lines.push(`- ${String(component.id)}: ${String(component.label ?? "")} (origin=${String(component.origin)}, editable=${String(component.editable)})`);
     lines.push(`  complete definition: ${json(component)}`);
-    if (isRecord(component.appearance) && isRecord(component.appearance.properties)) {
-      const properties = Object.entries(component.appearance.properties).sort(([left], [right]) => left.localeCompare(right)).map(([name, value]) => ({ name, value }));
-      lines.push(`  model-output appearance.properties: ${json(properties)}`);
-    }
   }
   if (!components.length) lines.push(instructions.text("context.56"));
   lines.push("", "INSTANCES (copy complete object when updating):");
   for (const instance of instances) {
     lines.push(`- ${String(instance.id)}: ${json(instance)}`);
-    if (isRecord(instance.parameter_values)) {
-      const parameters = Object.entries(instance.parameter_values).sort(([left], [right]) => left.localeCompare(right)).map(([name, value]) => ({ name, value }));
-      lines.push(`  model-output parameter_values: ${json(parameters)}`);
-    }
   }
   if (!instances.length) lines.push(instructions.text("context.56"));
   lines.push("", "BOUNDARY TERMINALS / TOP-LEVEL PORTS:");
@@ -148,12 +140,12 @@ function shapeCircuitContext(snapshot: Record<string, unknown>, svg: string | un
     const componentTerminals = component && Array.isArray(component.terminals) ? component.terminals.filter(isRecord) : [];
     for (const terminal of componentTerminals) {
       endpointCount += 1;
-      lines.push(`- ${String(instance.id)}.${String(terminal.id)} direction=${String(terminal.direction)} width=${String(terminal.width)} payload=${json({ kind: "instance", instance_id: instance.id, terminal_id: terminal.id, slice: null })}`);
+      lines.push(`- ${String(instance.id)}.${String(terminal.id)} direction=${String(terminal.direction)} width=${String(terminal.width)} payload=${json({ kind: "instance", instance_id: instance.id, terminal_id: terminal.id })}`);
     }
   }
   for (const terminal of terminals) {
     endpointCount += 1;
-    lines.push(`- boundary ${String(terminal.id)} direction=${String(terminal.direction)} width=${String(terminal.width)} payload=${json({ kind: "boundary", terminal_id: terminal.id, slice: null })}`);
+    lines.push(`- boundary ${String(terminal.id)} direction=${String(terminal.direction)} width=${String(terminal.width)} payload=${json({ kind: "boundary", terminal_id: terminal.id })}`);
   }
   if (!endpointCount) lines.push(instructions.text("context.57"));
   lines.push("", "SEMANTIC EDITING FACTS:",

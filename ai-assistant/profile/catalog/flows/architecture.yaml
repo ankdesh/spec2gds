@@ -1,6 +1,6 @@
 {
   "id": "spec2gds.architecture",
-  "version": "3.0.0",
+  "version": "3.0.2",
   "description": "Prepare and review hardware architecture with the exact proposed batch for structural edits.",
   "inputSchema": {
     "type": "object",

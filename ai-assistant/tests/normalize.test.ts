@@ -47,6 +47,21 @@ test("normalizes Circuit list-form maps and rejects duplicate keys", () => {
   }]), /Duplicate map entry/);
 });
 
+test("Spec-bound Circuit names retain width and slice semantics in their typed fields", () => {
+  const terminal = { operation_id: "add_a", type: "add_boundary_terminal",
+    terminal: { id: "a", label: "a[63:0]", width: 64 } };
+  const end = { kind: "boundary", terminal_id: "a", slice: { lsb: 32, width: 32 } };
+  const net = { operation_id: "wire_a", type: "create_net",
+    net: { id: "a_high", label: "a[63:32]", endpoints: [end] } };
+  const differentRange = { ...net, net: { ...net.net, label: "a[31:0]" } };
+  assert.deepEqual(normalizeCircuitOperations([terminal, net]), [terminal, net]);
+  assert.deepEqual(normalizeCircuitOperations([terminal, net, differentRange], true), [
+    { ...terminal, terminal: { ...terminal.terminal, label: "a" } },
+    { ...net, net: { ...net.net, label: "a_high" } },
+    differentRange,
+  ]);
+});
+
 test("lossless formatting rejects structures or directives that cannot be normalized safely",()=>{
   assert.throws(()=>normalizeSpecOperations([{type:"create_entity",kind:"component",name:"x",instances:[{name:"child",component_vlnv:"v:l:c:1"}]}]),/internal design/);
   for(const body of ["module x; assign y=0; endmodule",'`include "external.sv"', '`line 1 "external.sv" 0', 'assign q=a; `include "external.sv"', 'assign q=a; `line 1 "external.sv" 0']) {
