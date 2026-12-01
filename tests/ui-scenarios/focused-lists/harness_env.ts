@@ -987,17 +987,22 @@ export function readComponentSvFromZip(specPath: string): Record<string, string>
 
 /** Read the saved description from the sole Component in a minimal test fixture. */
 export function readSingleComponentDescription(specPath: string): string {
+  return readSpecEntityDescription(specPath, "component");
+}
+
+export function readSpecEntityDescription(specPath: string, kind: "component" | "design", name?: string): string {
   const script = [
     "import sys, zipfile, xml.etree.ElementTree as ET",
     "with zipfile.ZipFile(sys.argv[1]) as archive:",
-    "  entries = [n for n in archive.namelist() if n.startswith('ipxact/components/') and n.endswith('.xml')]",
-    "  if len(entries) != 1: raise ValueError('Expected one Component in the fixture')",
-    "  print(ET.fromstring(archive.read(entries[0])).findtext('{*}description', default=''))",
+    "  entries = [ET.fromstring(archive.read(n)) for n in archive.namelist() if n.startswith(f'ipxact/{sys.argv[2]}s/') and n.endswith('.xml')]",
+    "  if sys.argv[3]: entries = [node for node in entries if node.findtext('{*}name') == sys.argv[3]]",
+    "  if len(entries) != 1: raise ValueError('Expected one matching IP-XACT definition in the fixture')",
+    "  print(entries[0].findtext('{*}description', default=''))",
   ].join("\n");
-  const result = spawnSync(resolve(REPO_ROOT, ".venv/bin/python"), ["-c", script, specPath], {
+  const result = spawnSync(resolve(REPO_ROOT, ".venv/bin/python"), ["-c", script, specPath, kind, name ?? ""], {
     cwd: REPO_ROOT, encoding: "utf8",
   });
-  assert.equal(result.status, 0, `CLI content: could not read saved Component description — ${result.stderr}`);
+  assert.equal(result.status, 0, `CLI content: could not read saved description — ${result.stderr}`);
   return result.stdout.trim();
 }
 
@@ -1153,16 +1158,24 @@ export function readSessionTelemetry(stateDir: string, sessionIds: readonly stri
         totalOutputTokens += outTok;
       }
     } else if (type === "tool/result") {
-      const contentArr = event.data?.message?.content ?? [];
-      for (const block of contentArr) {
-        for (const inner of block?.content ?? []) {
-          const text = typeof inner?.text === "string" ? inner.text : "";
-          if (block.isError && /missing required|must be|invalid (?:json|argument)|unexpected property/i.test(text)) {
+      const message = event.data?.message;
+      for (const block of message?.content ?? []) {
+        const items = block.type === "tool-result" ? block.content ?? [] : [block];
+        for (const item of items) {
+          const text = item.type === "text" ? item.text : "";
+          if (!text) continue;
+          const isError = message.isError === true || block.isError === true;
+          if (isError && /missing required|must be|invalid (?:json|argument)|unexpected property/i.test(text)) {
             toolArgumentFailure = true;
           }
-          if (text.startsWith("Error:") || text.includes('"success":false')) {
-            turnErr = turnErr ? `${turnErr}\n${text.slice(0, 300)}` : text.slice(0, 300);
+          let diagnostic = isError || text.startsWith("Error:") ? text : undefined;
+          if (!diagnostic && text.startsWith("{")) {
+            try {
+              const result = JSON.parse(text);
+              if (result.success === false && result.error) diagnostic = JSON.stringify(result.error);
+            } catch { /* Keep non-JSON tool text available in the recorded events. */ }
           }
+          if (diagnostic) turnErr = turnErr ? `${turnErr}\n${diagnostic}` : diagnostic;
         }
       }
     } else if (type === "error") {

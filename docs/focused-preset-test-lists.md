@@ -91,7 +91,7 @@ Executed by [headless_runner.ts](../tests/ui-scenarios/focused-lists/headless_ru
 
 | ID | Turns | Starting State | Scenario & Assertions | Primary Failure Cues |
 | :--- | :---: | :--- | :--- | :--- |
-| `HL-L4-01` | 5 | Unbound headless session | Multi-turn **Spec** development via API: create leaf → add 2nd leaf → create composite entry **Design** → refine narrative → trigger `rtl.generate` and Verilator simulation. | Long-horizon multi-turn consistency in `focused` preset |
+| `HL-L4-01` | 5 | Unbound headless session | Multi-turn **Spec** development via API: create leaf → add second leaf → create an empty entry **Design** with architecture approval → wire the Design and save via Circuit APIs → refine narrative → run `rtl.generate` and Verilator simulation. | Long-horizon multi-turn consistency in `focused` preset |
 | `HL-L4-02` | 4 | Seeded Spec + Circuit (`ask_user_question` enabled) | Deliberately omit instance/clock name in a bound turn, assert `ask_user_question` pause, supply answer via Harness user-questions API, and assert step 4 completes proposal without `step-limit` failure. | `clarifiedTurns` `+1` step budget enforcement |
 | `HL-L4-03` | 4 | Seeded Spec A & Spec B | (a) Request editing Spec B from Spec A session and verify target-mismatch stop with zero B mutations; (b) bump Spec A revision externally and verify `STALE_REVISION` followed by clean fresh-context retry. | Target mismatch (`AS-04`) and stale revision (`AS-15`) |
 | `HL-L4-04` | 4 | Seeded Spec + Circuit | Request invalid endpoint and unsupported VLNV rename; inspect JSONL (`tool/call`, `tool/result`, `turn/end`) to assert first-failure stop (no in-turn repair loop) and structured diagnostic fields. | First-failure stop (`AS-19`), diagnostic envelope (`AS-20`) |

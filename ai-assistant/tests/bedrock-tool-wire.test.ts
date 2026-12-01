@@ -187,3 +187,34 @@ test("valid Circuit text becomes a proposal only after the matching context resu
   assert.equal((await dispatch([read], args)).length, 3);
   assert.equal((await dispatch([read, observation], { ...args, supported: false })).length, 3);
 });
+
+test("Bedrock recovers only equivalent architecture and Circuit display fields", async () => {
+  const architectureSchema = {
+    type: "object", additionalProperties: false, required: ["components", "interfaces"],
+    properties: {
+      components: { type: "array", items: { type: "object" } },
+      interfaces: { type: "array", items: {
+        type: "object", required: ["component", "constant_context"],
+        properties: { component: { type: "string" }, constant_context: { type: "string" } },
+      } },
+    },
+  };
+  const architectureTool: ToolSchema = {
+    ...flow, parameters: { properties: { value: architectureSchema } },
+  };
+  const components = [{ name: "timer8" }];
+  const source = { component: JSON.stringify(components), constant_context: '""',
+    interfaces: [{ component: "timer8" }] };
+  assert.deepEqual(await dispatch(architectureTool, { value: source }),
+    { value: { components, interfaces: [{ component: "timer8", constant_context: "" }] } });
+  const mismatch = { ...source, interfaces: [{ component: "other" }] };
+  assert.deepEqual(await dispatch(architectureTool, { value: mismatch }), { value: mismatch });
+
+  const operations = [{ type: "add_boundary_terminal" }, { type: "connect_endpoint" }];
+  const circuitWithDisplayFields = { ...circuit, parameters: {
+    ...schema, properties: { ...schema.properties, title: { type: "string" }, summary: { type: "string" } },
+  } };
+  assert.deepEqual(await dispatch(circuitWithDisplayFields, { supported: true, operations }),
+    { supported: true, unsupported_reason: null, title: "Circuit proposal",
+      summary: "add boundary terminal, connect endpoint", operations });
+});

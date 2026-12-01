@@ -59,7 +59,7 @@ test("published flow definitions pass the real Harness schema and instruction lo
       "add_component.yaml": "3.0.3",
       "component_content.yaml": "3.0.1",
       "create_spec_with_component.yaml": "3.0.3",
-      "edit_spec.yaml": "3.0.6",
+      "edit_spec.yaml": "3.0.7",
     };
     assert.equal(definition.version, updated[file] ?? "3.0.0");
   }

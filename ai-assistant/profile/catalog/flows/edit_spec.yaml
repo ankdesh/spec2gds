@@ -1,6 +1,6 @@
 {
   "id": "spec2gds.edit_spec",
-  "version": "3.0.6",
+  "version": "3.0.7",
   "description": "Edit the bound Spec or selected Component or Design through a reviewed, revision-checked atomic save.",
   "inputSchema": {
     "type": "object",
@@ -90,7 +90,7 @@
           },
           "base_source_revision_hash": {
             "type": "string",
-            "description": "Must match inputs.context.source_revision_hash."
+            "description": "Omit this field. The host carries the authored context revision."
           },
           "title": {
             "type": "string"
@@ -111,7 +111,6 @@
         "required": [
           "supported",
           "unsupported_reason",
-          "base_source_revision_hash",
           "title",
           "summary",
           "rationale",

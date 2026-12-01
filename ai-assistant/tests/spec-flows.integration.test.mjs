@@ -429,7 +429,7 @@ async function edited(runtime, destination, { componentId, documentId, structura
     const args = phase.phase.startsWith('architecture/') ? {
       title: 'Add a port to the existing Component', components: [], designs: [], interfaces: [], concrete_configuration: {},
     } : {
-      supported: true, unsupported_reason: null, base_source_revision_hash: stale ? 'sha256:' + '1'.repeat(64) : phase.inputs.context.source_revision_hash,
+      supported: true, unsupported_reason: null, ...(stale ? { base_source_revision_hash: 'sha256:' + '1'.repeat(64) } : {}),
       title: 'Refine the saved Component', summary: 'Refine its description.', rationale: 'Requested edit.',
       operations: [{ operation_id: 'describe', type: 'set_entity_metadata', entity, description: 'Revised by the explicit edit flow.' },
         ...(structural ? [{ operation_id: 'extra', type: 'upsert_component_port', component: entity, port: { name: 'enable', family: 'wire', direction: 'in' } }] : [])],

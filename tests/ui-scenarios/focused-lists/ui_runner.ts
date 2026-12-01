@@ -57,16 +57,29 @@ class UiDriver {
   }
 
   /** Wait until Assistant launch handshake completes and composer is ready. */
-  async openAssistantUrl(page: Page, url: string): Promise<void> {
-    const context = page.context();
+  async authenticate(context: BrowserContext): Promise<void> {
     if (!this.authenticatedContexts.has(context)) {
       assert.ok(this.stack.assistantCookie, "DSH did not issue a browser session cookie");
       const cookiePair = this.stack.assistantCookie.split("=", 2);
       await context.addCookies([{ name: cookiePair[0], value: cookiePair[1], url: this.stack.urls.assistantUrl }]);
       this.authenticatedContexts.add(context);
     }
-    await page.goto(url, { waitUntil: "domcontentloaded" });
-    await page.waitForSelector('html[data-spec2gds-launch="ready"]', { timeout: 30_000 });
+  }
+
+  async openAssistantUrl(page: Page, url: string): Promise<void> {
+    await this.authenticate(page.context());
+    const response = await page.goto(url, { waitUntil: "domcontentloaded" });
+    assert.ok(response?.ok(), `Assistant launch HTTP ${response?.status()}`);
+    await this.waitForAssistantReady(page);
+  }
+
+  async waitForAssistantReady(page: Page): Promise<void> {
+    await expect.poll(async () => {
+      const html = page.locator("html");
+      const state = await html.getAttribute("data-spec2gds-launch");
+      if (state === "error") throw new Error(`Assistant launch: ${await html.getAttribute("data-spec2gds-launch-error")}`);
+      return state;
+    }, { timeout: 30_000 }).toBe("ready");
     await page.waitForSelector('[data-composer-input][contenteditable="true"]', { timeout: 30_000 });
   }
 
@@ -218,14 +231,16 @@ class UiDriver {
         const optionButtons = qCard.locator("button").filter({ hasNotText: /^(Next|Submit|Skip|Approve|Refuse)$/ });
         if ((await optionButtons.count()) > 0) await optionButtons.first().click();
       }
-      const nextBtn = qCard.getByRole("button", { name: "Next", exact: true });
-      if ((await nextBtn.count()) > 0) {
-        await nextBtn.click();
-      } else {
-        const submitBtn = qCard.getByRole("button", { name: /Submit/i });
-        if ((await submitBtn.count()) > 0) await submitBtn.first().click();
+      const submitBtn = qCard.getByRole("button", { name: /^Submit/i });
+      if (await submitBtn.isVisible()) {
+        assert.equal(i, answers.length - 1, "The question card has fewer questions than expected.");
+        await submitBtn.click();
+        await qCard.waitFor({ state: "hidden" });
+        return;
       }
+      await qCard.getByRole("button", { name: "Next", exact: true }).click();
     }
+    throw new Error("The question card still needs an answer before submission.");
   }
 
   /** Send a Circuit proposal from Assistant UI, accept in Circuit Designer UI, and click Save to Spec. */
@@ -325,13 +340,16 @@ async function openDesignInCircuitUi(
 
 /** Launch Assistant UI from an already-open Spec Editor window via its AI Assistant button. */
 async function clickOpenSpecAssistant(editorPage: Page, driver: UiDriver): Promise<Page> {
-  const [popup] = await Promise.all([
+  await driver.authenticate(editorPage.context());
+  const [popup, response] = await Promise.all([
     editorPage.waitForEvent("popup", { timeout: 30_000 }),
+    editorPage.context().waitForEvent("response", { predicate: response =>
+      new URL(response.url()).pathname === "/launch/spec-document", timeout: 30_000 }),
     editorPage.getByRole("button", { name: /AI Assistant/i }).click(),
   ]);
   driver.attachLogs(popup, "assistant-popup");
-  await popup.waitForSelector('html[data-spec2gds-launch="ready"]', { timeout: 30_000 });
-  await popup.waitForSelector('[data-composer-input][contenteditable="true"]', { timeout: 30_000 });
+  assert.equal(response.status(), 303, `Spec Editor Assistant launch HTTP ${response.status()}`);
+  await driver.waitForAssistantReady(popup);
   return popup;
 }
 
@@ -478,12 +496,13 @@ const UI_CASES: Record<string, UiCaseFn> = {
 
       await driver.sendPrompt(
         page,
-        'Update only the overview narrative or description of counter16 to state "Synchronous active-low reset; wraps cleanly at 16-bit bounds." without altering SystemVerilog.',
+        'Set only the description of counter16 to exactly "Asynchronous active-low reset; wraps cleanly at 16-bit bounds." without altering SystemVerilog.',
       );
       await driver.waitForFlowSettled(page, "succeeded");
 
+      assert.equal(readSingleComponentDescription(destPath), "Asynchronous active-low reset; wraps cleanly at 16-bit bounds.");
       const svAfter = readComponentSvFromZip(destPath);
-      assert.deepEqual(svAfter, svBefore, "Text-only turn altered SV bytes!");
+      assert.deepEqual(svAfter, svBefore, "Text-only turn altered SystemVerilog bytes.");
       return { sessionIds: driver.recordedSessions(), specPath: destPath, consoleLogs: driver.consoleLines };
     } finally {
       await stack.stop();
@@ -919,11 +938,13 @@ const UI_CASES: Record<string, UiCaseFn> = {
       await driver.sendPrompt(assistantPage, 'Add second leaf Component "inv8" taking d[7:0] and outputting q[7:0] computing q = ~d.');
       await driver.approveArchitecture(assistantPage, true);
 
-      await driver.sendPrompt(assistantPage, 'Create composite entry Design "top_comp" containing an empty shell so we can wire it in Circuit Designer.');
-      await driver.waitForFlowSettled(assistantPage, "succeeded");
+      await driver.sendPrompt(assistantPage, 'Use flow_edit_spec to create a new top-level entry Design named "top_comp". Leave its ports, instances, and connections empty. I will wire it later in Circuit Designer.');
+      await driver.approveArchitecture(assistantPage);
 
-      const opened = await openSpecDocument(stack.urls.specUrl, destPath);
-      const topDesign = opened.snapshot.designs.at(-1);
+      const binding = queryAssistantDb(stack.assistantStateDir).bindings.find(row => row.domain === "spec" && row.edit_context_id);
+      assert.ok(binding, "Expected a writable destination Spec conversation.");
+      const opened = await openSpecDocument(stack.urls.specUrl, destPath, { editContextId: binding.edit_context_id });
+      const topDesign = opened.snapshot.designs.find((design: any) => design.vlnv.split(":")[2] === "top_comp");
       assert.ok(topDesign, "Missing composite Design.");
 
       const circuitPage = await context.newPage();
@@ -962,12 +983,13 @@ const UI_CASES: Record<string, UiCaseFn> = {
     const driver = new UiDriver(stack);
     try {
       const specA = await seedSpecDocument(stack.urls.specUrl, join(stack.specRoot, "ui_iso_a.spec"), "single_adder", "Spec A");
-      const specB = await seedSpecDocument(stack.urls.specUrl, join(stack.specRoot, "ui_iso_b.spec"), "single_adder", "Spec B");
-      const revBBefore = specB.source_revision_hash;
+      const pathB = join(stack.specRoot, "ui_iso_b.spec");
+      await seedSpecDocument(stack.urls.specUrl, pathB, "single_adder", "Spec B");
 
       const editorB = await context.newPage();
       driver.attachLogs(editorB, "editor-b");
-      await openSpecInEditor(editorB, stack, join(stack.specRoot, "ui_iso_b.spec"));
+      const openedB = await openSpecInEditor(editorB, stack, pathB);
+      const bytesBBefore = readFileSync(pathB);
 
       const assistantA = await context.newPage();
       driver.attachLogs(assistantA, "assistant-a");
@@ -976,16 +998,27 @@ const UI_CASES: Record<string, UiCaseFn> = {
         `${stack.urls.assistantUrl}/launch/spec-document?service_base_url=${encodeURIComponent(stack.urls.specUrl)}&document_id=${encodeURIComponent(specA.document_id)}&owner_document_key=${encodeURIComponent(specA.owner_document_key)}`,
       );
       await driver.sendPrompt(assistantA, 'Add scalar output overflow port to adder8 via flow_edit_spec.');
-      await assistantA.locator('[data-s2g-architecture-review="pending"]').waitFor({ state: "visible", timeout: UI_WAIT_TIMEOUT_MS });
+      const review = assistantA.locator('[data-s2g-architecture-review="pending"]:visible');
+      await review.waitFor({ state: "visible", timeout: UI_WAIT_TIMEOUT_MS });
+      const reviewId = await review.getAttribute("data-s2g-architecture-review-id");
+      const flow = assistantA.locator("[data-s2g-flow-id]").last();
+      const flowId = await flow.getAttribute("data-s2g-flow-id");
       await assistantA.reload({ waitUntil: "domcontentloaded" });
+      await driver.waitForAssistantReady(assistantA);
+      await expect(review).toHaveAttribute("data-s2g-architecture-review-id", reviewId!);
+      await expect(flow).toHaveAttribute("data-s2g-flow-id", flowId!);
       await driver.approveArchitecture(assistantA, true);
 
       await stack.restartSpecService();
-      await driver.sendPrompt(assistantA, 'Append a short timing note to Spec A overview after Spec service restart.');
+      await driver.sendPrompt(assistantA, 'Append one overview paragraph with block ID restart_note and exact text "Spec A opened after restart.".');
       await driver.waitForFlowSettled(assistantA, "succeeded");
 
-      const reopenB = await openSpecDocument(stack.urls.specUrl, join(stack.specRoot, "ui_iso_b.spec"));
-      assert.equal(reopenB.source_revision_hash, revBBefore, "Spec B must remain completely untouched.");
+      const savedA = await jsonFetch(`${stack.urls.specUrl}/documents/snapshot?owner_document_key=${encodeURIComponent(specA.owner_document_key)}`);
+      assert.ok(savedA.data.narrative.blocks.some((block: any) =>
+        block.block_id === "restart_note" && block.text === "Spec A opened after restart."));
+      assert.ok(readFileSync(pathB).equals(bytesBBefore), "The follow-up edit must leave Spec B's file untouched.");
+      const reopenB = await openSpecDocument(stack.urls.specUrl, pathB);
+      assert.equal(reopenB.source_revision_hash, openedB.source_revision_hash, "Spec B must remain completely untouched.");
       return { sessionIds: driver.recordedSessions(), specPath: join(stack.specRoot, "ui_iso_a.spec"), consoleLogs: driver.consoleLines };
     } finally {
       await stack.stop();
@@ -1001,13 +1034,20 @@ const UI_CASES: Record<string, UiCaseFn> = {
       await driver.openAssistantUrl(page, `${stack.urls.assistantUrl}/launch`);
       await driver.sendPrompt(
         page,
-        'I want to create a Spec titled "Clarified Counter" with a synchronous counter Component. Please ask me using ask_user_question for the bit width and reset polarity before starting the creation flow.',
+        'I want to create a Spec titled "Clarified Counter" with a synchronous counter Component. Use one ask_user_question call with two questions in this order: bit width, then reset polarity. After I answer, immediately start the creation flow using both answers.',
         true,
       );
-      await driver.fillAndSubmitClarification(page, ["12-bit counter with synchronous active-low rst_n"]);
+      await driver.fillAndSubmitClarification(page, ["12 bits", "Synchronous active-low reset named rst_n"]);
       await driver.approveArchitecture(page, true);
       const destPath = findCreatedSpecPath(stack.assistantStateDir, stack.specRoot);
       assert.equal(existsSync(destPath), true, `Missing clarified Spec at ${destPath}`);
+      const opened = await openSpecDocument(stack.urls.specUrl, destPath);
+      const ports = opened.snapshot.components[0].ports;
+      assert.ok(ports.some((port: any) => port.direction === "out" && port.range === "11:0"));
+      assert.ok(ports.some((port: any) => port.name === "rst_n" && port.direction === "in"));
+      const body = Object.values(readComponentSvFromZip(destPath)).join("\n");
+      assert.match(body, /if\s*\(\s*[!~]\s*rst_n\b/);
+      assert.doesNotMatch(body, /(?:negedge|posedge)\s+rst_n\b/);
       return { sessionIds: driver.recordedSessions(), specPath: destPath, consoleLogs: driver.consoleLines };
     } finally {
       await stack.stop();
@@ -1064,7 +1104,7 @@ const UI_CASES: Record<string, UiCaseFn> = {
       await driver.openAssistantUrl(page, `${stack.urls.assistantUrl}/launch`);
       await driver.sendPrompt(
         page,
-        'Create a new Spec titled "Rejected Adder" with 4-bit adder Component "add4".',
+        'Create a new Spec titled "Rejected Adder" with one combinational 4-bit adder Component "add4". Use inputs a[3:0] and b[3:0], output sum[3:0] and scalar output cout. Use a self-contained continuous assignment that preserves the carry. Do not instantiate a submodule.',
       );
       await driver.approveArchitecture(page, false);
       const reviewLink = await driver.waitForSpecReviewLink(page);
@@ -1093,7 +1133,7 @@ const UI_CASES: Record<string, UiCaseFn> = {
       const specAssistant = await context.newPage();
       await driver.openAssistantUrl(specAssistant, `${stack.urls.assistantUrl}/launch/spec-document?${query}`);
       await driver.sendPrompt(specAssistant, "Rename the VLNV of the existing add16 Component to acme:logic:new_adder:2.0.", false, true);
-      await expect(specAssistant.getByText(/unsupported|cannot|not support|needs attention/i).last()).toBeVisible();
+      await expect(specAssistant.getByText(/unsupported|cannot|not support|needs attention/i).filter({ visible: true }).first()).toBeVisible();
       assert.deepEqual(readFileSync(specPath), sourceBytes, "Unsupported VLNV renaming must preserve source.");
 
       const circuitPage = await context.newPage();
@@ -1102,7 +1142,14 @@ const UI_CASES: Record<string, UiCaseFn> = {
       const circuitAssistant = await context.newPage();
       await driver.openAssistantUrl(circuitAssistant, `${stack.urls.assistantUrl}/launch/circuit?${circuitQuery}`);
       await driver.sendPrompt(circuitAssistant, "Prepare a connection from nonexistent_instance.bogus_pin to nonexistent_other.pin. Do not create either instance.", false, true);
-      await expect(circuitAssistant.getByText(/invalid|cannot|unknown|needs attention/i).last()).toBeVisible();
+      await expect(circuitAssistant.getByText(/nonexistent_instance|invalid|cannot|unknown|unsupported|needs attention/i)
+        .filter({ visible: true }).first()).toBeVisible();
+      const circuitBinding = queryAssistantDb(stack.assistantStateDir).bindings
+        .find(row => row.domain === "circuit" && row.document_id === documentId);
+      assert.ok(circuitBinding);
+      const attempts = readSessionTelemetry(stack.assistantStateDir, [circuitBinding.session_id]).events
+        .filter(event => event.type === "tool/call" && event.data?.name === "prepare_circuit_proposal");
+      assert.ok(attempts.length <= 1, "Refusal must stop after the first proposal attempt.");
       await expect(circuitAssistant.getByRole("button", { name: "Send to Circuit Designer" })).toHaveCount(0);
       assert.deepEqual(readFileSync(specPath), sourceBytes, "The invalid Circuit request must preserve source.");
       return { sessionIds: driver.recordedSessions(), consoleLogs: driver.consoleLines };

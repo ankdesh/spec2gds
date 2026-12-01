@@ -4,7 +4,7 @@ import type { Agent } from "@ankdesh/dsh-agent";
 import { SessionId } from "@ankdesh/dsh-session";
 import { ToolCallId } from "@ankdesh/dsh-llm";
 import { FlowOperationError } from "@ankdesh/ankdesh-flow-runtime";
-import type { FlowExecutionId, FlowOperationContext, FlowRuntime, FlowView } from "@ankdesh/ankdesh-flow";
+import { flowDigest, type FlowExecutionId, type FlowOperationContext, type FlowRuntime, type FlowView } from "@ankdesh/ankdesh-flow";
 import { registerFlowTools } from "@ankdesh/ankdesh-tool-flow";
 import type { ToolRunContext, ToolExecutionToken, JsonSchemaNode } from "@ankdesh/dsh-tools";
 import { snapshotJsonValue, type JsonValue } from "@ankdesh/dsh-util-values";
@@ -142,7 +142,7 @@ export class SpecFlows {
     if (!this.attached.has(sessionId)) return undefined;
     const binding = this.options.state.getBinding(sessionId);
     const scopeGuidance = binding?.scope === "entity"
-      ? "Edit only the selected Component or Design with flow_edit_spec. For a new top-level Component or Design in this Spec, report that the document conversation is required and end the turn."
+      ? "Edit only the selected Component or Design with flow_edit_spec. For a new top-level Component or Design in this Spec, explain that the designer must open a document-bound conversation and end the turn without asking a question."
       : binding?.scope === "document"
         ? "Use flow_add_component to add a Component to this existing Spec. Use flow_edit_spec for edits to this Spec or its contents."
         : "This conversation can start a Spec when the designer asks for one.";
@@ -258,6 +258,17 @@ export class SpecFlows {
         ? normalizeSpecFormatting(input.context.proposed_changes.operations, input.context.document_id) : undefined;
       const serviceUrl = input.context.service ?? state.getBinding(String(context.sourceSessionId))?.serviceUrl ?? this.options.preferredService;
       const reviewPlan = structuredClone(input.plan);
+      if (isEdit) {
+        const createdDesigns = new Set(proposedOperations?.filter(operation => operation.type === "create_entity"
+          && operation.kind === "design").map(operation => operation.name) ?? []);
+        const componentNames = new Set(reviewPlan.components.map((component: { name: string }) => component.name));
+        // The interface groups describe Components. An empty group for a new
+        // standalone Design duplicates its declaration in the exact edit batch.
+        reviewPlan.interfaces = reviewPlan.interfaces.filter((group: {
+          component: string; ports: unknown[]; parameters: unknown[]; constant_context: string;
+        }) => !createdDesigns.has(group.component) || componentNames.has(group.component)
+          || group.ports.length > 0 || group.parameters.length > 0 || group.constant_context !== "");
+      }
       reviewPlan.clocks_resets = Array.isArray(reviewPlan.clocks_resets) ? reviewPlan.clocks_resets : [];
       reviewPlan.decomposition_rationale ??= isEdit
         ? "Review the exact changes listed in the operation batch."
@@ -352,13 +363,24 @@ export class SpecFlows {
     add("edit_context", object, shape({ session_id: string, context: object }), "read", async (_input, context) => {
       const binding = this.binding(String(context.sourceSessionId));
       const current = await this.contextPages(binding, context);
-      const suppliedRevision = record(flows.get(context.executionId, {
-        kind: "host", sessionId: context.sourceSessionId,
-      }).inputs).base_source_revision_hash;
+      const execution = flows.get(context.executionId, { kind: "host", sessionId: context.sourceSessionId });
+      const suppliedRevision = record(execution.inputs).base_source_revision_hash;
+      const events = this.options.ctx.agents.get(context.sourceSessionId)?.session.snapshotEvents() ?? [];
+      const callIndex = events.findIndex(event => event.type === "tool/call" && event.data.name === "flow_edit_spec"
+        && flowDigest([context.sourceSessionId, event.data.callId]) === execution.startKey);
+      const call = events[callIndex];
+      const precedingEvents = call?.type === "tool/call" ? events.slice(0, callIndex) : [];
+      const turnStart = call?.type === "tool/call" ? precedingEvents.findLastIndex(event =>
+        event.type === "turn/start" && event.data.turn === call.data.turn) : -1;
+      const message = turnStart < 0 ? undefined : precedingEvents.slice(turnStart + 1).findLast(event =>
+        event.type === "user/message" && event.data.source?.kind === "user");
+      const designerRequest = message?.type === "user/message"
+        ? message.data.content.flatMap(item => item.type === "text" ? [item.text] : []).join("\n")
+        : undefined;
       if (suppliedRevision !== undefined && suppliedRevision !== current.source_revision_hash) {
         throw new Error("The Spec changed before the edit flow started. Read the current source revision.");
       }
-      return { session_id: binding.sessionId, context: { ...current, operation_schema: await owners.operationContract(binding, context.signal) } };
+      return { session_id: binding.sessionId, context: { ...current, designer_request: designerRequest ?? null, operation_schema: await owners.operationContract(binding, context.signal) } };
     });
     add("validate_edit", object, shape({ session_id: string, context: object, draft: object, architecture_required: { type: "boolean" } }), "read", async (input, context) => {
       const binding = this.binding(String(context.sourceSessionId));
@@ -366,8 +388,11 @@ export class SpecFlows {
       if (!input.draft.operations.length) throw new Error("The edit draft contains no changes.");
       if (input.draft.operations.some((operation: Record<string, unknown>) => operation.type === "create_entity" && operation.kind !== "design")) throw new Error("Use a dedicated creation flow for new Components.");
       if (input.draft.operations.some((operation: Record<string, unknown>) => operation.type === "create_entity") && binding.scope !== "document") throw new Error("Design creation requires a document-bound Spec conversation.");
-      if (input.draft.base_source_revision_hash !== input.context.source_revision_hash) throw new Error("The draft did not preserve the authored source revision.");
-      const draft = { ...input.draft, assumptions: input.draft.assumptions ?? [],
+      if (input.draft.base_source_revision_hash !== undefined
+        && input.draft.base_source_revision_hash !== input.context.source_revision_hash) {
+        throw new Error("The draft did not preserve the authored source revision.");
+      }
+      const draft = { ...input.draft, base_source_revision_hash: input.context.source_revision_hash, assumptions: input.draft.assumptions ?? [],
         operations: normalizeSpecFormatting(input.draft.operations, binding.documentId) };
       validateServiceOperations(parseServiceOperationContract(input.context.operation_schema), draft.operations);
       return { session_id: binding.sessionId, context: input.context, draft, architecture_required: requiresSpecArchitecture(draft.operations) };

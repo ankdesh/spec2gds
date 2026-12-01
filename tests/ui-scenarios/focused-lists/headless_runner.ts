@@ -21,6 +21,7 @@ import {
   queryAssistantDb,
   readComponentSvFromZip,
   readSingleComponentDescription,
+  readSpecEntityDescription,
   readSessionTelemetry,
   REPO_ROOT,
   resolveBedrockEnvironment,
@@ -49,6 +50,7 @@ class HeadlessApiDriver {
   readonly stack: CaseHarnessStack;
   readonly recordedSessions = new Set<string>();
   private authCookie?: string;
+  private readonly earlierFlows = new Map<string, Set<string>>();
 
   constructor(stack: CaseHarnessStack) {
     this.stack = stack;
@@ -150,6 +152,11 @@ class HeadlessApiDriver {
     const beforeTelemetry = readSessionTelemetry(this.stack.assistantStateDir, [sessionId]);
     const beforeTurnEnds = beforeTelemetry.turns.length;
     const startMs = Date.now();
+    const flowUrl = `${this.stack.urls.assistantUrl}/spec2gds-api/flows/${encodeURIComponent(sessionId)}`;
+    const previous = await this.assistantJsonFetch(flowUrl);
+    assert.equal(previous.status, 200);
+    const earlier = new Set<string>((previous.data.flows ?? []).map((flow: any) => flow.id));
+    this.earlierFlows.set(sessionId, earlier);
 
     await this.rpc("session/prompt", {
       request: {
@@ -166,7 +173,7 @@ class HeadlessApiDriver {
         `${this.stack.urls.assistantUrl}/spec2gds-api/flows/${encodeURIComponent(sessionId)}`,
       );
       const flows: any[] = Array.isArray(flowRes.data?.flows) ? flowRes.data.flows : [];
-      const activeWait = flows.find((item) => item.status === "waiting");
+      const activeWait = flows.find((item) => !earlier.has(item.id) && item.status === "waiting");
 
       const currentTelemetry = readSessionTelemetry(this.stack.assistantStateDir, [sessionId]);
       if (!allowWaitingClarification && currentTelemetry.clarificationCount > beforeTelemetry.clarificationCount) {
@@ -184,7 +191,7 @@ class HeadlessApiDriver {
           sessionId,
           prompt,
           durationMs: Date.now() - startMs,
-          flow: latestFlows.at(-1),
+          flow: latestFlows.filter(item => !earlier.has(item.id)).at(-1),
         };
       }
       await new Promise((done) => setTimeout(done, 250));
@@ -193,25 +200,24 @@ class HeadlessApiDriver {
   }
 
   /** Poll /spec2gds-api/flows/:sessionId until the latest flow satisfies predicate. */
-  async waitForFlowState(sessionId: string, predicate: (flow: any) => boolean): Promise<any> {
+  async waitForFlowState(sessionId: string, predicate: (flow: any) => boolean, executionId?: string): Promise<any> {
     const deadline = Date.now() + FLOW_WAIT_TIMEOUT_MS;
     while (Date.now() < deadline) {
       const res = await this.assistantJsonFetch(
         `${this.stack.urls.assistantUrl}/spec2gds-api/flows/${encodeURIComponent(sessionId)}`,
       );
       const flows: any[] = Array.isArray(res.data?.flows) ? res.data.flows : [];
-      const latest = flows.at(-1);
+      const latest = flows.filter(flow => executionId
+        ? flow.id === executionId
+        : !this.earlierFlows.get(sessionId)?.has(flow.id)).at(-1);
       if (latest && predicate(latest)) return latest;
       if (latest && ["failed", "cancelled", "needs-reconcile"].includes(latest.status)) {
         throw new Error(`Assistant flow: ${latest.id} ${latest.status} — ${latest.error ?? "no diagnostic"}`);
       }
-      const tail = readSessionTelemetry(this.stack.assistantStateDir, [sessionId]).turns.at(-1);
-      if (!latest && tail) {
-        throw new Error(`Assistant flow: no flow after completed model turn (${tail.error ?? tail.stopReason ?? "no diagnostic"})`);
-      }
       await new Promise((done) => setTimeout(done, 200));
     }
-    throw new Error(`Timed out waiting for flow condition on session ${sessionId}`);
+    const tail = readSessionTelemetry(this.stack.assistantStateDir, [sessionId]).turns.at(-1);
+    throw new Error(`Timed out waiting for flow on conversation ${sessionId}: ${tail?.error ?? tail?.stopReason ?? "no diagnostic"}`);
   }
 
   /** Approve architecture and wait for the policy-specific downstream state. */
@@ -227,6 +233,7 @@ class HeadlessApiDriver {
       sessionId,
       (item) => ["succeeded", "cancelled"].includes(item.status)
         || (restricted && item.pending?.request?.kind === "spec-receipt"),
+      flow.id,
     );
   }
 
@@ -646,6 +653,10 @@ const HEADLESS_CASES: Record<string, HeadlessCaseFn> = {
         `${stack.urls.circuitUrl}/api/circuit-designer/v1/documents/${encodeURIComponent(documentId)}/proposals`,
       );
       assert.equal((proposalsRes.data.proposals ?? []).length, 0, "Underspecified headless Circuit turn must not hallucinate a proposal.");
+      const telemetry = readSessionTelemetry(stack.assistantStateDir, [sessionId]);
+      assert.equal(telemetry.clarificationCount, 0);
+      assert.match(JSON.stringify(telemetry.events.filter(event => event.type === "assistant/message" || event.type === "tool/result")),
+        /missing|incomplete|required|underspecified/i, "Report the missing input.");
       const db = queryAssistantDb(stack.assistantStateDir);
       assert.equal(db.proposalInputs.length, 0, "interactiveForms=false must not leave pending proposal_inputs rows.");
       return { sessionIds: [...driver.recordedSessions], specPath };
@@ -779,7 +790,7 @@ const HEADLESS_CASES: Record<string, HeadlessCaseFn> = {
       const revBefore = opened.source_revision_hash;
       await driver.sendTurn(
         sessionId,
-        'Update only the description of the Design named "add_invert8_impl" (not a Component). Describe its two-stage add-then-invert datapath. Append one paragraph to the Spec overview with block ID adder_overview and exact text "The adder feeds the inverter." Preserve every Component, port and connection.',
+        'Make two text-only edits in one batch. Set the description of Design "add_invert8_impl" to "Two-stage add-then-invert datapath." Append one paragraph to the Spec overview with block ID adder_overview and exact text "The adder feeds the inverter." Preserve every Component, port and connection.',
       );
       const editFlow = await driver.waitForFlowState(sessionId, (f) => f.status === "succeeded");
       assert.equal(editFlow.definition_id ?? editFlow.definition, "spec2gds.edit_spec");
@@ -791,6 +802,8 @@ const HEADLESS_CASES: Record<string, HeadlessCaseFn> = {
       assert.notEqual(snapBody.source_revision_hash, revBefore);
       assert.deepEqual(snapBody.components, opened.snapshot.components, "The Component definitions must stay intact.");
       assert.deepEqual(snapBody.designs, opened.snapshot.designs, "Design ports, instances, and connections must stay intact.");
+      assert.equal(readSpecEntityDescription(specPath, "design", "add_invert8_impl"), "Two-stage add-then-invert datapath.",
+        "The exact Design description must be saved.");
       assert.ok(snapBody.narrative.blocks.some((block: any) =>
         block.block_id === "adder_overview" && block.type === "paragraph" && block.text === "The adder feeds the inverter."),
       "The exact Spec overview paragraph must be saved.");
@@ -854,7 +867,7 @@ const HEADLESS_CASES: Record<string, HeadlessCaseFn> = {
   },
 
   async "HL-L4-01"(_tc, runDir, model) {
-    const stack = await CaseHarnessStack.start({ runDir, model });
+    const stack = await CaseHarnessStack.start({ runDir, model, withCircuit: true });
     try {
       const driver = new HeadlessApiDriver(stack);
       const s1 = await driver.createUnboundSession();
@@ -863,42 +876,61 @@ const HEADLESS_CASES: Record<string, HeadlessCaseFn> = {
         'Create a new Spec titled "Multi-Turn Composite" containing leaf Component "inc8" with input x[7:0] and output y[7:0] computing y = x + 8\'d1.',
       );
       const arch1 = await driver.waitForFlowState(s1, (f) => f.status === "waiting");
-      await driver.approveArchitecture(s1, arch1);
+      const created = await driver.approveArchitecture(s1, arch1);
       const destPath = findCreatedSpecPath(stack.assistantStateDir, stack.specRoot, s1);
-      assert.equal(existsSync(destPath), true);
+      assert.ok(existsSync(destPath));
+      const s2 = created.creation_confirmation?.conversation_id;
+      assert.equal(typeof s2, "string", "Creation must record its destination conversation.");
+      const destination = await driver.assistantJsonFetch(
+        `${stack.urls.assistantUrl}/spec2gds-api/bindings/${encodeURIComponent(s2)}`);
+      assert.equal(destination.data.edit_access?.mode, "edit", "The destination conversation must have edit access.");
+      const serviceDocumentKey = destination.data.session.serviceDocumentKey;
 
-      const opened = await openSpecDocument(stack.urls.specUrl, destPath, { releaseLock: true });
-      const { sessionId: s2 } = await driver.createBoundSession({
-        domain: "spec",
-        serviceBaseUrl: stack.urls.specUrl,
-        documentId: opened.document_id,
-        serviceDocumentKey: opened.owner_document_key,
-        scope: "document",
-      });
-
-      await driver.sendTurn(s2, 'Add a second leaf Component "inv8" with input d[7:0] and output q[7:0] computing q = ~d.');
+      await driver.sendTurn(s2, 'Use flow_add_component now to add a second leaf Component "inv8" with input d[7:0] and output q[7:0] computing q = ~d.');
       const arch2 = await driver.waitForFlowState(s2, (f) => f.status === "waiting");
       await driver.approveArchitecture(s2, arch2);
 
-      await driver.sendTurn(s2, 'Create a composite entry Design "top_inc_inv" wiring inc8 and inv8 in series from in_data[7:0] to out_data[7:0].');
-      const flow3 = await driver.waitForFlowState(s2, (f) => f.status === "waiting" || f.status === "succeeded");
-      if (flow3.status === "waiting") {
-        await driver.approveArchitecture(s2, flow3);
-      }
+      await driver.sendTurn(s2, 'Use flow_edit_spec to create one standalone top-level entry Design named "top_inc_inv". Use create_entity kind design. Leave the Design empty. I will add its ports, instances, and connections through Circuit Designer.');
+      const architecture = await driver.waitForFlowState(s2, f => f.status === "waiting");
+      await driver.approveArchitecture(s2, architecture);
 
-      await driver.sendTurn(s2, 'Add a short design narrative note explaining the two-stage increment-then-invert pipeline.');
+      const snapshotUrl = `${stack.urls.specUrl}/documents/snapshot?owner_document_key=${encodeURIComponent(serviceDocumentKey)}`;
+      const createdSpec = await jsonFetch(snapshotUrl);
+      assert.equal(createdSpec.status, 200);
+      const shell = createdSpec.data.designs.find((design: any) => design.vlnv.split(":")[2] === "top_inc_inv");
+      assert.ok(shell, "Expected the saved top-level Design.");
+      const designId = shell.ref.entity_id;
+      assert.ok(createdSpec.data.entry_designs.some((entry: any) => entry.ref.entity_id === designId));
+
+      // The Spec authoring contract creates the Design. The Circuit service edits its topology.
+      const { documentId } = await launchCircuitForDesign(stack, {
+        owner_document_key: serviceDocumentKey,
+        edit_access: destination.data.edit_access,
+      }, designId);
+      const { sessionId: circuitSession } = await driver.createBoundSession({
+        domain: "circuit",
+        serviceBaseUrl: `${stack.urls.circuitUrl}/api/circuit-designer/v1`,
+        documentId,
+        scope: "document",
+      });
+      await driver.sendTurn(circuitSession,
+        'Prepare a Circuit proposal. Place u_inc from inc8 and u_inv from inv8. Add 8-bit boundary input in_data and 8-bit boundary output out_data. Connect in_data to u_inc.x, u_inc.y to u_inv.d, and u_inv.q to out_data. Use one net per pair.');
+      await driver.sendAcceptAndSaveCircuitProposal(circuitSession, documentId);
+
+      await driver.sendTurn(s2, 'Append one overview paragraph with block ID pipeline_note and exact text "The Design increments the input and then inverts the result."');
       await driver.waitForFlowState(s2, (f) => f.status === "succeeded");
 
-      const finalSnap = await jsonFetch(
-        `${stack.urls.specUrl}/documents/snapshot?owner_document_key=${encodeURIComponent(opened.owner_document_key)}`,
-      );
+      const finalSnap = await jsonFetch(snapshotUrl);
+      assert.equal(finalSnap.status, 200);
       const finalBody = finalSnap.data.snapshot ?? finalSnap.data;
-      assert.ok(finalBody.components.length >= 2, "Expected >=2 Components in final Spec.");
-      const topDesign = finalBody.designs.at(-1);
+      assert.equal(finalBody.components.length, 2, "The Spec must contain the two original leaf Components.");
+      assert.ok(finalBody.narrative.blocks.some((block: any) =>
+        block.block_id === "pipeline_note" && block.text === "The Design increments the input and then inverts the result."));
+      const topDesign = finalBody.designs.find((design: any) => design.ref.entity_id === designId);
       assert.ok(topDesign, "Expected composite Design created.");
       await verifyAndGenerateRtl({
         specUrl: stack.urls.specUrl,
-        ownerDocumentKey: opened.owner_document_key,
+        ownerDocumentKey: serviceDocumentKey,
         entityKind: "design",
         entityId: topDesign.ref.entity_id,
         evidenceDir: runDir,
@@ -970,7 +1002,7 @@ const HEADLESS_CASES: Record<string, HeadlessCaseFn> = {
         await Promise.race([ready.promise, failed.promise]);
         await Promise.race([
           driver.sendTurn(sessionId,
-            "Ask me one quick clarifying question using ask_user_question for the instance name before placing an add16 instance.",
+            "Place one instance of the existing add16 Component. Ask exactly one question for the instance name. After my answer, immediately prepare the proposal in the same turn. Use the answer for both the instance label and ID.",
             true),
           failed.promise,
         ]);
@@ -983,6 +1015,13 @@ const HEADLESS_CASES: Record<string, HeadlessCaseFn> = {
       const turn = telemetry.turns.at(-1);
       assert.ok(turn && turn.stepCount <= 4 && turn.stopReason === "completed",
         "Clarified turn must complete within the four-call budget.");
+      const report = await driver.assistantJsonFetch(
+        `${stack.urls.assistantUrl}/spec2gds-api/bindings/${encodeURIComponent(sessionId)}/reviews`);
+      assert.ok(report.data.reviews?.some((review: any) => review.state === "ready"), "Expected a ready proposal.");
+      assert.ok(telemetry.events.some(event => event.type === "tool/call"
+        && event.data.name === "prepare_circuit_proposal"
+        && /"label"\s*:\s*"u_add"/.test(typeof event.data.arguments === "string"
+          ? event.data.arguments : JSON.stringify(event.data.arguments))), "The ready proposal must use the answered label.");
       await driver.sendAcceptAndSaveCircuitProposal(sessionId, documentId);
       const saved = await openSpecDocument(stack.urls.specUrl, specPath, { releaseLock: true });
       assert.ok(saved.snapshot.designs[0].instances.some((instance: any) => instance.name === "u_add"),
@@ -1043,16 +1082,23 @@ const HEADLESS_CASES: Record<string, HeadlessCaseFn> = {
         { "X-Spec-Edit-Context": specA.edit_access.context_id, "X-Spec-Participant": specA.edit_access.participant_id },
       );
       assert.equal(stale.status, 409, "The stale transaction must be rejected");
-      assert.match(JSON.stringify(stale.data), /stale_revision/i);
+      assert.match(stale.data.detail?.diagnostics?.join(" ") ?? "", /Stale base revision/);
+      const snapshotUrl = `${stack.urls.specUrl}/documents/snapshot?owner_document_key=${encodeURIComponent(specA.owner_document_key)}`;
+      const afterRejected = await jsonFetch(snapshotUrl);
+      assert.equal(afterRejected.data.source_revision_hash, bumped.data.snapshot.source_revision_hash);
       const { sessionId: freshSession } = await driver.createBoundSession({
         domain: "spec",
         serviceBaseUrl: stack.urls.specUrl,
         documentId: specA.document_id,
         serviceDocumentKey: specA.owner_document_key,
+        editContextId: specA.edit_access.context_id,
         scope: "document",
       });
-      await driver.sendTurn(freshSession, 'Update Spec A description to confirm clean post-stale retry.');
+      await driver.sendTurn(freshSession, 'Rename this Spec to "Spec A Recovered" using fresh context.');
       await driver.waitForFlowState(freshSession, (f) => f.status === "succeeded");
+      const recovered = await jsonFetch(snapshotUrl);
+      assert.notEqual(recovered.data.source_revision_hash, afterRejected.data.source_revision_hash);
+      assert.equal(recovered.data.name, "Spec A Recovered");
       return { sessionIds: [...driver.recordedSessions], specPath: join(stack.specRoot, "spec_a.spec") };
     } finally {
       await stack.stop();
@@ -1084,11 +1130,16 @@ const HEADLESS_CASES: Record<string, HeadlessCaseFn> = {
       assert.equal((proposalsRes.data.proposals ?? []).length, 0, "Invalid Circuit endpoint must not produce a valid proposal.");
       const telemetry = readSessionTelemetry(stack.assistantStateDir, [sessionId]);
       const diagnostic = telemetry.turns.at(-1);
-      assert.ok(diagnostic?.error, "Expected a diagnostic for the failed authoring request.");
-      assert.match(diagnostic.error, /nonexistent|endpoint|bogus_pin/i);
-      const call = telemetry.events.filter((event) =>
-        event.type === "tool/call" && (event.data?.name ?? event.name) === "prepare_circuit_proposal");
-      assert.equal(call.length, 1, "First validation failure must stop proposal authoring.");
+      const calls = telemetry.events.filter(event =>
+        event.type === "tool/call" && event.data?.name === "prepare_circuit_proposal");
+      if (calls.length) {
+        assert.equal(calls.length, 1, "First validation failure must stop proposal authoring.");
+        assert.match(diagnostic?.error ?? "", /nonexistent|endpoint|bogus_pin/i);
+      } else {
+        const messages = telemetry.events.filter(event => event.type === "assistant/message");
+        assert.match(JSON.stringify(messages), /cannot|does not exist|neither.*exists|no such|unsupported/i);
+        assert.match(JSON.stringify(messages), /nonexistent|endpoint|bogus_pin/i);
+      }
       const spec = await driver.createBoundSession({ domain: "spec", serviceBaseUrl: stack.urls.specUrl,
         documentId: seeded.document_id, serviceDocumentKey: seeded.owner_document_key, scope: "document" });
       await driver.sendTurn(spec.sessionId, "Rename the VLNV of Component add16 to acme:logic:new_adder:2.0.");

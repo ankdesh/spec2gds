@@ -395,6 +395,7 @@ export function apply(ctx: AppContext, rawConfig: Record<string, unknown>): void
 
   ctx.on("agent/created", async ({ agent }: { agent: ProductAgent }) => {
     await ready;
+    if (!config.interactiveForms) (agent as unknown as Agent).ctx.tools.restrict({ deny: ["ask_user_question"] });
     if (legacyExecutions.has(String(agent.id))) return;
     let binding = state.getBinding(String(agent.id));
     const parentSession = agent.session?.header.parentSession;
@@ -453,7 +454,7 @@ export function apply(ctx: AppContext, rawConfig: Record<string, unknown>): void
       return source?.type === "tool/call"
         && /^(?:get_bound_context|prepare_circuit_proposal|flow_(?:edit_spec|architecture|add_component|component_content|create_spec_with_component|create_empty_spec))$/.test(source.data.name);
     });
-    if (productCall && event.data.message.content.some(focusedToolValidationFailed)) {
+    if (productCall && focusedToolValidationFailed(event.data.message)) {
       focusedValidationFailures.set(String(session.id), Number(event.data.turn));
     }
   });

@@ -325,6 +325,7 @@ window.__ModuleLoader__.load({ id: "@spec2gds/harness-web", factory: (require) =
     else if (workspace && ctx.sessions.refresh) await ctx.workspaces.create({ path: descriptor.path });
     await ctx.sessions.refresh?.();
     ctx.uiWorkspace.openSession(sessionId);
+    return sessionId;
   }
 
   function resultContentValue(content) {
@@ -838,6 +839,11 @@ window.__ModuleLoader__.load({ id: "@spec2gds/harness-web", factory: (require) =
   }
 
   function SourceNameDock({ sessionId, onSourceNamed }) {
+    React.useEffect(() => {
+      if (document.documentElement?.dataset.spec2gdsLaunch === "ready") {
+        history.replaceState({ ...history.state, spec2gdsSessionId: sessionId }, "");
+      }
+    }, [sessionId]);
     const [source, setSource] = React.useState(null);
     React.useEffect(() => {
       let disposed = false;
@@ -1030,16 +1036,30 @@ window.__ModuleLoader__.load({ id: "@spec2gds/harness-web", factory: (require) =
     const params = new URLSearchParams(location.search);
     const launch = new URLSearchParams(location.hash.replace(/^#/, ""));
     if (document.documentElement) document.documentElement.dataset.spec2gdsLaunch = "ready";
-    const sessionId = params.get("spec2gds_session") || launch.get("spec2gds_session");
+    const launchSessionId = params.get("spec2gds_session") || launch.get("spec2gds_session");
+    const sessionId = launchSessionId || globalThis.history?.state?.spec2gdsSessionId;
     const unbound = launch.get("spec2gds_unbound") === "1";
     if (sessionId || unbound) {
       if (document.documentElement) document.documentElement.dataset.spec2gdsLaunch = "pending";
       params.delete("spec2gds_session");
-      history.replaceState(null, "", `${location.pathname}${params.size ? `?${params}` : ""}`);
       queueMicrotask(async () => {
         try {
-          if (sessionId) await createBoundSession(ctx, await api(`/bindings/${encodeURIComponent(sessionId)}`));
-          else await createUnboundSession(ctx);
+          let selectedId = sessionId;
+          if (sessionId) {
+            const reservation = await api(`/bindings/${encodeURIComponent(sessionId)}${launchSessionId ? "" : "?optional=true"}`);
+            if (!reservation.session) {
+              await ctx.sessions.refresh?.();
+              ctx.uiWorkspace.openSession(sessionId);
+            } else if (reservation.session.status === "active") {
+              await ensureWorkspace(ctx, { path: reservation.session.workspacePath, title: reservation.session.workspaceTitle });
+              await ctx.sessions.refresh?.();
+              ctx.uiWorkspace.openSession(sessionId);
+            } else {
+              await createBoundSession(ctx, reservation);
+            }
+          } else selectedId = await createUnboundSession(ctx);
+          history.replaceState({ ...history.state, spec2gdsSessionId: selectedId }, "",
+            `${location.pathname}${params.size ? `?${params}` : ""}`);
           if (document.documentElement) document.documentElement.dataset.spec2gdsLaunch = "ready";
         }
         catch (error) {

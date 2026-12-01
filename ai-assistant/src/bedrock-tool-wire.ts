@@ -87,6 +87,26 @@ function circuitOperationList(text: string): unknown[] | undefined {
   return list;
 }
 
+function architectureWireFields(value: Record<string, unknown>, schema: unknown): boolean {
+  const fields = properties(schema);
+  if (!fields.components || !fields.interfaces || Object.hasOwn(value, "components")
+    || typeof value.component !== "string" || !Array.isArray(value.interfaces) || value.interfaces.length !== 1) return false;
+  const components = jsonArray(value.component);
+  const group = value.interfaces[0];
+  if (!components || components.length !== 1 || !isRecord(components[0]) || !isRecord(group)
+    || typeof components[0].name !== "string" || components[0].name !== group.component
+    || Object.hasOwn(group, "constant_context") || typeof value.constant_context !== "string") return false;
+  const constantContext = value.constant_context === '""' ? "" : value.constant_context;
+  const candidate = { ...value, components, interfaces: [{ ...group, constant_context: constantContext }] };
+  delete (candidate as Record<string, unknown>).component;
+  delete (candidate as Record<string, unknown>).constant_context;
+  if (validateJsonSchemaValue(schema as JsonSchemaNode, candidate).length) return false;
+  delete value.component;
+  delete value.constant_context;
+  Object.assign(value, candidate);
+  return true;
+}
+
 function selectedPayload(tool: ToolSchema): { schema: unknown; nested: boolean } | undefined {
   if (tool.name === "prepare_circuit_proposal" || tool.name === "get_bound_context") return { schema: tool.parameters, nested: false };
   if (tool.name === "structured_output") {
@@ -97,7 +117,7 @@ function selectedPayload(tool: ToolSchema): { schema: unknown; nested: boolean }
   return undefined;
 }
 
-function circuitWireFields(value: Record<string, unknown>): boolean {
+function circuitWireFields(value: Record<string, unknown>, schema: unknown): boolean {
   let changed = false;
   // Bedrock can omit these redundant fields even when it describes a supported batch.
   if (!Object.hasOwn(value, "title") && typeof value.summary === "string" && value.summary.trim()) {
@@ -105,6 +125,19 @@ function circuitWireFields(value: Record<string, unknown>): boolean {
     changed = true;
   }
   if (!Array.isArray(value.operations)) return changed;
+  if (properties(schema).title && properties(schema).summary
+    && value.supported === true && value.operations.length && value.operations.every(operation =>
+    isRecord(operation) && typeof operation.type === "string" && /^[a-z_]+$/.test(operation.type))) {
+    if (!Object.hasOwn(value, "summary")) {
+      const types = [...new Set(value.operations.map(operation => operation.type.replaceAll("_", " ")))];
+      value.summary = types.join(", ");
+      changed = true;
+    }
+    if (!Object.hasOwn(value, "title")) {
+      value.title = "Circuit proposal";
+      changed = true;
+    }
+  }
   if (value.supported !== false && value.operations.length > 0
     && typeof value.unsupported_reason === "string" && value.unsupported_reason.trim() === "null") {
     value.unsupported_reason = null;
@@ -194,7 +227,7 @@ export async function* bedrockToolWire(
           yield chunk;
           continue;
         }
-        if (circuit && parsed) circuitWireFields(parsed);
+        if (circuit && parsed) circuitWireFields(parsed, textTool.parameters);
         const schema = textTool.parameters as JsonSchemaNode;
         const wrapped = !circuit && parsed && !Object.hasOwn(parsed, "value") && Object.hasOwn(properties(schema), "value")
           ? { value: parsed } : undefined;
@@ -231,7 +264,8 @@ export async function* bedrockToolWire(
         value[field] = decoded;
         changed = true;
       }
-      if (chunk.block.name === "prepare_circuit_proposal" && circuitWireFields(value)) changed = true;
+      if (chunk.block.name === "prepare_circuit_proposal" && circuitWireFields(value, selected?.schema)) changed = true;
+      if (chunk.block.name === "structured_output" && architectureWireFields(value, selected?.schema)) changed = true;
       if (chunk.block.name === "get_bound_context") {
         if (value.cursor === null) { delete value.cursor; changed = true; }
         if (Array.isArray(value.entity_ids) && value.entity_ids.length === 0) {

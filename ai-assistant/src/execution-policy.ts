@@ -52,7 +52,7 @@ export function proposalExecutionDenial(state: EventSystemSnapshot, member: stri
 
 /** Stops in-turn repair after a product tool rejects input or a preview. */
 export function focusedToolValidationFailed(block: unknown): boolean {
-  if (!isRecord(block) || block.type !== "tool-result" || !Array.isArray(block.content)) return false;
+  if (!isRecord(block) || !Array.isArray(block.content)) return false;
   for (const item of block.content) {
     if (!isRecord(item) || item.type !== "text" || typeof item.text !== "string") continue;
     if (block.isError === true && /missing required|must be|invalid (?:json|argument)|unexpected property|not a declared property|must match exactly one oneOf branch|Context cursor is stale/i.test(item.text)) return true;

@@ -35,7 +35,7 @@ test("a new source observation requires its own causal reviewer result", () => {
 });
 
 test("Circuit validation failures stop the turn while a clarification can resume", () => {
-  const result = (text: string, isError = false) => ({ type: "tool-result", isError, content: [{ type: "text", text }] });
+  const result = (text: string, isError = false) => ({ role: "tool", isError, content: [{ type: "text", text }] });
   assert.equal(focusedToolValidationFailed(result('Error: missing required property "supported"', true)), true);
   assert.equal(focusedToolValidationFailed(result('Error: "assumptions" must be an array', true)), true);
   assert.equal(focusedToolValidationFailed(result('Error: "inputs.base_source_revision_hash" is not a declared property', true)), true);

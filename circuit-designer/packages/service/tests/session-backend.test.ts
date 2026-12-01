@@ -55,6 +55,25 @@ describe("ephemeral circuit session backend", () => {
     expect((await backend.preview("fixture_simple", { ...batch, request_id: "other" })).status).toBe("conflict");
   });
 
+  it("rejects a proposal preview for a missing endpoint without changing the Circuit", async () => {
+    const document = simpleDocumentFixture();
+    const backend = new EphemeralCircuitSessionBackend({ documents: [document] });
+    const before = await backend.get(document.document_id);
+    const rejected = await backend.preview(document.document_id, {
+      request_id: "invalid-endpoint",
+      expected_revision: before.revision,
+      operations: [{
+        operation_id: "connect_missing",
+        type: "connect_endpoint",
+        net_id: before.document.design.nets[0].id,
+        endpoint: { kind: "instance", instance_id: "missing_instance", terminal_id: "bogus_pin" },
+      }],
+    });
+    expect(rejected.status).toBe("rejected");
+    expect(rejected.diagnostics.some(item => item.severity === "error" && /missing_instance|bogus_pin/.test(item.message))).toBe(true);
+    expect((await backend.get(document.document_id))).toEqual(before);
+  });
+
   it("allows a draft owner to save and rejects other commits while locked", async () => {
     const backend = new EphemeralCircuitSessionBackend({ documents: [simpleDocumentFixture()] });
     const lease = await backend.acquireLease("fixture_simple", "canvas");

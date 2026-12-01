@@ -61,9 +61,9 @@ test("browser plugin creates and opens the requested unbound session", async () 
       rename: async () => { throw new Error("unexpected workspace rename"); },
     },
   });
-  assert.equal(replaced, "/");
   assert.equal(microtasks.length, 2);
   for (const task of microtasks) await task();
+  assert.equal(replaced, "/");
   assert.equal(JSON.stringify(created), JSON.stringify([{ agentPreset: "focused" }]));
   assert.deepEqual(opened, ["unbound-session"]);
 });
@@ -233,6 +233,7 @@ test("browser plugin owns New Session and consumes launch data from the fragment
   let proposalDefinition: any;
   let proposalTail: Record<string, any> | undefined;
   let replaced = "";
+  let reloading = false;
   const created: unknown[] = [];
   const opened: unknown[] = [];
   const renamed: unknown[] = [];
@@ -246,7 +247,10 @@ test("browser plugin owns New Session and consumes launch data from the fragment
       search: "",
       hash: "#spec2gds_session=bound-session",
     },
-    history: { replaceState: (_state: unknown, _title: string, url: string) => { replaced = url; } },
+    history: {
+      state: null as unknown,
+      replaceState(state: unknown, _title: string, url: string) { this.state = state; replaced = url; },
+    },
     document: {
       title: "",
       createElement: () => ({ dataset: {}, textContent: "" }),
@@ -254,8 +258,8 @@ test("browser plugin owns New Session and consumes launch data from the fragment
     },
     fetch: async (url: string) => ({ ok: true, json: async () => {
       if (url === "/spec2gds-api/workspaces") return { workspaces: [] };
-      if (url === "/spec2gds-api/bindings/bound-session") return { session: {
-        sessionId: "bound-session", preset: "focused", workspaceKey: "workspace-1", workspaceTitle: "Bound design",
+      if (url.startsWith("/spec2gds-api/bindings/bound-session") && !url.endsWith("/activate")) return { session: {
+        sessionId: "bound-session", status: reloading ? "active" : "creating", preset: "focused", workspaceKey: "workspace-1", workspaceTitle: "Bound design",
         workspacePath: "/tmp/bound-design", workspaceDomain: "spec",
         workspaceServiceUrl: "http://127.0.0.1:6010", workspaceDocumentId: "doc-1",
       } };
@@ -273,7 +277,7 @@ test("browser plugin owns New Session and consumes launch data from the fragment
     assert.equal(name, "react");
     return { createElement: () => null };
   });
-  plugin.apply({
+  const harness = {
     uiSession: { registerNewSessionHandler: (handler: Record<string, unknown>) => { newSessionHandler = handler; } },
     uiConversation: { events: { register: (value: unknown) => { proposalDefinition = value; } } },
     slots: {
@@ -298,20 +302,30 @@ test("browser plugin owns New Session and consumes launch data from the fragment
         return { workspaceId: "workspace-1", title, path: "/tmp/bound-design" };
       },
     },
-  });
+  };
+  plugin.apply(harness);
 
   assert.equal(newSessionHandler?.id, "spec2gds");
   assert.equal(newSessionHandler?.priority, -100);
   assert.equal(context.document.title, "spec2hw Assistant");
   assert.equal(proposalDefinition.kind, "spec2gds-proposal-reviews");
   assert.equal(proposalTail?.options.name, "conversation.chat.turnTail");
-  assert.equal(replaced, "/");
   assert.equal(microtasks.length, 2);
   for (const task of microtasks) await task();
+  assert.equal(replaced, "/");
   await new Promise(resolvePromise => setImmediate(resolvePromise));
   assert.deepEqual(renamed, ["Bound design", "Bound design 2"]);
   assert.equal(JSON.stringify(created), JSON.stringify([{ sessionId: "bound-session", workspaceId: "workspace-1", agentPreset: "focused" }]));
   assert.deepEqual(opened, ["bound-session"]);
+
+  assert.equal(JSON.stringify(context.history.state), JSON.stringify({ spec2gdsSessionId: "bound-session" }));
+  reloading = true;
+  context.location.hash = "";
+  microtasks.length = 0;
+  plugin.apply(harness);
+  for (const task of microtasks) await task();
+  assert.equal(created.length, 1, "Reload must reuse the original native conversation.");
+  assert.deepEqual(opened, ["bound-session", "bound-session"]);
 
   const turnStart = { type: "turn/start", seq: 1, data: { turn: 4 } };
   let proposalState = proposalDefinition.start({}, { event: turnStart });
