@@ -48,6 +48,7 @@ export interface ServiceUrls {
 export interface ManagedProcess {
   readonly name: string;
   readonly pid: number;
+  authenticatedEntryUrl(): string | undefined;
   stop(): Promise<void>;
 }
 
@@ -282,7 +283,7 @@ async function pollUntilReady(url: string, label: string, child: ChildProcess): 
     }
     try {
       const response = await fetch(url);
-      if (response.ok) return;
+      if (response.ok || (options.allowUnauthorized === true && response.status === 401)) return;
       lastError = `HTTP ${response.status}`;
     } catch (err) {
       lastError = err instanceof Error ? err.message : String(err);
@@ -307,11 +308,20 @@ function spawnServiceProcess(
     detached: true,
     stdio: ["ignore", "pipe", "pipe"],
   });
+  let pending = "";
+  let entryUrl: string | undefined;
   const append = (chunk: Buffer): void => {
-    try {
-      appendFileSync(logPath, chunk);
-    } catch {
-      // Ignore write errors during teardown
+    pending += chunk.toString("utf8");
+    const lines = pending.split("\n");
+    pending = lines.pop() ?? "";
+    for (const line of lines) {
+      const match = line.match(/dsh web:\s+(https?:\/\/\S+)/);
+      if (match) entryUrl = match[1];
+      try {
+        appendFileSync(logPath, line.replace(/([?&]token=)[^\s&#]+/g, "$1[REDACTED]") + "\n");
+      } catch {
+        // Ignore write errors during teardown
+      }
     }
   };
   child.stdout?.on("data", append);
@@ -320,6 +330,7 @@ function spawnServiceProcess(
   return {
     name,
     pid: child.pid ?? -1,
+    authenticatedEntryUrl: () => entryUrl,
     async stop(): Promise<void> {
       if (child.exitCode !== null || child.signalCode !== null) return;
       await new Promise<void>((resolveStop) => {
@@ -362,6 +373,7 @@ export class CaseHarnessStack {
 
   private specProc?: ManagedProcess;
   private assistantProc?: ManagedProcess;
+  assistantCookie?: string;
   private circuitProc?: ManagedProcess;
   private circuitUiProc?: ManagedProcess;
   private readonly specPort: number;
@@ -582,8 +594,20 @@ export class CaseHarnessStack {
       "AI Assistant",
       join(this.logsDir, "ai-assistant.log"),
       this.assistantProc,
+      { allowUnauthorized: true },
     );
-    const readyRes = await fetch(`${this.urls.assistantUrl}/readyz`);
+    const entryDeadline = Date.now() + 30_000;
+    while (!this.assistantProc.authenticatedEntryUrl() && Date.now() < entryDeadline) {
+      await new Promise((done) => setTimeout(done, POLL_INTERVAL_MS));
+    }
+    const entryUrl = this.assistantProc.authenticatedEntryUrl();
+    assert.ok(entryUrl, "DSH did not publish its signed browser entry URL");
+    const login = await fetch(entryUrl, { redirect: "manual" });
+    assert.equal(login.status, 303, "DSH must exchange its signed browser entry URL for a session cookie");
+    const cookie = (login.headers.getSetCookie?.()[0] ?? login.headers.get("set-cookie"))?.split(";", 1)[0];
+    assert.ok(cookie, "Authenticated DSH entry must issue a browser session cookie");
+    this.assistantCookie = cookie;
+    const readyRes = await fetch(`${this.urls.assistantUrl}/readyz`, { headers: { cookie } });
     const ready = (await readyRes.json()) as {
       status?: string;
       modelConfigured?: boolean;
@@ -631,13 +655,14 @@ async function pollUntilReadyWithLog(
   label: string,
   logPath: string,
   proc: ManagedProcess,
+  options: { allowUnauthorized?: boolean } = {},
 ): Promise<void> {
   const deadline = Date.now() + READY_POLL_TIMEOUT_MS;
   let lastError = "";
   while (Date.now() < deadline) {
     try {
       const response = await fetch(url);
-      if (response.ok) return;
+      if (response.ok || (options.allowUnauthorized === true && response.status === 401)) return;
       lastError = `HTTP ${response.status}`;
     } catch (err) {
       lastError = err instanceof Error ? err.message : String(err);
@@ -676,6 +701,19 @@ export async function jsonFetch<T = any>(
     data = { raw: text };
   }
   return { status: response.status, data };
+}
+
+/** Call the protected Assistant product API with the harness DSH cookie. */
+export async function assistantJsonFetch<T = any>(
+  stack: CaseHarnessStack,
+  url: string,
+  body?: unknown,
+): Promise<{ status: number; data: T }> {
+  assert.ok(stack.assistantCookie, "DSH did not issue a browser session cookie");
+  return jsonFetch(url, body, {
+    Cookie: stack.assistantCookie,
+    Origin: stack.urls.assistantUrl,
+  });
 }
 
 /** Copy a tracked sample .spec into the isolated run workspace so originals stay untouched. */
@@ -1035,7 +1073,7 @@ export function readSessionTelemetry(stateDir: string, sessionIds: readonly stri
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const full = join(dir, entry.name);
       if (entry.isDirectory()) scan(full);
-      else if (/^session\.v3\.jsonl(?:\.zstd)?$/.test(entry.name)) {
+      else if (/^session\.v[34]\.jsonl(?:\.zstd)?$/.test(entry.name)) {
         if (sessionIds.length === 0 || sessionIds.some((id) => entry.name.includes(id) || full.includes(id))) {
           matchingFiles.push(full);
         }
@@ -1092,6 +1130,12 @@ export function readSessionTelemetry(stateDir: string, sessionIds: readonly stri
       turnOut = 0;
       turnErr = undefined;
       toolArgumentFailure = false;
+    } else if (type === "user/message") {
+      const content = event.data?.content;
+      if (Array.isArray(content)) {
+        const text = content.filter((item: any) => item?.type === "text").map((item: any) => item.text ?? "").join("\n");
+        if (text) currentPrompt = text;
+      }
     } else if (type === "llm/request" || type === "step/start") {
       turnSteps += 1;
       totalSteps += 1;

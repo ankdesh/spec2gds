@@ -159,8 +159,8 @@ function toolForStructuredText(options: GenerateOptions): ToolSchema | undefined
   const circuit = tools.find(tool => tool.name === "prepare_circuit_proposal");
   const read = options.messages.at(-2)?.content.find(block => block.type === "tool-call" && block.name === "get_bound_context");
   if (read?.type !== "tool-call") return undefined;
-  const observed = options.messages.at(-1)?.content.some(block =>
-    block.type === "tool-result" && !block.isError && block.toolCallId === read.id);
+  const lastMessage = options.messages.at(-1);
+  const observed = lastMessage?.role === "tool" && !lastMessage.isError && lastMessage.toolCallId === read.id;
   return observed ? circuit : undefined;
 }
 

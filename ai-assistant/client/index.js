@@ -281,7 +281,7 @@ window.__ModuleLoader__.load({ id: "@spec2gds/harness-web", factory: (require) =
       const descriptor = (await api("/workspaces")).unbound_workspace;
       const workspace = await ensureWorkspace(ctx, descriptor);
       const id = await ctx.sessions.create({ workspaceId: workspace.workspaceId, agentPreset: reservation.flowStart.preset });
-      ctx.sessions.open(id);
+      ctx.uiWorkspace.openSession(id);
       await api("/flow-runs/start", { sessionId: id, toolName: reservation.flowStart.toolName, inputs: reservation.flowStart.inputs, requestId: crypto.randomUUID() });
       return id;
     }
@@ -307,7 +307,7 @@ window.__ModuleLoader__.load({ id: "@spec2gds/harness-web", factory: (require) =
       if (ctx.workspaces.refresh) await ctx.workspaces.refresh();
       else if (ctx.sessions.refresh) await ctx.workspaces.create({ path: descriptor.path });
       await ctx.sessions.refresh?.();
-      if (options.open !== false) ctx.sessions.open(createdId);
+      if (options.open !== false) ctx.uiWorkspace.openSession(createdId);
       return createdId;
     } catch (error) {
       if (!options.preserveReservation) await api(`/bindings/${encodeURIComponent(id)}/abandon`, {}).catch(() => undefined);
@@ -324,7 +324,7 @@ window.__ModuleLoader__.load({ id: "@spec2gds/harness-web", factory: (require) =
     if (ctx.workspaces.refresh) await ctx.workspaces.refresh();
     else if (workspace && ctx.sessions.refresh) await ctx.workspaces.create({ path: descriptor.path });
     await ctx.sessions.refresh?.();
-    ctx.sessions.open(sessionId);
+    ctx.uiWorkspace.openSession(sessionId);
   }
 
   function resultContentValue(content) {
@@ -721,6 +721,7 @@ window.__ModuleLoader__.load({ id: "@spec2gds/harness-web", factory: (require) =
   }
 
   function ProposalReviewTail({ matched, inputActions, sessionId }) {
+    if (!matched) return null;
     if (matched.flowExecutionId) return h(FlowPresentationView, { executionId: matched.flowExecutionId, sessionId, key: `${sessionId}:${matched.flowExecutionId}` });
     if (matched.reviewReference || matched.recoverCall) return h(StoredReviewCard, {
       reference: matched.reviewReference, sessionId, callId: matched.callId });
@@ -939,6 +940,33 @@ window.__ModuleLoader__.load({ id: "@spec2gds/harness-web", factory: (require) =
 
   function FlowApprovalDock(props) { return h(FlowPresentationView, { ...props, dock: true, key: props.sessionId }); }
 
+  function ProposalApprovalDock({ sessionId }) {
+    const [reviews, setReviews] = React.useState([]);
+    const [error, setError] = React.useState("");
+    React.useEffect(() => {
+      if (!sessionId) { setReviews([]); return; }
+      let mounted = true, loading = false;
+      async function load() {
+        if (loading) return;
+        loading = true;
+        try {
+          const result = await api(`/bindings/${encodeURIComponent(sessionId)}/reviews`);
+          if (mounted) {
+            setReviews((result.reviews || []).filter(review => !["applied", "discarded"].includes(review.state)));
+            setError("");
+          }
+        } catch (caught) { if (mounted) setError(readableError(caught)); }
+        finally { loading = false; }
+      }
+      void load();
+      const timer = setInterval(() => void load(), 2000);
+      return () => { mounted = false; clearInterval(timer); };
+    }, [sessionId]);
+    if (reviews.length) return h("section", { className: "s2g-proposal-approval-dock", "aria-label": "Proposal reviews" },
+      reviews.map(review => h(ReviewCard, { key: review.proposalId, review })));
+    return error ? h("p", { role: "alert" }, error) : null;
+  }
+
   const toolActions = {
     get_bound_context: ["Reading the source", "Source read"], prepare_circuit_proposal: ["Preparing Circuit changes", "Circuit changes prepared"],
     structured_output: ["Preparing content", "Content prepared"], get_event_system: ["Checking progress", "Progress checked"],
@@ -957,7 +985,7 @@ window.__ModuleLoader__.load({ id: "@spec2gds/harness-web", factory: (require) =
   function BrandMark() { return h("span", { className: "s2g-mark" }, "S2H"); }
   function BrandName() { return h("span", { className: "s2g-brand" }, "spec2hw AI Assistant"); }
 
-  module.exports.inject = ["slots", "uiConversation", "uiSession", "sessions", "workspaces"];
+  module.exports.inject = ["slots", "uiConversation", "uiSession", "sessions", "uiWorkspace", "workspaces"];
   module.exports.apply = function apply(ctx) {
     if (document.documentElement) document.documentElement.dataset.spec2gdsUi = "true";
     const setProductTitle = () => {
@@ -968,7 +996,7 @@ window.__ModuleLoader__.load({ id: "@spec2gds/harness-web", factory: (require) =
       const titleObserver = new MutationObserver(setProductTitle);
       titleObserver.observe(document.head, { childList: true, subtree: true, characterData: true });
     }
-    openNativeSession = id => ctx.sessions.open(id);
+    openNativeSession = id => ctx.uiWorkspace.openSession(id);
     ctx.uiSession.registerNewSessionHandler({ id: "spec2gds", priority: -100, async handle(intent) {
       let workspace;
       if (intent?.source === "workspace") {
@@ -985,12 +1013,13 @@ window.__ModuleLoader__.load({ id: "@spec2gds/harness-web", factory: (require) =
     ctx.slots.inject("sidebar.brand.name", () => ctx.slots.register({ name: "sidebar.brand.name" }, BrandName));
     ctx.slots.inject("conversation.input.dock", () => ctx.slots.register({ name: "conversation.input.dock", id: "source-name", order: 10 }, props => h(SourceNameDock, { ...props, key: props.sessionId, onSourceNamed: source => ensureWorkspace(ctx, { path: source.workspacePath, title: source.workspaceTitle }) })));
     ctx.slots.inject("conversation.input.dock", () => ctx.slots.register({ name: "conversation.input.dock", id: "execution", order: 11 }, props => h(ExecutionDock, { ...props, key: props.sessionId })));
+    ctx.slots.inject("conversation.input.dock", () => ctx.slots.register({ name: "conversation.input.dock", id: "proposal-approvals", order: 12 }, props => h(ProposalApprovalDock, { ...props, key: props.sessionId })));
     ctx.slots.inject("conversation.input.dock", () => ctx.slots.register({ name: "conversation.input.dock", id: "flow-approvals", order: 13 }, FlowApprovalDock));
     ctx.slots.inject("conversation.composer.dock", () => ctx.slots.register({ name: "conversation.composer.dock", id: "stats", priority: -100 }, () => null));
     for (const key of ["system-prompt", "context"]) ctx.slots.inject("conversation.chat.node", () => ctx.slots.register({ name: "conversation.chat.node", key, priority: -100 }, () => null));
     for (const key of [...flowToolNames, ...Object.keys(toolActions)]) ctx.slots.inject("tool.call.toolview", () => ctx.slots.register({ name: "tool.call.toolview", key, priority: -100 }, ProductToolRow));
     ctx.uiConversation.events.register(proposalReviewsDefinition);
-    ctx.slots.inject("conversation.chat.turnTail", () => ctx.slots.register({ name: "conversation.chat.turnTail", select: selectProposalReview },
+    ctx.slots.inject("conversation.chat.turnTail", () => ctx.slots.register({ name: "conversation.chat.turnTail", id: "spec2gds-proposal-review", select: selectProposalReview },
       props => h(ProposalReviewTail, props)));
     queueMicrotask(async () => {
       try {

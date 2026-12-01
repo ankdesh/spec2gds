@@ -26,7 +26,8 @@ const post=async(path,body)=>{const response=await fetch(path,{method:'POST',hea
 window.__ModuleLoader__={load(definition){const plugin=definition.factory(()=>React);plugin.apply({
 uiSession:{registerNewSessionHandler(handler){document.querySelector('#new').onclick=()=>handler.handle();}},uiConversation:{events:{register(){}}},
 slots:{inject(name,register){if(name==='conversation.input.dock'||name==='conversation.chat.turnTail')register();},register(options,component){slots[options.id||options.name]=component;return ()=>{};}},
-sessions:{list:{getSnapshot:()=>({byId:{}})},create:async options=>{await post('/test/create-session',options);return options.sessionId;},open(id){current=id;window.currentSession=id;dock.render(React.createElement(slots.execution,{key:id,sessionId:id}));}},
+sessions:{list:{getSnapshot:()=>({byId:{}})},create:async options=>{await post('/test/create-session',options);return options.sessionId;}},
+uiWorkspace:{openSession(id){current=id;window.currentSession=id;dock.render(React.createElement(slots.execution,{key:id,sessionId:id}));}},
 workspaces:{list:{getSnapshot:()=>({items:workspaceItems})},create:async options=>{const value={workspaceId:'ws-'+workspaceItems.length,...options};workspaceItems.push(value);return value;},rename:async(id,title)=>{const value=workspaceItems.find(item=>item.workspaceId===id);value.title=title;return value;}}
 });}};
 document.querySelector('#send').onclick=()=>post('/test/send',{sessionId:current,text:document.querySelector('#request').value});

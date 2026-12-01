@@ -7,25 +7,15 @@ import { UNBOUND_SOURCE_PROMPT, authenticatedLaunchLocation, maxModelStepsForTur
 
 const root = resolve(import.meta.dirname, "..");
 
-test("editor launch uses a relative DSH authentication target and fragment payload", () => {
-  const location = authenticatedLaunchLocation(
-    { authenticatedUrl: base => `${base}/?token=one-time-secret` },
-    "session/with spaces",
-  );
-  assert.equal(
-    location,
-    "/?token=one-time-secret#spec2gds_session=session%2Fwith+spaces",
-  );
-  assert.ok(!location.includes("127.0.0.1"), "redirect must stay on the browser's current authority");
+test("editor launch preserves the reserved session identity without creating another DSH token", () => {
+  const location = authenticatedLaunchLocation("session/with spaces");
+  assert.equal(location, "/#spec2gds_session=session%2Fwith+spaces");
+  assert.ok(!location.includes("token="), "the process token is only used for the initial browser entry");
 });
 
-test("unbound editor launch still enters DSH through its one-time browser token", () => {
-  const location = authenticatedLaunchLocation(
-    { authenticatedUrl: base => `${base}/?token=one-time-secret` },
-    undefined,
-    true,
-  );
-  assert.equal(location, "/?token=one-time-secret#spec2gds_unbound=1");
+test("unbound launch uses the existing authenticated browser session", () => {
+  const location = authenticatedLaunchLocation(undefined, true);
+  assert.equal(location, "/#spec2gds_unbound=1");
   assert.ok(!location.includes("spec2gds_session"));
   assert.match(readFileSync(resolve(root, "src/index.ts"), "utf8"), /path: "\/launch"/);
 });
@@ -61,9 +51,9 @@ test("browser plugin creates and opens the requested unbound session", async () 
     uiSession: { registerNewSessionHandler: () => undefined },
     uiConversation: { events: { register: () => undefined } },
     slots: { inject: () => undefined },
+    uiWorkspace: { openSession: (value: unknown) => { opened.push(value); } },
     sessions: {
       create: async (value: unknown) => { created.push(value); return "unbound-session"; },
-      open: (value: unknown) => { opened.push(value); },
     },
     workspaces: {
       list: { getSnapshot: () => ({ items: [] }) },
@@ -97,7 +87,8 @@ test("concurrent workspace synchronization and launch create once and signal rea
     workspaces: { list: { getSnapshot: () => ({ items: rows }) }, refresh: async () => {},
       create: async (value: any) => { creates++; await new Promise(resolve => setImmediate(resolve)); const row = { ...value, workspaceId: "workspace" }; rows.push(row); return row; },
       rename: async (_id: string, title: string) => { rows[0].title = title; return rows[0]; } },
-    sessions: { create: async (value: any) => { sessions.push(value); return "session"; }, refresh: async () => {}, open: (id: string) => opened.push(id) },
+    uiWorkspace: { openSession: (id: string) => opened.push(id) },
+    sessions: { create: async (value: any) => { sessions.push(value); return "session"; }, refresh: async () => {} },
   });
   assert.equal(documentElement.dataset.spec2gdsLaunch, "pending");
   await Promise.all(tasks.map(task => task()));
@@ -122,15 +113,18 @@ test("goal state is host-owned while model goal tools remain preset-scoped", () 
   assert.match(patch, /- id: command-goal\n  disabled: true/);
   assert.match(patch, /- id: tool-goal\n  disabled: true/);
   assert.match(patch, /- id: ui-goal\n  disabled: true/);
-  assert.match(webPatch, /- id: agent-presets\n  disabled: false/);
+  assert.match(webPatch, /- id: agent-preset-registry\n      name: /);
   assert.match(webPatch, /default: focused/);
   assert.match(webPatch, /- id: ui-goal\n  disabled: false/);
 });
 
 test("catalog-backed presets separate focused, goal, and read-only orchestrated capabilities", () => {
-  const focused = readFileSync(resolve(root, "profile/presets/focused/agent.cordis.yml"), "utf8");
-  const goal = readFileSync(resolve(root, "profile/presets/goal/agent.cordis.yml"), "utf8");
-  const orchestrated = readFileSync(resolve(root, "profile/presets/orchestrated/agent.cordis.yml"), "utf8");
+  const declaration = readFileSync(resolve(root, "bundles/web/cordis.patch.yml"), "utf8");
+  const [, focused, goal, orchestrated] = declaration.split(/- id: preset-(?:focused|goal|orchestrated)\n/);
+  assert.ok(focused && goal && orchestrated, "all three product presets must be declared");
+  for (const [id, preset] of Object.entries({ focused, goal, orchestrated })) {
+    assert.ok(preset.includes(`id: ${id}\n`));
+  }
   for (const preset of [focused, goal, orchestrated]) {
     assert.match(preset, /@ankdesh\/dsh-tool-ask-user/);
   }
@@ -149,7 +143,8 @@ test("browser presets use Harness structured questions while headless stays noni
   const packageJson = readFileSync(resolve(root, "package.json"), "utf8");
   const webPatch = readFileSync(resolve(root, "bundles/web/cordis.patch.yml"), "utf8");
   const sharedPatch = readFileSync(resolve(root, "profile/cordis.patch.yml"), "utf8");
-  assert.match(packageJson, /"@ankdesh\/dsh-tool-ask-user": "0\.1\.6-ankdesh\.2"/);
+  const pinnedRelease = JSON.parse(readFileSync(resolve(root, "harness.lock.json"), "utf8")).releaseId;
+  assert.equal(JSON.parse(packageJson).dependencies["@ankdesh/dsh-tool-ask-user"], pinnedRelease);
   assert.doesNotMatch(webPatch, /- id: ui-user-questions\n  disabled: true/);
   assert.doesNotMatch(sharedPatch, /@ankdesh\/dsh-tool-ask-user/);
 });
@@ -290,9 +285,9 @@ test("browser plugin owns New Session and consumes launch data from the fragment
         return () => undefined;
       },
     },
+    uiWorkspace: { openSession: (value: unknown) => { opened.push(value); } },
     sessions: {
       create: async (value: unknown) => { created.push(value); return "bound-session"; },
-      open: (value: unknown) => { opened.push(value); },
     },
     workspaces: {
       list: { getSnapshot: () => ({ items: [{ workspaceId: "workspace-1", title: "workspace-1", path: "/tmp/bound-design" }] }) },

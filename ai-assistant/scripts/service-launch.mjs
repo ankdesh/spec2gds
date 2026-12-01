@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import { randomUUID } from "node:crypto";
-import { resolveConfig, listenerOverrides, parseLaunchArgs, endpointUrl } from "../../runtime/service-config.mjs";
+import { resolveConfig, listenerOverrides, parseLaunchArgs, endpointUrl, primaryIPv4 } from "../../runtime/service-config.mjs";
 
 export async function profileEntries(profile, anchor, home) {
   const require = createRequire(anchor);
@@ -20,6 +20,12 @@ export function prepareServiceLaunch(args, directory, entries = []) {
   if (options["public-host"] !== undefined) overrides.public_host = options["public-host"];
   if (options["spec-root"] !== undefined) overrides.spec_editor = { spec_root: resolve(process.cwd(), options["spec-root"]) };
   const config = resolveConfig(options["service-config"], overrides);
+  const publicUi = { ...config.ai_assistant.ui };
+  if (["0.0.0.0", "::"].includes(config.ai_assistant.service.host)) {
+    const host = primaryIPv4();
+    config.ai_assistant.service.host = host;
+    config.ai_assistant.ui.host = host;
+  }
   if (options["spec-root"] !== undefined && (!existsSync(config.spec_editor.spec_root) || !statSync(config.spec_editor.spec_root).isDirectory())) throw new Error("Spec root must be an existing directory.");
   const allowlist = endpoint => [...new Set([
     endpointUrl(endpoint, config.public_host, { local: true }), endpointUrl(endpoint, config.public_host),
@@ -46,5 +52,5 @@ export function prepareServiceLaunch(args, directory, entries = []) {
     }
     extraPatches.push("--patch", resolvedPatch);
   }
-  return { config, args: ["--patch", overlay, ...extraPatches, ...rest], url: endpointUrl(config.ai_assistant.ui, config.public_host) };
+  return { config, args: ["--patch", overlay, ...extraPatches, ...rest], url: endpointUrl(publicUi, config.public_host) };
 }

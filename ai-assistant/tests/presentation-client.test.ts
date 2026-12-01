@@ -26,13 +26,19 @@ const nodes = (tree: any, predicate: (node: any) => boolean): any[] => typeof tr
 const content = (tree: any): string => tree === null || tree === undefined || typeof tree === 'boolean' ? '' : typeof tree !== 'object' ? String(tree) : tree.children.map(content).join('');
 
 function reviewTree(fixture: ReturnType<typeof plugin>, change: any) {
-  const tail = fixture.slots.get('conversation.chat.turnTail:');
+  const tail = fixture.slots.get('conversation.chat.turnTail:spec2gds-proposal-review');
   return fixture.render(tail.component({ matched: { review: { proposalId: 'proposal', state: 'ready', domain: 'spec', artifact: { title: 'Adder' },
     presentation: { previewAvailable: true, summary: 'Update the adder.', groups: [{ label: 'Adder', changes: [change] }] } } } }));
 }
 
 test('product slots suppress prompt/context rows and replace raw product tool payloads', () => {
   const f = plugin();
+  const approvals = f.slots.get('conversation.input.dock:proposal-approvals');
+  assert.equal(approvals.options.order, 12);
+  assert.equal(approvals.component({ sessionId: 'conversation' }).type.name, 'ProposalApprovalDock');
+  const proposalTail = f.slots.get('conversation.chat.turnTail:spec2gds-proposal-review');
+  assert.equal(proposalTail.options.id, 'spec2gds-proposal-review');
+  assert.equal(f.render(proposalTail.component({ sessionId: 'empty-conversation' })), null);
   for (const key of ['system-prompt', 'context']) {
     const entry = f.slots.get(`conversation.chat.node:${key}`);assert.equal(entry.options.priority, -100);assert.equal(entry.component({ node: { data: 'private prompt' } }), null);
   }
@@ -73,14 +79,14 @@ test('recorded flow tool results attach progress to their exact conversation tur
   state = tracker.update({ state }, { event: { type: 'tool/call', data: { name: 'flow_edit_spec', callId: 'call' } } });
   state = tracker.update({ state }, { event: { type: 'tool/result', seq: 20, data: { message: { source: { callId: 'call' }, content: [{ content: [{ type: 'text', text: '{"execution_id":"exact-flow"}' }] }] } } } });
   const location = tracker.buildLocationData({ state }, 'turn', null);
-  const tail = f.slots.get('conversation.chat.turnTail:');
+  const tail = f.slots.get('conversation.chat.turnTail:spec2gds-proposal-review');
   const matched = tail.options.select({ seq: 21, turn: { data: { get: () => location.value } } });
   assert.equal(matched.flowExecutionId, 'exact-flow');assert.equal(tail.component({ matched, sessionId: 'exact-conversation' }).props.sessionId, 'exact-conversation');
   assert.equal(tail.options.select({ seq: 19, turn: { data: { get: () => location.value } } }), null);
 });
 
 test('older inline reviews load the current read-only presentation from their stored identities', () => {
-  const f = plugin(), tail = f.slots.get('conversation.chat.turnTail:');
+  const f = plugin(), tail = f.slots.get('conversation.chat.turnTail:spec2gds-proposal-review');
   const element = tail.component({ sessionId: 'conversation', matched: { callId: 'call', review: { proposalId: 'older-proposal', domain: 'spec' } } });
   const node = element.type(element.props);
   assert.equal(node.type.name, 'StoredReviewCard');assert.equal(node.props.reference.proposalId, 'older-proposal');assert.equal(node.props.reference.sessionId, 'conversation');

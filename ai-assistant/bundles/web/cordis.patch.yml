@@ -106,6 +106,10 @@
         # its literals, for example: ['app.internal', ...ctx.webRuntime.trustedHosts].
         trustedHosts: !!js ctx.webRuntime.trustedHosts
 
+    # Supplies the signed browser entry URL and authenticates protected routes.
+    - id: authentication-token
+      name: '@ankdesh/dsh-host-authentication-token'
+
     # Raw Blob and ReadableStream uploads run independently of Connection's
     # RPC and generation service.
     - id: file-upload
@@ -123,14 +127,35 @@
     - id: locale
       name: '@ankdesh/dsh-client-locale'
 
+    - id: shortcuts
+      name: '@ankdesh/dsh-client-shortcuts'
+
+    - id: ui-shortcuts
+      name: '@ankdesh/dsh-client-ui-shortcuts'
+
     - id: ui-layout
       name: '@ankdesh/dsh-client-ui-layout'
+
+    - id: ui-responsive
+      name: '@ankdesh/dsh-client-ui-responsive'
+
+    - id: ui-slots
+      name: '@ankdesh/dsh-client-ui-slots'
+
+    - id: ui-primitives
+      name: '@ankdesh/dsh-client-ui-primitives'
+
+    - id: ui-dockkit
+      name: '@ankdesh/dsh-client-ui-dockkit'
 
     - id: ui-renderer
       name: '@ankdesh/dsh-client-ui-renderer'
 
     - id: ui-session
       name: '@ankdesh/dsh-client-ui-session'
+
+    - id: ui-session-status
+      name: '@ankdesh/dsh-client-ui-session-status'
 
     # Unified resource model: protocol providers behind the useResource hook.
     - id: resources
@@ -152,14 +177,17 @@
     - id: ui-settings-general
       name: '@ankdesh/dsh-client-ui-settings-general'
 
-    - id: ui-settings-unarchive-sessions
-      name: '@ankdesh/dsh-client-ui-settings-unarchive-sessions'
-
     - id: ui-conversation
       name: '@ankdesh/dsh-client-ui-conversation'
 
     - id: ui-approval
       name: '@ankdesh/dsh-client-ui-approval'
+
+    - id: ui-context-menu
+      name: '@ankdesh/dsh-client-ui-context-menu'
+
+    - id: ui-file-drag
+      name: '@ankdesh/dsh-client-ui-file-drag'
 
     - id: ui-chat
       name: '@ankdesh/dsh-client-ui-chat'
@@ -195,17 +223,6 @@
     # cards. A namespace this deployment does not expose renders nothing.
     - id: ui-user-questions
       name: '@ankdesh/dsh-client-ui-user-questions'
-
-    - id: agent-presets
-      name: '@ankdesh/dsh-agent-presets'
-      config:
-        default: standard
-
-- insert:
-    - id: agent-presets
-      name: '@ankdesh/dsh-agent-presets'
-      config:
-        default: standard
 
 - id: plan-mode
   disabled: true
@@ -310,15 +327,6 @@
   disabled: true
 - id: ui-agent-preset
   disabled: false
-- id: agent-presets
-  disabled: false
-  config:
-    default: focused
-    includeShippedRoot: false
-    includeUserRoot: false
-    roots:
-      - path: !!js (process.env.SPEC2GDS_CATALOG_ROOT || dshHomePath('profiles', process.env.ASSISTANT_PROFILE || 'spec2gds-web', 'node_modules', '@spec2gds', 'harness-assistant', 'profile', 'catalog')) + '/../presets'
-        trust: system
 - id: ui-goal
   disabled: false
 - id: ui-plan
@@ -333,5 +341,61 @@
   disabled: true
 - id: ui-cordis
   disabled: true
+
+# Browser presets are interactive. The headless profile does not load this registry.
+- insert:
+    - id: agent-preset-registry
+      name: '@ankdesh/dsh-agent-preset-registry'
+      config:
+        default: focused
+
+    - id: preset-focused
+      name: '@ankdesh/dsh-agent-preset'
+      config:
+        id: focused
+        name: Focused
+        description: One-turn contextual questions and reviewable proposals with the smallest tool surface.
+        order: 1
+        plugins:
+          - id: persona
+            name: '@ankdesh/dsh-persona'
+            config:
+              prefix: You are the focused spec2hw hardware-design assistant.
+          - id: tool-ask-user
+            name: '@ankdesh/dsh-tool-ask-user'
+
+    - id: preset-goal
+      name: '@ankdesh/dsh-agent-preset'
+      config:
+        id: goal
+        name: Goal
+        description: Bounded long-running work using durable Harness goals and reviewed workflow checkpoints.
+        order: 2
+        plugins:
+          - id: persona
+            name: '@ankdesh/dsh-persona'
+            config:
+              prefix: You are the goal-oriented spec2hw hardware-design assistant.
+          - id: tool-ask-user
+            name: '@ankdesh/dsh-tool-ask-user'
+          - id: command-goal
+            name: '@ankdesh/dsh-command-goal'
+          - id: tool-goal
+            name: '@ankdesh/dsh-tool-goal'
+
+    - id: preset-orchestrated
+      name: '@ankdesh/dsh-agent-preset'
+      config:
+        id: orchestrated
+        name: Orchestrated
+        description: Bounded goal work with independent analysis and review.
+        order: 3
+        plugins:
+          - id: persona
+            name: '@ankdesh/dsh-persona'
+            config:
+              prefix: You are the event driven spec2hw hardware-design assistant.
+          - id: tool-ask-user
+            name: '@ankdesh/dsh-tool-ask-user'
 - id: ui-permission
   disabled: true

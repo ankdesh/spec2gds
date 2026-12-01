@@ -27,9 +27,9 @@
   },
   "releaseFiles": [
     "deployment",
+    "scripts",
     "harness.product.json",
     "README.md",
-    "docs",
     "harness.lock.json"
   ]
 }

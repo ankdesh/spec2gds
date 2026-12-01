@@ -4,7 +4,7 @@ import {mkdtemp,mkdir,writeFile,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {Context} from '@ankdesh/cordis';
-import Persistence from '@ankdesh/dsh-session-persistence-jsonl';
+import {apply as Persistence} from '@ankdesh/dsh-session-persistence-jsonl';
 import {SessionId} from '@ankdesh/dsh-session';
 
 test('historical execution records remain readable without the retired execution packages',async()=>{

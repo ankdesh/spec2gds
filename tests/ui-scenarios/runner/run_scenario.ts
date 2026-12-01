@@ -56,6 +56,7 @@ const failures: any[] = [], records: any[] = [];
 const evaluationStages: Record<string, any> = { creation: { status: "unverified" }, simulation: { status: "unverified" }, refinement: { status: "unverified" } };
 let evaluationStage = "creation";
 let stopping = false;
+let assistantEntryUrl: string | undefined;
 
 async function freePort(): Promise<number> {
   const server = createServer(); server.listen(0, "127.0.0.1"); await once(server, "listening");
@@ -65,9 +66,29 @@ async function freePort(): Promise<number> {
 function start(name: string, command: string, argv: string[], cwd: string, env: NodeJS.ProcessEnv): ChildProcess {
   const log = createWriteStream(join(output, `${name}.log`), { flags: "a" });
   const child = spawn(command, argv, { cwd, env, detached: process.platform !== "win32", stdio: ["ignore", "pipe", "pipe"] });
-  children.add(child); child.stdout?.pipe(log, { end: false }); child.stderr?.pipe(log, { end: false });
+  children.add(child);
+  let stdoutPending = "", stderrPending = "";
+  const record = (stream: "stdout" | "stderr", chunk: Buffer) => {
+    const pending = stream === "stdout" ? stdoutPending + chunk.toString("utf8") : stderrPending + chunk.toString("utf8");
+    const lines = pending.split("\n");
+    if (stream === "stdout") stdoutPending = lines.pop() ?? ""; else stderrPending = lines.pop() ?? "";
+    for (const line of lines) {
+      if (name === "assistant" && stream === "stdout") {
+        const match = line.match(/dsh web:\s+(https?:\/\/\S+)/);
+        if (match) assistantEntryUrl = match[1];
+      }
+      log.write(line.replace(/([?&]token=)[^\s&#]+/g, "$1[REDACTED]") + "\n");
+    }
+  };
+  child.stdout?.on("data", chunk => record("stdout", chunk));
+  child.stderr?.on("data", chunk => record("stderr", chunk));
   child.on("error", error => failures.push({ type: "process", name, error: String(error) }));
-  child.on("exit", () => log.end()); return child;
+  child.on("exit", () => {
+    if (stdoutPending) log.write(stdoutPending.replace(/([?&]token=)[^\s&#]+/g, "$1[REDACTED]"));
+    if (stderrPending) log.write(stderrPending.replace(/([?&]token=)[^\s&#]+/g, "$1[REDACTED]"));
+    log.end();
+  });
+  return child;
 }
 async function stop(child: ChildProcess): Promise<void> {
   if (!child.pid) return;
@@ -95,11 +116,34 @@ async function json(url: string, body?: unknown): Promise<any> {
   if (value.owner_document_key && value.edit_access) editGrants.set(value.owner_document_key, { ...value.edit_access, path: value.source_path });
   return value;
 }
-async function healthy(url: string, child: ChildProcess): Promise<void> {
+async function healthy(url: string, child: ChildProcess, options: { allowUnauthorized?: boolean } = {}): Promise<void> {
   await expect.poll(async () => {
     if (child.exitCode !== null || child.signalCode !== null) throw new Error(`Service stopped before readiness: ${url}`);
-    try { return (await fetch(url)).ok; } catch { return false; }
+    try {
+      const response = await fetch(url);
+      return response.ok || (options.allowUnauthorized === true && response.status === 401);
+    } catch { return false; }
   }, { timeout: 120_000 }).toBe(true);
+}
+async function authenticateAssistant(page: Page, assistant: string, createUnboundSession: boolean): Promise<void> {
+  await expect.poll(() => assistantEntryUrl ?? null, { timeout: 30_000 }).not.toBeNull();
+  const entry = new URL(assistantEntryUrl!);
+  assert.equal(entry.origin, assistant, "DSH signed entry must match the isolated Assistant origin");
+  // Redeem the one-time process token before the browser loads the UI. This
+  // avoids starting unauthenticated client requests that the redirect then
+  // aborts, and keeps the token out of browser navigation and its traces.
+  const login = await fetch(entry.href, { redirect: "manual" });
+  assert.equal(login.status, 303, "DSH must exchange its signed browser entry URL for a session cookie");
+  const cookie = (login.headers.getSetCookie?.()[0] ?? login.headers.get("set-cookie"))?.split(";", 1)[0];
+  assert.ok(cookie, "Authenticated DSH entry must issue a browser session cookie");
+  const separator = cookie.indexOf("=");
+  assert.ok(separator > 0, "DSH session cookie must have a name and value");
+  await page.context().addCookies([{ name: cookie.slice(0, separator), value: cookie.slice(separator + 1), url: entry.origin, httpOnly: true, sameSite: "Lax" }]);
+  const startupPaths = ["/api/dynamicCordisRunner/syncInspectManifest", "/api/settings/describe", "/api/session/modelCatalog", "/spec2gds-api/workspaces"];
+  const startupResponses = Promise.all(startupPaths.map(path => page.waitForResponse(response => new URL(response.url()).pathname === path, { timeout: 30_000 })));
+  await page.goto(`${entry.origin}/${createUnboundSession ? "#spec2gds_unbound=1" : ""}`, { waitUntil: "domcontentloaded" });
+  const responses = await startupResponses;
+  for (const response of responses) assert.ok(response.ok(), `DSH startup request failed (${response.status()}): ${new URL(response.url()).pathname}`);
 }
 async function openEditor(page: Page, owner: string, path: string): Promise<void> {
   const selected = [...editGrants].find(([, grant]) => grant.path === path && grant.context_id);
@@ -122,7 +166,7 @@ async function prompt(page: Page, message: string): Promise<void> {
 }
 
 /** Check the shipped product slots in the real Harness shell, including replay. */
-async function checkAssistantPresentation(page: Page, output: string): Promise<void> {
+async function checkAssistantPresentation(page: Page, output: string, flowTitle: string, showOpenSpecButton: boolean): Promise<void> {
   const brand = page.locator('.s2g-brand');
   await expect(brand).toHaveText('spec2hw AI Assistant');
   const brandBounds = await brand.evaluate(element => {
@@ -136,32 +180,22 @@ async function checkAssistantPresentation(page: Page, output: string): Promise<v
   assert.ok(brandBounds.height <= 24 && brandBounds.top >= brandBounds.buttonTop && brandBounds.bottom <= brandBounds.buttonBottom
     && brandBounds.left >= brandBounds.buttonLeft && brandBounds.right <= brandBounds.buttonRight,
     'The Assistant brand must fit on one line within the sidebar header.');
-  const reviews = page.locator('[data-s2g-flow-review]');
-  await expect(reviews.last()).toBeVisible();
-  await expect(reviews.last().getByRole("region", { name: "Flow actions", exact: true })).toBeVisible();
-  await expect.poll(() => reviews.last().locator('.s2g-comparison').count()).toBeGreaterThan(0);
-  await expect.poll(() => reviews.last().locator('.s2g-code-line').count()).toBeGreaterThan(0);
-  await expect(reviews.last()).toContainText("Large proposal complete.");
+  const completed = page.locator('[data-s2g-flow-status="succeeded"]').last();
+  await expect(completed).toBeVisible();
+  await expect(completed).toContainText(flowTitle);
+  if (showOpenSpecButton) await expect(page.getByRole("button", { name: "Open Spec conversation", exact: true })).toBeVisible();
   for (const name of ["Technical details", "System prompt", "Context injection", "Decision details"]) await expect(page.getByText(name, { exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Save to Spec", exact: true })).toHaveCount(0);
-  const flowId = await reviews.last().getAttribute("data-s2g-flow-review");
   await page.reload();
-  await expect(reviews.last()).toHaveAttribute("data-s2g-flow-review", flowId!);
-  await expect(reviews.last()).toContainText("Large proposal complete.");
-  await expect(reviews.last()).toContainText("Changes saved");
-  for (const colorScheme of ["light", "dark"] as const) {
-    await page.emulateMedia({ colorScheme });
-    await page.setViewportSize({ width: 390, height: 844 });
-    const comparison = reviews.last().locator('.s2g-change .s2g-comparison-scroll').first();
-    await comparison.focus();await expect(comparison).toBeFocused();
-    const bounds = await comparison.evaluate(element => ({ width: element.clientWidth, content: element.scrollWidth,
-      columns: [...element.querySelectorAll('thead th')].map(cell => ({ text: cell.textContent, left: cell.getBoundingClientRect().left, top: cell.getBoundingClientRect().top })) }));
-    assert.ok(bounds.content > bounds.width, "Narrow comparisons scroll inside the paired panes.");
-    const before = bounds.columns.find(column => column.text === "Before")!, after = bounds.columns.find(column => column.text === "After")!;
-    assert.ok(after.left > before.left);assert.equal(before.top, after.top);
-    await comparison.screenshot({ path: join(output, `assistant-comparison-${colorScheme}.png`) });
-  }
-  await page.emulateMedia({ colorScheme: "light" });await page.setViewportSize({ width: 1440, height: 900 });
+  await page.getByRole("tree", { name: "Sessions", exact: true })
+    .getByText(showOpenSpecButton ? "Create a new spec document" : /Create timer_core with scalar clk/).click();
+  await expect(page.locator('[data-s2g-flow-status="succeeded"]').last()).toContainText(flowTitle);
+  if (showOpenSpecButton) await expect(page.getByRole("button", { name: "Open Spec conversation", exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  const bounds = await completed.evaluate(element => ({ width: element.clientWidth, content: element.scrollWidth }));
+  assert.ok(bounds.content <= bounds.width + 1, "The completed flow dock must fit a narrow viewport.");
+  await page.screenshot({ path: join(output, "assistant-flow-mobile.png"), fullPage: true });
+  await page.setViewportSize({ width: 1440, height: 900 });
 }
 function savedSnapshot(path: string): any {
   const saved = spawnSync("uv", ["run", "--no-sync", "--project", root, "python", "-c",
@@ -239,7 +273,7 @@ async function run(): Promise<void> {
   const assistantProcess = start("assistant", process.execPath, ["scripts/dev.mjs", "--service-config", configPath, "--no-open"], join(root, "ai-assistant"), env);
   let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
   try {
-    await Promise.all([healthy(`${owner}/health`, ownerProcess), healthy(`${assistant}/readyz`, assistantProcess)]);
+    await Promise.all([healthy(`${owner}/health`, ownerProcess), healthy(`${assistant}/readyz`, assistantProcess, { allowUnauthorized: true })]);
     if (presentation) {
       const circuitService = start("circuit-service", "npm", ["run", "service", "--", "--service-config", configPath], join(root, "circuit-designer"), env);
       const uiMode = process.env.CIRCUIT_DESIGNER_UI_MODE ?? (existsSync(join(root, "circuit-designer/apps/standalone/dist/index.html")) ? "preview" : "dev");
@@ -301,6 +335,7 @@ async function run(): Promise<void> {
       if (target && /Approve architecture|Approve and apply|Continue proposal|Create specification and continue/.test(target.textContent ?? "")) void (window as any).recordConfirmation(target.textContent);
     }));
     try {
+      await authenticateAssistant(conversation, assistant, ["automatic", "architecture", "generalization", "smoke"].includes(scenario));
       if (scenario === "smoke") {
         records.push({ runtime: { model: env.OPENAI_MODEL || "gpt-4o-mini",
           output_token_limit: 4096, step_limit: 6, evidence: "live-model/real-services" } });
@@ -312,12 +347,14 @@ async function run(): Promise<void> {
         return;
       }
       if (scenario === "architecture") {
-        await conversation.goto(`${assistant}/launch`);
         const request = `Create a new spec document ${documentId} titled Architecture lifecycle. Add timer_core with scalar clk and rst_n inputs and an 8-bit irq output replicating clk & rst_n.`;
         await prompt(conversation, request);
         await expect(conversation.locator('[data-s2g-architecture-review="pending"]')).toBeVisible();
         assert.deepEqual(readdirSync(dirname(packagePath)).filter(name => name.endsWith(".spec")), [], "No package before architecture approval.");
         await conversation.reload();
+        // DSH restores the workspace landing view after a reload. Reopen the
+        // source chat from the sidebar before checking the durable review.
+        await conversation.getByText("Create a new spec document", { exact: true }).click();
         const pending = conversation.locator('[data-s2g-architecture-review="pending"]').last();
         await expect(pending).toBeVisible();
         await pending.getByRole("textbox").fill("Keep the cohesive component and clarify its purpose.");
@@ -357,7 +394,6 @@ async function run(): Promise<void> {
       if (evalCase) {
         records.push({ runtime: { model: env.OPENAI_MODEL || "gpt-4o-mini", base_url: env.OPENAI_BASE_URL || "https://api.openai.com/v1",
           output_token_limit: Number(env.ASSISTANT_MAX_OUTPUT_TOKENS), step_limit: Number(env.ASSISTANT_MAX_STEPS_PER_TURN) } });
-        await conversation.goto(`${assistant}/launch`);
         await prompt(conversation, evalCase.request);
         const architectureCard = conversation.locator('[data-s2g-architecture-review="pending"]').last();
         await expect.poll(async () => {
@@ -502,7 +538,6 @@ async function run(): Promise<void> {
       }
       let initial: any;
       if (scenario === "automatic") {
-        await conversation.goto(`${assistant}/launch`);
         await prompt(conversation, `Create a new spec document ${documentId} titled ${documentTitle}. Add timer_core with scalar clk and rst_n inputs and an 8-bit irq output replicating clk & rst_n combinationally.`);
         if (presentation) await expect(conversation.locator('[data-s2g-architecture-review="pending"]')).toBeVisible();
         await expect(conversation.getByRole("heading", { name: "Configuration", exact: true })).toHaveCount(0);
@@ -532,9 +567,13 @@ async function run(): Promise<void> {
       const snapshot = () => json(scoped("/documents/snapshot"));
       const history = () => json(scoped("/assistant/history?limit=25"));
       if (scenario === "restricted") {
-        const link=conversation.getByRole("link",{name:"Review in Spec Editor",exact:true}); await expect(link).toBeVisible();
+        const link=conversation.getByRole("link",{name:"Review in Spec Editor",exact:true});
+        if (!(await link.count())) await conversation.getByRole("tree", { name: "Sessions", exact: true }).getByText(/Create timer_core with scalar clk/).click();
+        await expect(link).toBeVisible();
         if(args.includes("--large-proposal")){
-          await conversation.reload(); await expect(link).toBeVisible();
+          await conversation.reload();
+          if (!(await link.count())) await conversation.getByRole("tree", { name: "Sessions", exact: true }).getByText(/Create timer_core with scalar clk/).click();
+          await expect(link).toBeVisible();
           const database=new DatabaseSync(join(isolated,"assistant-state/assistant.sqlite3"),{readOnly:true});
           try {const review=database.prepare("SELECT preview_json FROM reviews ORDER BY rowid DESC LIMIT 1").get() as any;
             assert.ok(Buffer.byteLength(review.preview_json)>50000);records.push({large_preview_bytes:Buffer.byteLength(review.preview_json)});
@@ -547,7 +586,8 @@ async function run(): Promise<void> {
       const componentId = (await snapshot()).components[0].ref.entity_id;
       assert.match(componentId, /^component_timer_core_/);
       await expect(conversation.locator('[data-s2g-flow-status="succeeded"]')).toHaveCount(1);
-      if (args.includes("--assistant-presentation-checks")) await checkAssistantPresentation(conversation, output);
+      if (args.includes("--assistant-presentation-checks")) await checkAssistantPresentation(conversation, output,
+        scenario === "restricted" ? "Add Component" : "Create Spec and Component", scenario === "automatic");
       if(scenario === "automatic") await conversation.getByRole("button",{name:"Open Spec conversation",exact:true}).click();
       assert.equal((await history()).items.length, 1, "Creation must submit exactly once.");
       if (presentation) {

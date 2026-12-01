@@ -164,22 +164,14 @@ function bindingInput(value: Record<string, unknown>): BindingInput {
 }
 
 /**
- * Enter DeepSeek Harness through its one-time browser token while retaining product launch
- * data across the token exchange's deliberate redirect to a clean root URL.
- * A relative target prevents an untrusted Host header from receiving the
- * process credential; URL fragments are browser-local and survive the 303.
+ * Return launch data to the already-authenticated DSH browser without creating
+ * another process-token URL. Fragments stay in the browser and do not reach the
+ * owner service or HTTP logs.
  */
-export function authenticatedLaunchLocation(
-  connection: { authenticatedUrl(baseUrl: string): string },
-  sessionId?: string,
-  unbound = false,
-): string {
-  const authenticated = new URL(connection.authenticatedUrl("http://127.0.0.1"));
-  if (sessionId === undefined) {
-    return `${authenticated.pathname}${authenticated.search}${unbound ? "#spec2gds_unbound=1" : ""}`;
-  }
+export function authenticatedLaunchLocation(sessionId?: string, unbound = false): string {
+  if (sessionId === undefined) return unbound ? "/#spec2gds_unbound=1" : "/";
   const launch = new URLSearchParams({ spec2gds_session: sessionId });
-  return `${authenticated.pathname}${authenticated.search}#${launch}`;
+  return `/#${launch}`;
 }
 
 export function maxModelStepsForTurn(
@@ -335,12 +327,6 @@ export function apply(ctx: AppContext, rawConfig: Record<string, unknown>): void
   const flowPhasePrompts = new Map<string, string>();
   const nativeContext = ctx as unknown as Context;
   nativeContext.on("llm/stream", bedrockToolWire);
-  if (!config.interactiveForms) {
-    nativeContext.on("system-prompt/assemble", async (_assembly, _scope, next) => {
-      const result = await next();
-      return { ...result, tools: result.tools.filter(tool => tool.name !== "ask_user_question") };
-    });
-  }
   nativeContext.on("flow/model-phase", ({ agent, instructions, scope }) => {
     const text = "This is one content phase of a host-controlled flow. Use its current inputs. Earlier structured results are private content, not evidence of a service save. Return only the result required by this phase.\n\n" + instructions;
     scope.effect(() => { flowPhasePrompts.set(String(agent.id), text); return () => { flowPhasePrompts.delete(String(agent.id)); }; });
@@ -915,7 +901,7 @@ export function apply(ctx: AppContext, rawConfig: Record<string, unknown>): void
 
     webCtx.effect(() => webCtx.webServer.register({ kind: "exact", path: "/launch", handler: (_request: any, response: any) => {
       response.writeHead(303, {
-        Location: authenticatedLaunchLocation(webCtx.connection, undefined, true),
+        Location: authenticatedLaunchLocation(undefined, true),
         "Cache-Control": "no-store",
         "Referrer-Policy": "no-referrer",
       });
@@ -927,7 +913,7 @@ export function apply(ctx: AppContext, rawConfig: Record<string, unknown>): void
           const url = new URL(request.url ?? route, "http://localhost");
           const result = await reserve({ domain: route === "/launch/circuit" ? "circuit" : "spec", serviceBaseUrl: url.searchParams.get("service_base_url") ?? "", documentId: url.searchParams.get("document_id") ?? "", serviceDocumentKey: url.searchParams.get("owner_document_key") ?? undefined, editContextId: url.searchParams.get("edit_context_id") || undefined, scope: route === "/launch/spec" ? "entity" : "document", entityKind: url.searchParams.get("entity_kind") ?? undefined, entityId: url.searchParams.get("entity_id") ?? undefined });
           response.writeHead(303, {
-            Location: authenticatedLaunchLocation(webCtx.connection, result.binding.sessionId),
+            Location: authenticatedLaunchLocation(result.binding.sessionId),
             "Cache-Control": "no-store",
             "Referrer-Policy": "no-referrer",
           });

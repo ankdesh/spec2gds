@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, writeFileSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import {
+  assistantJsonFetch as fetchAssistant,
   CaseHarnessStack,
   assertCircuitPairSaved,
   circuitPairRequest,
@@ -56,6 +57,10 @@ class HeadlessApiDriver {
   /** Exchange /launch redirect token for the Host HTTP session cookie via standard HTTP handshake. */
   async ensureAuthCookie(): Promise<string> {
     if (this.authCookie) return this.authCookie;
+    if (this.stack.assistantCookie) {
+      this.authCookie = this.stack.assistantCookie;
+      return this.authCookie;
+    }
     const launchRes = await fetch(`${this.stack.urls.assistantUrl}/launch`, { redirect: "manual" });
     const location = launchRes.headers.get("location");
     assert.ok(location, `Expected redirect location from /launch, got HTTP ${launchRes.status}`);
@@ -65,6 +70,11 @@ class HeadlessApiDriver {
     assert.ok(rawSetCookie, `Expected Set-Cookie from ${tokenUrl.pathname}?token=..., got HTTP ${cookieRes.status}`);
     this.authCookie = rawSetCookie.split(";")[0];
     return this.authCookie;
+  }
+
+  /** Call Assistant product APIs with the same DSH session used by its RPCs. */
+  async assistantJsonFetch<T = any>(url: string, body?: unknown): Promise<{ status: number; data: T }> {
+    return fetchAssistant(this.stack, url, body);
   }
 
   /** Call a Typert Gateway RPC endpoint on the AI Assistant HTTP server. */
@@ -113,7 +123,7 @@ class HeadlessApiDriver {
 
   /** Reserve, instantiate, and activate a bound Spec or Circuit session in focused preset. */
   async createBoundSession(bindingRequest: Record<string, any>): Promise<{ sessionId: string; binding: any }> {
-    const reserved = await jsonFetch(`${this.stack.urls.assistantUrl}/spec2gds-api/bindings/reserve`, {
+    const reserved = await this.assistantJsonFetch(`${this.stack.urls.assistantUrl}/spec2gds-api/bindings/reserve`, {
       ...bindingRequest,
       preset: "focused",
     });
@@ -125,7 +135,7 @@ class HeadlessApiDriver {
     await this.rpc("session/create", {
       request: { sessionId, cwd: workspacePath, agentPreset: "focused" },
     });
-    const activated = await jsonFetch(
+    const activated = await this.assistantJsonFetch(
       `${this.stack.urls.assistantUrl}/spec2gds-api/bindings/${encodeURIComponent(sessionId)}/activate`,
       {},
     );
@@ -152,7 +162,7 @@ class HeadlessApiDriver {
 
     const deadline = Date.now() + TURN_TIMEOUT_MS;
     while (Date.now() < deadline) {
-      const flowRes = await jsonFetch(
+      const flowRes = await this.assistantJsonFetch(
         `${this.stack.urls.assistantUrl}/spec2gds-api/flows/${encodeURIComponent(sessionId)}`,
       );
       const flows: any[] = Array.isArray(flowRes.data?.flows) ? flowRes.data.flows : [];
@@ -166,7 +176,7 @@ class HeadlessApiDriver {
       if (currentTelemetry.turns.length > beforeTurnEnds || activeWait) {
         // Give JSONL persistence a brief moment to flush final events if activeWait was observed first.
         await new Promise((done) => setTimeout(done, 250));
-        const latestFlowsRes = await jsonFetch(
+        const latestFlowsRes = await this.assistantJsonFetch(
           `${this.stack.urls.assistantUrl}/spec2gds-api/flows/${encodeURIComponent(sessionId)}`,
         );
         const latestFlows: any[] = Array.isArray(latestFlowsRes.data?.flows) ? latestFlowsRes.data.flows : [];
@@ -186,7 +196,7 @@ class HeadlessApiDriver {
   async waitForFlowState(sessionId: string, predicate: (flow: any) => boolean): Promise<any> {
     const deadline = Date.now() + FLOW_WAIT_TIMEOUT_MS;
     while (Date.now() < deadline) {
-      const res = await jsonFetch(
+      const res = await this.assistantJsonFetch(
         `${this.stack.urls.assistantUrl}/spec2gds-api/flows/${encodeURIComponent(sessionId)}`,
       );
       const flows: any[] = Array.isArray(res.data?.flows) ? res.data.flows : [];
@@ -208,7 +218,7 @@ class HeadlessApiDriver {
   async approveArchitecture(sessionId: string, flow: any, restricted = false): Promise<any> {
     const reviewId = flow?.pending?.request?.review_id ?? flow?.pending?.review_id;
     assert.ok(reviewId, `Expected pending architecture review_id on flow ${JSON.stringify(flow)}`);
-    const res = await jsonFetch(
+    const res = await this.assistantJsonFetch(
       `${this.stack.urls.assistantUrl}/spec2gds-api/architecture-reviews/${encodeURIComponent(reviewId)}/approve`,
       { sessionId, flowRevision: flow.revision },
     );
@@ -226,7 +236,7 @@ class HeadlessApiDriver {
     circuitProposalId: string;
     commitResult: any;
   }> {
-    const reviewsRes = await jsonFetch(
+    const reviewsRes = await this.assistantJsonFetch(
       `${this.stack.urls.assistantUrl}/spec2gds-api/bindings/${encodeURIComponent(sessionId)}/reviews`,
     );
     assert.equal(reviewsRes.status, 200, `Failed fetching Circuit reviews: ${JSON.stringify(reviewsRes.data)}`);
@@ -235,7 +245,7 @@ class HeadlessApiDriver {
     const turn = readSessionTelemetry(this.stack.assistantStateDir, [sessionId]).turns.at(-1);
     assert.ok(proposal, `Circuit proposal: ${turn?.error ?? JSON.stringify(reviewsRes.data)}`);
 
-    const sendRes = await jsonFetch(
+    const sendRes = await this.assistantJsonFetch(
       `${this.stack.urls.assistantUrl}/spec2gds-api/reviews/${encodeURIComponent(proposal.proposalId)}/actions`,
       { action: "send" },
     );
@@ -412,7 +422,7 @@ const HEADLESS_CASES: Record<string, HeadlessCaseFn> = {
 
       const proposalId = waitingReceipt.pending.request.proposal_id;
       const receiptSessionId = waitingReceipt.pending.request.session_id;
-      const bindingRes = await jsonFetch(
+      const bindingRes = await fetchAssistant(stack,
         `${stack.urls.assistantUrl}/spec2gds-api/bindings/${encodeURIComponent(receiptSessionId)}`,
       );
       assert.equal(bindingRes.status, 200, `Missing binding for restricted receipt session ${receiptSessionId}`);
@@ -454,7 +464,7 @@ const HEADLESS_CASES: Record<string, HeadlessCaseFn> = {
       const waitingArch = await driver.waitForFlowState(s1, (f) => f.status === "waiting");
       const reviewId1 = waitingArch.pending.request.review_id;
 
-      const reviseRes = await jsonFetch(
+      const reviseRes = await fetchAssistant(stack,
         `${stack.urls.assistantUrl}/spec2gds-api/architecture-reviews/${encodeURIComponent(reviewId1)}/revise`,
         {
           sessionId: s1,
@@ -469,12 +479,12 @@ const HEADLESS_CASES: Record<string, HeadlessCaseFn> = {
         (f) => f.status === "waiting" && f.pending?.request?.review_id !== reviewId1,
       );
       const reviewId2 = revisedWait.pending.request.review_id;
-      const reviewed = await jsonFetch(`${stack.urls.assistantUrl}/spec2gds-api/architecture-reviews/${encodeURIComponent(reviewId2)}`);
+      const reviewed = await fetchAssistant(stack, `${stack.urls.assistantUrl}/spec2gds-api/architecture-reviews/${encodeURIComponent(reviewId2)}`);
       assert.equal(reviewed.status, 200);
       const revisedPorts = reviewed.data.architecture_review.plan.interfaces.flatMap((group: any) => group.ports);
       assert.ok(revisedPorts.some((port: any) => port.name === "rst_n" && port.direction === "in" && port.range === null),
         "The replacement architecture must include the requested scalar reset input.");
-      const cancelRes = await jsonFetch(
+      const cancelRes = await fetchAssistant(stack,
         `${stack.urls.assistantUrl}/spec2gds-api/architecture-reviews/${encodeURIComponent(reviewId2)}/cancel`,
         { sessionId: s1, flowRevision: revisedWait.revision },
       );
@@ -726,14 +736,14 @@ const HEADLESS_CASES: Record<string, HeadlessCaseFn> = {
       await stack.restartAssistantFromCli(lastRun.events_path);
       const driver = new HeadlessApiDriver(stack);
       const flowId = lastRun.flow.flow_execution_id;
-      const reopened = await jsonFetch(
+      const reopened = await fetchAssistant(stack,
         `${stack.urls.assistantUrl}/spec2gds-api/flows/${encodeURIComponent(lastRun.session_id)}?execution_id=${encodeURIComponent(flowId)}`,
       );
       assert.equal(reopened.status, 200, "CLI handoff: read the persisted flow");
       const observed = reopened.data.flows.find((flow: any) => flow.id === flowId);
       assert.ok(observed, "CLI handoff must preserve the original flow");
       if (observed.status === "needs-resume") {
-        const resumed = await jsonFetch(`${stack.urls.assistantUrl}/spec2gds-api/flow-runs/${encodeURIComponent(flowId)}/resume`,
+        const resumed = await fetchAssistant(stack, `${stack.urls.assistantUrl}/spec2gds-api/flow-runs/${encodeURIComponent(flowId)}/resume`,
           { sessionId: lastRun.session_id, revision: observed.revision });
         assert.equal(resumed.status, 200, `CLI handoff: resume failed — ${JSON.stringify(resumed.data)}`);
       }

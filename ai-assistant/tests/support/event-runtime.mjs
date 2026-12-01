@@ -24,7 +24,7 @@ class Adapter extends LlmAdapter {
     this.requests.push(options);
     const last=options.messages.at(-1);
     let event;
-    if(last?.source.kind==='plugin') {
+    if(last?.source.kind==='event-system') {
       const text=last.content.find(block=>block.type==='text')?.text;
       if(text?.startsWith('{')) event=JSON.parse(text).event;
     }
@@ -67,9 +67,9 @@ export async function boot(directory,serviceUrl,orchestratedLimits={},interactiv
     authenticatedUrl(url) { return url+'/?token=test'; }
   }
 
-  const names=['agent-default-model','llm','session','session-projection','system-prompt','tools','agent','session-persistence-jsonl','token-meter','storage','storage-sqlite','storage-domain','event-system','event-system-yaml','event-system-http','prompt-catalog','prompt-catalog-yaml','goal','goal-round-driver','invariants','flow-runtime','flow-yaml','flow-model-native','flow-model-native/invariant','agent-loop'];
+  const names=['agent-default-model','llm','session','session-projection','system-prompt','native-tool-registry','tools','agent','session-persistence-jsonl','token-meter','storage','storage-sqlite','storage-domain','event-system','event-system-yaml','event-system-http','prompt-catalog','prompt-catalog-yaml','goal','goal-round-driver','invariants','flow-runtime','flow-yaml','flow-model-native','flow-model-native/invariant','agent-loop'];
   const custom = new Set(['event-system','event-system-yaml','event-system-http','prompt-catalog','prompt-catalog-yaml','flow-runtime','flow-yaml','flow-model-native','flow-model-native/invariant']);
-  const packageName = name => `@ankdesh/${custom.has(name) ? 'ankdesh' : 'dsh'}-${name}`;
+  const packageName = name => name==='native-tool-registry'?'@ankdesh/dsh-tool-registry-native':`@ankdesh/${custom.has(name) ? 'ankdesh' : 'dsh'}-${name}`;
   const modules=new Map();
   for(const name of names) modules.set(packageName(name),await import(packageName(name)));
   modules.set('@spec2gds/harness-assistant',Product);

@@ -31,8 +31,10 @@ function fixture(t: TestContext) {
 
 test("the application resolves the published release without a Harness source checkout", () => {
   const checked = checkHarnessPackages(root);
-  assert.equal(checked.releaseId, "0.1.6-ankdesh.2");
-  assert.equal(checked.publishedPackages, 175);
+  const lock = JSON.parse(readFileSync(join(root, "harness.lock.json"), "utf8"));
+  const release = JSON.parse(readFileSync(join(root, "releases/harness-release-manifest.json"), "utf8"));
+  assert.equal(checked.releaseId, lock.releaseId);
+  assert.equal(checked.publishedPackages, release.packages.length);
   assert.ok(checked.installedPackages > 150);
 });
 

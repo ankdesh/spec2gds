@@ -55,9 +55,9 @@ function script(runtime, toolName, title, component, invalidDraft = false, inter
   runtime.adapter.stream = async function* (options) {
     this.requests.push(options);
     const last = options.messages.at(-1); let name, args;
-    if (last?.source.kind === 'plugin' && last.source.plugin === 'flow-model-native') {
+    if (last?.source.kind === 'flow-model-native') {
       assert.deepEqual(options.tools.map(tool => tool.name), ['structured_output']);
-      const system = options.messages.filter(message => message.role === 'system').flatMap(message => message.content).filter(block => block.type === 'text').map(block => block.text).join('\n');
+      const system = options.messages.filter(message => message.role === 'system').at(-1)?.content.filter(block => block.type === 'text').map(block => block.text).join('\n') ?? '';
       assert.match(system, /one content phase of a host-controlled flow/);
       assert.doesNotMatch(system, /MUST call get_bound_context before answering|The Spec service currently allows automatic/);
       const data = JSON.parse(last.content.find(block => block.type === 'text').text);
@@ -237,8 +237,8 @@ test('browser reload and closure preserve the host flow and Spec Editor approval
     browser = await chromium.launch(browserOptions); const page = await browser.newPage();
     await page.goto(`http://127.0.0.1:${app.address().port}`);
     await expect(page.getByRole('button', { name: 'Approve architecture', exact: true })).toBeVisible();
-    await expect(page.locator('#review pre')).toHaveCount(0);
-    await expect(page.locator('#review')).toContainText('Unsigned adder');
+    await expect(page.locator('#dock pre')).toHaveCount(0);
+    await expect(page.locator('#dock')).toContainText('Unsigned adder');
     await expect(page.locator('#dock').getByRole('button', { name: 'Approve architecture', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Approve architecture', exact: true })).toHaveCount(1);
     await page.goto(`http://127.0.0.1:${app.address().port}/?dock-only`);
@@ -248,7 +248,7 @@ test('browser reload and closure preserve the host flow and Spec Editor approval
     await page.reload();
     await page.getByRole('button', { name: 'Approve architecture', exact: true }).click();
     await expect(page.getByRole('link', { name: 'Review in Spec Editor' })).toBeVisible({ timeout: 30000 });
-    await expect.poll(() => page.locator('#review .s2g-comparison').count()).toBeGreaterThan(0);
+    await expect(page.locator('#dock')).toContainText('The Spec change is waiting for a content decision.');
     const editorUrl = await page.getByRole('link', { name: 'Review in Spec Editor' }).getAttribute('href');
     await browser.close(); browser = undefined;
     const pending = runtime.ctx.flows.get(waiting.id, { kind: 'host', sessionId: source.id });

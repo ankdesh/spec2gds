@@ -41,6 +41,7 @@ class UiDriver {
   readonly stack: CaseHarnessStack;
   readonly consoleLines: string[] = [];
   private readonly earlierFlows = new WeakMap<Page, ReadonlySet<string>>();
+  private readonly authenticatedContexts = new WeakSet<BrowserContext>();
 
   constructor(stack: CaseHarnessStack) {
     this.stack = stack;
@@ -57,6 +58,13 @@ class UiDriver {
 
   /** Wait until Assistant launch handshake completes and composer is ready. */
   async openAssistantUrl(page: Page, url: string): Promise<void> {
+    const context = page.context();
+    if (!this.authenticatedContexts.has(context)) {
+      assert.ok(this.stack.assistantCookie, "DSH did not issue a browser session cookie");
+      const cookiePair = this.stack.assistantCookie.split("=", 2);
+      await context.addCookies([{ name: cookiePair[0], value: cookiePair[1], url: this.stack.urls.assistantUrl }]);
+      this.authenticatedContexts.add(context);
+    }
     await page.goto(url, { waitUntil: "domcontentloaded" });
     await page.waitForSelector('html[data-spec2gds-launch="ready"]', { timeout: 30_000 });
     await page.waitForSelector('[data-composer-input][contenteditable="true"]', { timeout: 30_000 });

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, writeFileSync, mkdirSync, cpSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { resolveConfig, endpointUrl, parseLaunchArgs } from "./service-config.mjs";
+import { resolveConfig, endpointUrl, parseLaunchArgs, primaryIPv4 } from "./service-config.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 mkdirSync(resolve(root, "temp"), { recursive: true });
@@ -46,7 +46,7 @@ test("packaged Assistant resolver works without a checkout", async () => {
   const launch = prepareServiceLaunch(["--service-config", configPath, "--port", "6543", "--public-host", "release.test", "--no-open"], release, [{ id: "event-http-sources", config: { tickMillis: 1000 } }, { id: "spec2gds-assistant", config: { provider: "openai", maxStepsPerTurn: 3 } }]);
   assert.equal(launch.url, "http://release.test:6543");
   const patch = JSON.parse(readFileSync(launch.args[1], "utf8"));
-  assert.deepEqual(patch.find(row => row.id === "webserver").config, { host: "0.0.0.0", port: 6543 });
+  assert.deepEqual(patch.find(row => row.id === "webserver").config, { host: primaryIPv4(), port: 6543 });
   assert.equal(patch.find(row => row.id === "event-http-sources").config.tickMillis, 1000);
   assert.equal(patch.find(row => row.id === "spec2gds-assistant").config.provider, "openai");
   assert.equal(patch.find(row => row.id === "spec2gds-assistant").config.specAllowlist, "http://127.0.0.1:6010,http://release.test:6010");

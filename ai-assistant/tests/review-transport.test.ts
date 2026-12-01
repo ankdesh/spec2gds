@@ -37,7 +37,7 @@ test("field reduction preserves JSON for large multibyte diagnostics", () => {
 test("forced native text spilling preserves separate presentation metadata", async () => {
   let hook: any;
   spillApply({ on: (name: string, fn: any) => { if (name === "tools/post-execute") hook = fn; },
-    get: () => ({ saveText: async () => ({ locator: "/tmp/review-probe", retrievalHint: "Read full result" }) }), logger: { warn() {} } } as any, { maxInlineBytes: 512 });
+    get: () => ({ saveText: async () => ({ locator: "/tmp/review-probe", retrievalHint: "Read full result" }) }), logger: { warn() {} } } as any, { maxInlineTokens: 512 });
   const value = { review };
   const result = { content: [{ type: "text", text: JSON.stringify(value) }], meta: proposalPresentation(value) };
   const decision = await hook({ name: "prepare_spec_proposal", callId: "call", agent: { session: { header: { id: "conversation" } } } }, result, async () => ({ kind: "accept" }));

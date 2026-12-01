@@ -25,7 +25,7 @@ test('spilled native text retains durable review metadata and the complete scope
         return { locator, retrievalHint: 'Read complete result' };
       }
     }
-    await ctx.plugin(SpillStore); await ctx.plugin(SpillPolicy, { maxInlineBytes: 512 });
+    await ctx.plugin(SpillStore); await ctx.plugin(SpillPolicy, { maxInlineTokens: 512 });
     const events = [];
     ctx.on('session/event', (session, event) => { if (String(session.id) === 'review') events.push(event); });
     const primary = await ctx.agents.create({ sessionId: SessionId('review'), agentOptions: { provider: 'mock', model: 'mock' }, meta: { agentPreset: 'focused' } });

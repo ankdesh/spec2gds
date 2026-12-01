@@ -62,6 +62,7 @@ package = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "spec_catalog_service/tests"]
+pythonpath = ["spec_catalog_service/src"]
 markers = [
     "extensive: toolchain compilation/simulation or complete Assistant CLI workflows",
 ]

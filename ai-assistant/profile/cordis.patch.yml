@@ -23,12 +23,19 @@
     - id: typert-gateway
       name: '@ankdesh/dsh-api-gateway'
 
+    # Every non-owner browser Peer must pass the Host's resource policy.
+    - id: remote-access
+      name: '@ankdesh/dsh-api-remote-access'
+
     - id: session-title
       name: '@ankdesh/dsh-session-title'
       config:
         fallbackMaxWords: 5
         fallbackMaxBytes: 40
         maxTitleBytes: 80
+
+    - id: authorization
+      name: '@ankdesh/dsh-authorization'
 
     - id: user-questions
       name: '@ankdesh/dsh-user-questions'
@@ -45,11 +52,12 @@
     - id: llm-retry
       name: '@ankdesh/dsh-llm-retry'
 
-    # User-settings document (`$DSH_HOME/settings.yaml`, hot-reloaded): a
-    # `llm-deepseek:` or `llm-pi-ai:` section there overrides the adapter entries
-    # below without a restart, and is what the web Models page writes.
+    # Live settings persist through the active profile's Cordis patch.
+    - id: config-editor
+      name: '@ankdesh/dsh-config-editor'
+
     - id: settings
-      name: '@ankdesh/dsh-settings-file'
+      name: '@ankdesh/dsh-settings'
 
     # Credential sources: inherited environment over the managed
     # `$DSH_HOME/.credentials.yaml`, with project and user `.env` fallbacks.
@@ -58,13 +66,7 @@
     - id: credentials
       name: '@ankdesh/dsh-credentials-local'
 
-    # The pi-ai multi-provider twin, mounted dormant: zero routes (and no extra
-    # models in the picker) until a `llm-pi-ai:` settings section supplies provider
-    # profiles — then those routes register live, keys resolving per request
-    # through their apiKeyEnv references, and drop again when the section empties.
-    # Supplying those profiles is exactly what the web Models page does. Which
-    # adapters exist is composition; which providers run is the user's settings
-    # document.
+    # Product and test profile overlays configure the model routes.
     - id: llm-pi-ai
       name: '@ankdesh/dsh-llm-pi-ai'
 
@@ -307,6 +309,9 @@
     # Search is a full auxiliary model request with server-side retrieval, so this
     # shipped DeepSeek route gets 60s while the provider-neutral tool default
     # remains 30s.
+    - id: native-tool-registry
+      name: '@ankdesh/dsh-tool-registry-native'
+
     - id: tools
       name: '@ankdesh/dsh-tools'
 
