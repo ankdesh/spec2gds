@@ -1047,19 +1047,26 @@ window.__ModuleLoader__.load({ id: "@spec2gds/harness-web", factory: (require) =
           let selectedId = sessionId;
           if (sessionId) {
             const reservation = await api(`/bindings/${encodeURIComponent(sessionId)}${launchSessionId ? "" : "?optional=true"}`);
-            if (!reservation.session) {
-              await ctx.sessions.refresh?.();
-              ctx.uiWorkspace.openSession(sessionId);
-            } else if (reservation.session.status === "active") {
-              await ensureWorkspace(ctx, { path: reservation.session.workspacePath, title: reservation.session.workspaceTitle });
-              await ctx.sessions.refresh?.();
-              ctx.uiWorkspace.openSession(sessionId);
+            if (!reservation.session || reservation.session.status === "active") {
+              if (reservation.session) {
+                await ensureWorkspace(ctx, { path: reservation.session.workspacePath, title: reservation.session.workspaceTitle });
+              }
+              await ctx.sessions.refresh();
+              if (ctx.sessions.list.getSnapshot().byId[sessionId]) {
+                ctx.uiWorkspace.openSession(sessionId);
+              } else if (launchSessionId) {
+                throw new Error("The requested conversation is unavailable.");
+              } else {
+                selectedId = undefined;
+              }
             } else {
               await createBoundSession(ctx, reservation);
             }
           } else selectedId = await createUnboundSession(ctx);
-          history.replaceState({ ...history.state, spec2gdsSessionId: selectedId }, "",
-            `${location.pathname}${params.size ? `?${params}` : ""}`);
+          const state = { ...history.state };
+          if (selectedId) state.spec2gdsSessionId = selectedId;
+          else delete state.spec2gdsSessionId;
+          history.replaceState(state, "", `${location.pathname}${params.size ? `?${params}` : ""}`);
           if (document.documentElement) document.documentElement.dataset.spec2gdsLaunch = "ready";
         }
         catch (error) {

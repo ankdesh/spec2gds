@@ -304,8 +304,20 @@ async function run(): Promise<void> {
       let documentGeneration = 0;
       const requestDocuments = new WeakMap<Request, number>();
       page.on("request", request => {
-        if (request.isNavigationRequest() && request.frame() === page.mainFrame()) documentGeneration++;
         requestDocuments.set(request, documentGeneration);
+      });
+      let navigationPending = false;
+      const supersededReads: Array<{ type: string; url: string; message: string; expected: boolean }> = [];
+      page.on("request", request => {
+        if (request.isNavigationRequest() && request.frame() === page.mainFrame()) navigationPending = true;
+      });
+      page.on("framenavigated", frame => {
+        if (frame !== page.mainFrame()) return;
+        documentGeneration++;
+        if (navigationPending) {
+          for (const failure of supersededReads.splice(0)) failure.expected = true;
+        }
+        navigationPending = false;
       });
       page.setDefaultTimeout(60_000);
       page.on("pageerror", error => failures.push({ type: "pageerror", message: String(error) }));
@@ -319,7 +331,10 @@ async function run(): Promise<void> {
         const url = request.url(), message = request.failure()?.errorText ?? "";
         const documentChanged = (requestDocuments.get(request) ?? documentGeneration) < documentGeneration;
         const expected = expectedBrowserFailure("network", url, message, { stopping, serviceUrl: owner, scenario, documentChanged });
-        failures.push({ type: "network", url, message, expected });
+        const failure = { type: "network", url, message, expected };
+        if (!expected && navigationPending && expectedBrowserFailure("network", url, message,
+          { stopping, serviceUrl: owner, scenario, documentChanged: true })) supersededReads.push(failure);
+        failures.push(failure);
       });
     };
     [conversation, editor].forEach(observePage);

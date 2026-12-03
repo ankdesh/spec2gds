@@ -54,7 +54,7 @@ export function componentFlowOperations(documentId: string, plan: Record<string,
   const approved = approvedComponentInterface(plan);
   if (draft.name !== approved.name) throw new Error(`The draft Component name must be exactly ${JSON.stringify(approved.name)} from the approved interface.`);
   if (!draft.description?.trim() || !draft.systemverilog?.trim()) throw new Error("The complete Component requires description and functional SystemVerilog.");
-  const canonicalPorts = (ports: Record<string, any>[]) => ports.map(port => ({ ...port, range: compactWireRange(port.range) }));
+  const canonicalPorts = (ports: Record<string, any>[]) => ports.map(({ description: _description, ...port }) => ({ ...port, range: compactWireRange(port.range) }));
   const draftParameters = Array.isArray(draft.parameters) ? draft.parameters : [];
   if (!Array.isArray(draft.ports) || artifactDigest(canonicalPorts(draft.ports)) !== artifactDigest(canonicalPorts(approved.ports)) || artifactDigest(draftParameters) !== artifactDigest(approved.parameters)) throw new Error("Draft ports or parameters differ from the approved exact interface. Prepare a revised architecture review.");
   const entity = { document_id: documentId, entity_kind: "component", entity_id: "flow_component" };

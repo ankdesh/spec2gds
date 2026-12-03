@@ -45,6 +45,18 @@ test("stored parameters and constant dependencies are copied into one atomic bat
   assert.throws(() => componentFlowOperations("doc", plan, { ...draft, parameters: [{ ...parameters[0], value: "8" }] }, "p"), /approved exact interface/);
 });
 
+test("Component creation keeps approved port wording when the draft rephrases it", () => {
+  const approved = { name: "rinc", direction: "in", range: null, description: "Read when empty is low." };
+  const plan = { components: [{ name: "fifo" }], designs: [], interfaces: [{
+    component: "fifo", ports: [approved], parameters: [], constant_context: "",
+  }] };
+  const operations = componentFlowOperations("doc", plan, {
+    name: "fifo", ports: [{ ...approved, description: "Read request." }], parameters: [],
+    description: "FIFO", systemverilog: "logic state;",
+  }, "request");
+  assert.deepEqual(operations[0].ports, [{ ...approved, family: "wire" }]);
+});
+
 test("published flow definitions pass the real Harness schema and instruction loader", async () => {
   const { readFileSync, readdirSync } = await import("node:fs");
   const { fileURLToPath } = await import("node:url");
