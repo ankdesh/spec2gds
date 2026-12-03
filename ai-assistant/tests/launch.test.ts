@@ -277,6 +277,7 @@ test("browser plugin owns New Session and consumes launch data from the fragment
     assert.equal(name, "react");
     return { createElement: () => null };
   });
+  let known = true;
   const harness = {
     uiSession: { registerNewSessionHandler: (handler: Record<string, unknown>) => { newSessionHandler = handler; } },
     uiConversation: { events: { register: (value: unknown) => { proposalDefinition = value; } } },
@@ -291,6 +292,8 @@ test("browser plugin owns New Session and consumes launch data from the fragment
     },
     uiWorkspace: { openSession: (value: unknown) => { opened.push(value); } },
     sessions: {
+      refresh: async () => undefined,
+      list: { getSnapshot: () => ({ byId: known ? { "bound-session": {} } : {} }) },
       create: async (value: unknown) => { created.push(value); return "bound-session"; },
     },
     workspaces: {
@@ -325,6 +328,14 @@ test("browser plugin owns New Session and consumes launch data from the fragment
   plugin.apply(harness);
   for (const task of microtasks) await task();
   assert.equal(created.length, 1, "Reload must reuse the original native conversation.");
+  assert.deepEqual(opened, ["bound-session", "bound-session"]);
+
+  known = false;
+  microtasks.length = 0;
+  plugin.apply(harness);
+  for (const task of microtasks) await task();
+  assert.equal(context.history.state.spec2gdsSessionId, undefined);
+  assert.equal(created.length, 1);
   assert.deepEqual(opened, ["bound-session", "bound-session"]);
 
   const turnStart = { type: "turn/start", seq: 1, data: { turn: 4 } };

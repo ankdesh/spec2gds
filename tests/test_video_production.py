@@ -1,10 +1,10 @@
 """Automated tests for spec2hw video production pipeline."""
 
 import json
-import subprocess
 import sys
 from pathlib import Path
 
+from scripts import produce_videos
 from scripts.video.compose import (
     VideoCompositor,
     format_timestamp_minsec,
@@ -20,7 +20,7 @@ from scripts.video.inventory import (
     calculate_coverage,
     get_default_operations_registry,
 )
-from scripts.video.preflight import PreflightChecker
+from scripts.video.preflight import CheckResult, PreflightChecker
 from scripts.video.tts import (
     normalize_narration_text,
 )
@@ -331,36 +331,46 @@ def test_web_library_static_accessibility_and_tutorials(tmp_path: Path) -> None:
     assert "Written Tutorials" in watch_html
 
 
-def test_preflight_checks(tmp_path: Path) -> None:
-    """Verifies preflight checks execute and identify environment tools."""
+def test_preflight_checks(tmp_path: Path, monkeypatch) -> None:
+    """Aggregate probe results independently of the media tools on this host."""
+    probes = {
+        "check_python": "Python 3.12+",
+        "check_node": "Node.js",
+        "check_ffmpeg": "FFmpeg / FFprobe",
+        "check_playwright_chromium": "Playwright Chromium",
+        "check_piper": "Piper",
+        "check_voice_model": "Voice model",
+        "check_verilator": "Verilator",
+        "check_assistant_credentials": "Assistant credentials",
+    }
+    for method, label in probes.items():
+        monkeypatch.setattr(PreflightChecker, method,
+                            lambda _self, label=label: CheckResult(label, "ok", "fixture"))
     checker = PreflightChecker(repo_root=REPO_ROOT)
     report = checker.run_all(tmp_path, auto_setup=False)
-    assert report.overall_ok is True
-    check_names = {c.name for c in report.checks}
-    assert "Python 3.12+" in check_names
-    assert "Node.js" in check_names
-    assert "FFmpeg / FFprobe" in check_names
-    assert "Playwright Chromium" in check_names
+    assert report.overall_ok
+    assert set(probes.values()) <= {check.name for check in report.checks}
+    monkeypatch.setattr(PreflightChecker, "check_piper",
+                        lambda _self: CheckResult("Piper", "missing", "fixture", required=True))
+    assert not checker.run_all(tmp_path, auto_setup=False).overall_ok
 
 
-def test_cli_dry_run() -> None:
-    """Verifies produce_videos.py CLI works across all commands in dry-run mode."""
-    script = REPO_ROOT / "scripts" / "produce_videos.py"
+def test_cli_dry_run(monkeypatch) -> None:
+    """Check CLI dispatch and preflight exit status without provisioning media tools."""
+    from scripts.video.preflight import PreflightReport
+
     temp_run = REPO_ROOT / "temp" / "TEMP_tutorial_videos" / "test-dry-run"
+    ready = True
 
-    for cmd in [
-        "preflight",
-        "inventory",
-        "prepare",
-        "narrate",
-        "record",
-        "compose",
-        "library",
-        "verify",
-    ]:
-        res = subprocess.run(
-            [sys.executable, str(script), cmd, "--dry-run", "--output", str(temp_run)],
-            capture_output=True,
-            text=True,
-        )
-        assert res.returncode == 0, f"Command {cmd} failed: {res.stderr}"
+    def preflight(_self, target_dir, auto_setup):
+        assert target_dir == temp_run
+        assert auto_setup is False
+        return PreflightReport(overall_ok=ready, checks=[])
+
+    monkeypatch.setattr(PreflightChecker, "run_all", preflight)
+    for cmd in ["preflight", "inventory", "prepare", "narrate", "record", "compose", "library", "verify"]:
+        monkeypatch.setattr(sys, "argv", ["produce_videos.py", cmd, "--dry-run", "--output", str(temp_run)])
+        assert produce_videos.main() == 0, cmd
+    ready = False
+    monkeypatch.setattr(sys, "argv", ["produce_videos.py", "preflight", "--dry-run", "--output", str(temp_run)])
+    assert produce_videos.main() == 1
