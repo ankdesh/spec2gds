@@ -32,7 +32,7 @@ else:
 
 ROOT = Path(__file__).resolve().parents[1]
 SCOPES = {"spec", "circuit", "assistant", "verification", "activities", "shared"}
-PROFILES = ("fast", "browser-smoke", "live-smoke", "focused-live", "integration", "regression")
+PROFILES = ("fast", "browser-smoke", "live-smoke", "focused-live", "integration", "release", "regression")
 SMOKE_CASES = ("description", "wire-range", "restricted-description")
 SCENARIOS = ("automatic", "restricted", "live", "binding", "repeated", "architecture")
 
@@ -190,12 +190,13 @@ def select_suites(profile: str, scopes: set[str]) -> list[Suite]:
         selected = live
     elif profile == "focused-live":
         selected = ["focused-live-headless", "focused-live-ui"]
-    elif profile == "regression":
+    elif profile in ("release", "regression"):
         selected = ["python-fast", *fundamentals, "python-extensive", "hardware-extensive", "harness", "spec-browser", "circuit-browser",
                     "assistant-browser", "evaluation-catalogue", "spec-circuit-flow"]
         selected += [f"scenario-{scenario}" for scenario in SCENARIOS]
         selected += [f"e2e-{project}" for project in ("spec", "circuit", "assistant", "verification")]
-        selected += live + ["live-generalization"]
+        if profile == "regression":
+            selected += live + ["live-generalization"]
     else:
         if "shared" in scopes:
             scopes = SCOPES.copy()
