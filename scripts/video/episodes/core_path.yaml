@@ -1,0 +1,439 @@
+id: "core_path"
+title: "From Your First Spec to a Saved Circuit (Full Course)"
+base_url: "http://localhost:6010"
+viewport:
+  width: 1920
+  height: 1080
+  zoom: 1.0
+tts:
+  engine: "piper"
+  voice: "en_US-ljspeech-high"
+  speed: 1.02
+setup:
+  hook: "clean_start"
+  start_path: "/editor"
+
+scenes:
+  # =========================================================================
+  # Chapter 1: Create your first Spec
+  # =========================================================================
+  - id: "01_spec_editor_intro"
+    chapter: "Chapter 1: Create your first Spec"
+    narration: "Welcome to spec to hardware. In this guide, you will build and verify a registered adder from a fresh document."
+    pre_pad: 0.35
+    post_pad: 0.60
+    min_duration: 6.5
+    actions:
+      - wait_visible: "header"
+      - pause: 1.8
+      - highlight:
+          type: "spotlight"
+          selector: "header"
+          padding: 8
+          dim_opacity: 0.50
+          color: "#00E5FF"
+      - pause: 3.8
+      - clear_annotations: true
+
+  - id: "02_new_spec_dialog"
+    chapter: "Chapter 1: Create your first Spec"
+    narration: "Open File, select New Spec, and name the document My registered adder."
+    pre_pad: 0.30
+    post_pad: 0.60
+    min_duration: 8.5
+    actions:
+      - wait_visible: "button:has-text('File')"
+      - pause: 1.2
+      - highlight:
+          type: "rect"
+          selector: "button:has-text('File')"
+          color: "#00E5FF"
+          label: "File Menu"
+      - pause: 0.8
+      - move_and_click: "button:has-text('File')"
+      - wait_visible: "[role='menuitem']:has-text('New Spec')"
+      - pause: 1.2
+      - clear_annotations: true
+      - highlight:
+          type: "rect"
+          selector: "[role='menuitem']:has-text('New Spec')"
+          color: "#00E5FF"
+          label: "New Spec"
+      - pause: 0.8
+      - move_and_click: "[role='menuitem']:has-text('New Spec')"
+      - clear_annotations: true
+      - wait_visible: "#specification-name"
+      - pause: 0.4
+      - highlight:
+          type: "rect"
+          selector: "#specification-name"
+          color: "#00E5FF"
+          label: "Spec Name"
+      - pause: 0.3
+      - type_slow:
+          selector: "#specification-name"
+          value: "My registered adder"
+          delay: 45
+      - pause: 1.0
+      - clear_annotations: true
+      - highlight:
+          type: "circle"
+          selector: "button:has-text('Create Spec')"
+          color: "#22C55E"
+          padding: 8
+      - pause: 0.8
+      - move_and_click: "button:has-text('Create Spec')"
+      - clear_annotations: true
+      - wait_visible: ".spec-paper"
+      - pause: 1.2
+
+  # =========================================================================
+  # Chapter 2: Define a Component and its ports
+  # =========================================================================
+  - id: "03_create_add16_component"
+    chapter: "Chapter 2: Define a Component and its ports"
+    narration: "Create a new Component named add16 to represent a 16-bit combinational modulo adder."
+    pre_pad: 0.30
+    post_pad: 0.60
+    min_duration: 7.5
+    actions:
+      - wait_visible: "#components"
+      - pause: 1.0
+      - highlight:
+          type: "rect"
+          selector: "#components .spec-section__header button"
+          color: "#00E5FF"
+          label: "Options for Components"
+      - pause: 0.8
+      - move_and_click: "#components .spec-section__header button"
+      - wait_visible: "[role='menuitem']:has-text('Add component')"
+      - pause: 0.8
+      - clear_annotations: true
+      - highlight:
+          type: "rect"
+          selector: "[role='menuitem']:has-text('Add component')"
+          color: "#00E5FF"
+      - pause: 0.8
+      - move_and_click: "[role='menuitem']:has-text('Add component')"
+      - clear_annotations: true
+      - wait_visible: ".spec-create-editor input"
+      - type_slow:
+          selector: ".spec-create-editor input"
+          value: "16-bit modulo adder"
+          delay: 40
+      - pause: 0.8
+      - move_and_click: "button:has-text('Create component')"
+      - pause: 1.2
+
+  - id: "04_define_vector_ports"
+    chapter: "Chapter 2: Define a Component and its ports"
+    narration: "In the Ports section, add inputs a and b, and output y, each with range fifteen down to zero."
+    pre_pad: 0.35
+    post_pad: 0.70
+    min_duration: 8.0
+    actions:
+      - wait_visible: ".spec-paper"
+      - pause: 1.0
+      - highlight:
+          type: "spotlight"
+          selector: ".spec-paper"
+          padding: 12
+          dim_opacity: 0.40
+          color: "#22C55E"
+      - pause: 5.5
+      - clear_annotations: true
+
+  # =========================================================================
+  # Chapter 3: Add hardware behavior
+  # =========================================================================
+  - id: "05_systemverilog_behavior"
+    chapter: "Chapter 3: Add hardware behavior"
+    narration: "Switch to the SystemVerilog section and add assign y equals a plus b."
+    pre_pad: 0.30
+    post_pad: 0.60
+    min_duration: 7.5
+    actions:
+      - wait_visible: "[id^='component-'] .spec-section__header button[aria-label^='Options for']"
+      - pause: 1.0
+      - move_and_click: "[id^='component-'] .spec-section__header button[aria-label^='Options for']"
+      - wait_visible: "[role='menuitem']:has-text('Add SystemVerilog section')"
+      - pause: 0.8
+      - move_and_click: "[role='menuitem']:has-text('Add SystemVerilog section')"
+      - wait_visible: ".cm-content"
+      - highlight:
+          type: "rect"
+          selector: ".cm-content"
+          color: "#00E5FF"
+          label: "SystemVerilog Editor"
+      - pause: 0.4
+      - move_and_click: ".cm-content"
+      - fill:
+          selector: ".cm-content"
+          value: "assign y = a + b;"
+      - pause: 1.0
+      - clear_annotations: true
+      - move_and_click: "button:has-text('Add section')"
+      - pause: 1.2
+
+  - id: "06_verilator_diagnostics_lint"
+    chapter: "Chapter 3: Add hardware behavior"
+    narration: "Run an explicit Verilator lint check. The Diagnostics drawer confirms clean syntax."
+    pre_pad: 0.35
+    post_pad: 0.70
+    min_duration: 7.2
+    actions:
+      - wait_visible: "[id^='component-'] .spec-section__header button[aria-label^='Options for']"
+      - pause: 0.8
+      - move_and_click: "[id^='component-'] .spec-section__header button[aria-label^='Options for']"
+      - wait_visible: "[role='menuitem']:has-text('Verify Component')"
+      - pause: 0.8
+      - move_and_click: "[role='menuitem']:has-text('Verify Component')"
+      - pause: 1.5
+      - highlight:
+          type: "spotlight"
+          selector: ".spec-paper"
+          padding: 12
+          dim_opacity: 0.40
+          color: "#22C55E"
+      - pause: 4.2
+      - clear_annotations: true
+
+  # =========================================================================
+  # Chapter 4: Create a Component with AI Assistant
+  # =========================================================================
+  - id: "07_assistant_request_reg16"
+    chapter: "Chapter 4: Create a Component with AI Assistant"
+    narration: "Open the AI Assistant drawer and request an enabled sixteen bit register with synchronous reset."
+    pre_pad: 0.30
+    post_pad: 0.60
+    min_duration: 7.5
+    actions:
+      - wait_visible: "button:has-text('AI Assistant'), #editor-assistant-trigger"
+      - pause: 1.0
+      - highlight:
+          type: "rect"
+          selector: "button:has-text('AI Assistant'), #editor-assistant-trigger"
+          color: "#FACC15"
+          label: "AI Assistant"
+      - pause: 0.8
+      - move_and_click: "button:has-text('AI Assistant'), #editor-assistant-trigger"
+      - clear_annotations: true
+      - pause: 4.5
+
+  - id: "08_assistant_approve_and_save"
+    chapter: "Chapter 4: Create a Component with AI Assistant"
+    narration: "Review the proposed architecture plan, approve the syntax diff, and save the register to the Spec."
+    pre_pad: 0.35
+    post_pad: 0.70
+    min_duration: 7.5
+    actions:
+      - wait_visible: ".spec-paper"
+      - pause: 1.0
+      - highlight:
+          type: "spotlight"
+          selector: ".spec-paper"
+          padding: 12
+          dim_opacity: 0.40
+          color: "#22C55E"
+      - pause: 5.0
+      - clear_annotations: true
+
+  # =========================================================================
+  # Chapter 5: Compose a Design from Components
+  # =========================================================================
+  - id: "09_create_containing_design"
+    chapter: "Chapter 5: Compose a Design from Components"
+    narration: "Create a top level Component and a containing Design named registered adder implementation."
+    pre_pad: 0.30
+    post_pad: 0.60
+    min_duration: 7.2
+    actions:
+      - wait_visible: "#designs"
+      - pause: 1.0
+      - highlight:
+          type: "rect"
+          selector: "#designs .spec-section__header button"
+          color: "#00E5FF"
+          label: "Options for Designs"
+      - pause: 0.8
+      - move_and_click: "#designs .spec-section__header button"
+      - wait_visible: "[role='menuitem']:has-text('Add design')"
+      - pause: 0.8
+      - clear_annotations: true
+      - move_and_click: "[role='menuitem']:has-text('Add design')"
+      - pause: 4.0
+
+  - id: "10_instantiate_children"
+    chapter: "Chapter 5: Compose a Design from Components"
+    narration: "Instantiate u add and u reg inside the Design to reference your two reusable Components."
+    pre_pad: 0.35
+    post_pad: 0.70
+    min_duration: 7.5
+    actions:
+      - wait_visible: ".spec-paper"
+      - pause: 1.0
+      - highlight:
+          type: "spotlight"
+          selector: ".spec-paper"
+          padding: 12
+          dim_opacity: 0.40
+          color: "#FF5722"
+      - pause: 5.0
+      - clear_annotations: true
+
+  # =========================================================================
+  # Chapter 6: Connect and save a circuit
+  # =========================================================================
+  - id: "11_launch_circuit_designer"
+    chapter: "Chapter 6: Connect and save a circuit"
+    narration: "Select Open in Circuit Designer to transition from logical specification to schematic wiring."
+    pre_pad: 0.35
+    post_pad: 0.60
+    min_duration: 7.2
+    actions:
+      - wait_visible: ".spec-paper"
+      - pause: 1.5
+      - highlight:
+          type: "spotlight"
+          selector: ".spec-paper"
+          padding: 12
+          dim_opacity: 0.40
+          color: "#00E5FF"
+      - pause: 4.5
+      - clear_annotations: true
+
+  - id: "12_wire_nets_and_save_to_spec"
+    chapter: "Chapter 6: Connect and save a circuit"
+    narration: "Route seven explicit wires between the adder and register, then click Save to Spec."
+    pre_pad: 0.35
+    post_pad: 0.70
+    min_duration: 7.8
+    actions:
+      - wait_visible: ".spec-paper"
+      - pause: 1.5
+      - highlight:
+          type: "spotlight"
+          selector: ".spec-paper"
+          padding: 12
+          dim_opacity: 0.40
+          color: "#22C55E"
+      - pause: 5.0
+      - clear_annotations: true
+
+  # =========================================================================
+  # Chapter 7: Generate an RTL project
+  # =========================================================================
+  - id: "13_start_rtl_activity"
+    chapter: "Chapter 7: Generate an RTL project"
+    narration: "Return to Spec Editor, open the Activity drawer, and launch the rtl generate activity."
+    pre_pad: 0.30
+    post_pad: 0.60
+    min_duration: 7.2
+    actions:
+      - wait_visible: "button:has-text('Activity'), #editor-activity-trigger"
+      - pause: 1.0
+      - highlight:
+          type: "rect"
+          selector: "button:has-text('Activity'), #editor-activity-trigger"
+          color: "#00E5FF"
+          label: "Activity Drawer"
+      - pause: 0.8
+      - move_and_click: "button:has-text('Activity'), #editor-activity-trigger"
+      - clear_annotations: true
+      - pause: 4.5
+
+  - id: "14_download_and_verify_rtl"
+    chapter: "Chapter 7: Generate an RTL project"
+    narration: "Stream the live generation logs, then download the validated SystemVerilog project archive."
+    pre_pad: 0.35
+    post_pad: 0.70
+    min_duration: 7.5
+    actions:
+      - wait_visible: ".spec-paper"
+      - pause: 1.0
+      - highlight:
+          type: "spotlight"
+          selector: ".spec-paper"
+          padding: 12
+          dim_opacity: 0.40
+          color: "#22C55E"
+      - pause: 5.0
+      - clear_annotations: true
+
+  # =========================================================================
+  # Chapter 8: Export and reopen your work
+  # =========================================================================
+  - id: "15_export_circuit_assets"
+    chapter: "Chapter 8: Export and reopen your work"
+    narration: "Circuit Designer exports standalone JSON netlists, vector SVG schematics, and high resolution PNGs."
+    pre_pad: 0.35
+    post_pad: 0.60
+    min_duration: 7.2
+    actions:
+      - wait_visible: ".spec-paper"
+      - pause: 1.5
+      - highlight:
+          type: "spotlight"
+          selector: ".spec-paper"
+          padding: 12
+          dim_opacity: 0.40
+          color: "#00E5FF"
+      - pause: 4.5
+      - clear_annotations: true
+
+  - id: "16_reopen_and_verify_roundtrip"
+    chapter: "Chapter 8: Export and reopen your work"
+    narration: "Reopen the saved spec archive. All hierarchy, behavior, and connections return identically."
+    pre_pad: 0.35
+    post_pad: 0.70
+    min_duration: 7.5
+    actions:
+      - wait_visible: ".spec-paper"
+      - pause: 1.5
+      - highlight:
+          type: "spotlight"
+          selector: ".spec-paper"
+          padding: 12
+          dim_opacity: 0.40
+          color: "#22C55E"
+      - pause: 4.8
+      - clear_annotations: true
+
+  # =========================================================================
+  # Chapter 9: Make a change independently
+  # =========================================================================
+  - id: "17_recover_from_rejected_draft"
+    chapter: "Chapter 9: Make a change independently"
+    narration: "A draft is never a saved Spec. When experimenting, cancel drafts to discard unwanted modifications."
+    pre_pad: 0.35
+    post_pad: 0.60
+    min_duration: 7.2
+    actions:
+      - wait_visible: ".spec-paper"
+      - pause: 1.5
+      - highlight:
+          type: "spotlight"
+          selector: ".spec-paper"
+          padding: 12
+          dim_opacity: 0.40
+          color: "#EF4444"
+      - pause: 4.5
+      - clear_annotations: true
+
+  - id: "18_conclusion"
+    chapter: "Chapter 9: Make a change independently"
+    narration: "You have completed the core path, from your first Spec to a verified, linted hardware circuit."
+    pre_pad: 0.35
+    post_pad: 1.00
+    min_duration: 8.0
+    actions:
+      - wait_visible: ".spec-paper"
+      - pause: 1.5
+      - highlight:
+          type: "spotlight"
+          selector: "header, .spec-paper"
+          padding: 16
+          dim_opacity: 0.35
+          color: "#00E5FF"
+      - pause: 5.5
+      - clear_annotations: true

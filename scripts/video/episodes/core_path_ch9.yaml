@@ -1,0 +1,87 @@
+id: "core_path_ch9"
+title: "Chapter 9: Make a Change Independently"
+base_url: "http://localhost:6010"
+viewport:
+  width: 1920
+  height: 1080
+  zoom: 1.0
+tts:
+  engine: "piper"
+  voice: "en_US-ljspeech-high"
+  speed: 1.0
+setup:
+  hook: "stage_09"
+  start_path: "/editor"
+
+scenes:
+  - id: "ch9_01_intro"
+    chapter: "Chapter 9: Make a change independently"
+    narration: "In Chapter 9, you will practice making independent hardware revisions, discarding drafts safely, and verifying durable saves."
+    pre_pad: 0.35
+    post_pad: 0.60
+    min_duration: 7.5
+    actions:
+      - wait_visible: ".spec-paper"
+      - pause: 1.5
+      - highlight:
+          type: "spotlight"
+          selector: ".spec-paper"
+          padding: 12
+          dim_opacity: 0.45
+          color: "#00E5FF"
+      - pause: 4.5
+      - clear_annotations: true
+
+  - id: "ch9_02_draft_safety"
+    chapter: "Chapter 9: Make a change independently"
+    narration: "A draft is never a saved Spec. When experimenting, you can discard any draft safely without affecting the saved document."
+    pre_pad: 0.35
+    post_pad: 0.60
+    min_duration: 7.5
+    actions:
+      - wait_visible: ".spec-paper"
+      - pause: 1.0
+      - highlight:
+          type: "spotlight"
+          selector: ".spec-paper"
+          padding: 12
+          dim_opacity: 0.40
+          color: "#EF4444"
+      - pause: 5.0
+      - clear_annotations: true
+
+  - id: "ch9_03_durable_verification"
+    chapter: "Chapter 9: Make a change independently"
+    narration: "Save your verified revisions to the Spec. Continuous lint checks confirm that your updated hardware remains syntax-clean."
+    pre_pad: 0.35
+    post_pad: 0.60
+    min_duration: 7.5
+    actions:
+      - wait_visible: ".spec-paper"
+      - pause: 1.0
+      - highlight:
+          type: "spotlight"
+          selector: ".spec-paper"
+          padding: 12
+          dim_opacity: 0.40
+          color: "#22C55E"
+      - pause: 5.0
+      - clear_annotations: true
+
+  - id: "ch9_04_course_conclusion"
+    chapter: "Chapter 9: Make a change independently"
+    narration: "You have completed the core path, mastering spec creation, behavior modeling, AI co-design, and circuit verification."
+    pre_pad: 0.35
+    post_pad: 1.00
+    min_duration: 8.0
+    actions:
+      - wait_visible: ".spec-paper"
+      - pause: 1.0
+      - highlight:
+          type: "spotlight"
+          selector: "header, .spec-paper"
+          padding: 16
+          dim_opacity: 0.35
+          color: "#00E5FF"
+      - pause: 5.5
+      - clear_annotations: true

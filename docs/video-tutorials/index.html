@@ -1,0 +1,1035 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Video Tutorials · spec2hw</title>
+  <meta name="description" content="Visual walkthroughs and interactive synchronized transcripts for the spec2hw hardware design curriculum.">
+  <style>
+    :root {
+      --bg-base: #09090b;
+      --bg-surface: #121214;
+      --bg-card: #18181b;
+      --bg-card-hover: #222226;
+      --border-subtle: #27272a;
+      --border-focus: #00e5ff;
+      --text-main: #f4f4f5;
+      --text-muted: #a1a1aa;
+      --text-subtle: #71717a;
+      --accent-cyan: #00e5ff;
+      --accent-green: #22c55e;
+      --accent-amber: #facc15;
+      --accent-red: #ef4444;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background-color: var(--bg-base);
+      color: var(--text-main);
+      font-family: var(--font-sans);
+      line-height: 1.5;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .skip-link {
+      position: absolute;
+      top: -100px;
+      left: 1rem;
+      background: var(--accent-cyan);
+      color: #000;
+      padding: 0.5rem 1rem;
+      font-weight: 700;
+      z-index: 1000;
+      border-radius: 4px;
+      text-decoration: none;
+      transition: top 0.2s ease;
+    }
+
+    .skip-link:focus {
+      top: 1rem;
+    }
+
+    :focus-visible {
+      outline: 3px solid var(--border-focus);
+      outline-offset: 3px;
+    }
+
+    /* Header */
+    .site-header {
+      background: var(--bg-surface);
+      border-bottom: 1px solid var(--border-subtle);
+      padding: 0.85rem 1.5rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      position: sticky;
+      top: 0;
+      z-index: 100;
+    }
+
+    .brand-wrap {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      text-decoration: none;
+      color: var(--text-main);
+    }
+
+    .brand-logo {
+      background: linear-gradient(135deg, #00e5ff, #3b82f6);
+      color: #000;
+      font-weight: 900;
+      font-size: 1rem;
+      width: 32px;
+      height: 32px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 6px;
+    }
+
+    .brand-title {
+      font-weight: 700;
+      font-size: 1.15rem;
+      letter-spacing: -0.01em;
+    }
+
+    .brand-badge {
+      font-size: 0.75rem;
+      background: var(--border-subtle);
+      color: var(--accent-cyan);
+      padding: 0.15rem 0.5rem;
+      border-radius: 999px;
+      font-family: var(--font-mono);
+      font-weight: 600;
+    }
+
+    .site-nav {
+      display: flex;
+      align-items: center;
+      gap: 1.25rem;
+    }
+
+    .nav-link {
+      color: var(--text-muted);
+      text-decoration: none;
+      font-size: 0.9rem;
+      font-weight: 500;
+      transition: color 0.15s ease;
+      min-height: 36px;
+      display: inline-flex;
+      align-items: center;
+    }
+
+    .nav-link:hover {
+      color: var(--text-main);
+    }
+
+    .nav-link.active {
+      color: var(--accent-cyan);
+    }
+
+    /* Layout */
+    .app-layout {
+      display: grid;
+      grid-template-columns: 1fr 380px;
+      gap: 1.5rem;
+      padding: 1.5rem;
+      max-width: 1600px;
+      margin: 0 auto;
+      width: 100%;
+      flex: 1;
+    }
+
+    @media (max-width: 1100px) {
+      .app-layout {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    /* Main Video Area */
+    .player-column {
+      display: flex;
+      flex-direction: column;
+      gap: 1.25rem;
+    }
+
+    .video-viewport {
+      background: #000;
+      border: 1px solid var(--border-subtle);
+      border-radius: 8px;
+      overflow: hidden;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.5);
+      position: relative;
+    }
+
+    video {
+      display: block;
+      width: 100%;
+      height: auto;
+      aspect-ratio: 16 / 9;
+      background: #000;
+    }
+
+    .video-info-bar {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 8px;
+      padding: 1.25rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+    }
+
+    .title-row {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 1rem;
+      flex-wrap: wrap;
+    }
+
+    .video-title {
+      font-size: 1.35rem;
+      font-weight: 700;
+      color: var(--text-main);
+    }
+
+    .video-actions {
+      display: flex;
+      gap: 0.5rem;
+      align-items: center;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      padding: 0.45rem 0.85rem;
+      border-radius: 6px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+      min-height: 36px;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-card);
+      color: var(--text-main);
+      transition: all 0.15s ease;
+    }
+
+    .btn:hover {
+      background: var(--bg-card-hover);
+      border-color: var(--text-muted);
+    }
+
+    .btn-primary {
+      background: var(--accent-cyan);
+      color: #000;
+      border-color: var(--accent-cyan);
+    }
+
+    .btn-primary:hover {
+      background: #33ecff;
+      border-color: #33ecff;
+    }
+
+    .video-summary {
+      color: var(--text-muted);
+      font-size: 0.95rem;
+      line-height: 1.6;
+    }
+
+    /* Read Do Check Card */
+    .checklist-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 8px;
+      padding: 1.25rem;
+    }
+
+    .card-header-title {
+      font-size: 1rem;
+      font-weight: 700;
+      color: var(--text-main);
+      margin-bottom: 0.85rem;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .checklist-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 0.85rem;
+    }
+
+    .check-step {
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      border-radius: 6px;
+      padding: 0.85rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.35rem;
+    }
+
+    .step-badge {
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      width: fit-content;
+      padding: 0.15rem 0.45rem;
+      border-radius: 4px;
+    }
+
+    .badge-read {
+      background: rgba(0, 229, 255, 0.15);
+      color: var(--accent-cyan);
+    }
+
+    .badge-do {
+      background: rgba(250, 204, 21, 0.15);
+      color: var(--accent-amber);
+    }
+
+    .badge-check {
+      background: rgba(34, 197, 94, 0.15);
+      color: var(--accent-green);
+    }
+
+    .step-desc {
+      font-size: 0.85rem;
+      color: var(--text-muted);
+      line-height: 1.45;
+    }
+
+    /* Sidebar / Playlist */
+    .sidebar-column {
+      display: flex;
+      flex-direction: column;
+      gap: 1.25rem;
+    }
+
+    .tabs-header {
+      display: flex;
+      border-bottom: 1px solid var(--border-subtle);
+      background: var(--bg-surface);
+      border-radius: 8px 8px 0 0;
+      overflow: hidden;
+    }
+
+    .tab-btn {
+      flex: 1;
+      padding: 0.75rem 1rem;
+      font-size: 0.85rem;
+      font-weight: 600;
+      background: transparent;
+      color: var(--text-muted);
+      border: none;
+      cursor: pointer;
+      text-align: center;
+      border-bottom: 2px solid transparent;
+      transition: all 0.15s ease;
+      min-height: 44px;
+    }
+
+    .tab-btn:hover {
+      color: var(--text-main);
+      background: var(--bg-card);
+    }
+
+    .tab-btn.active {
+      color: var(--accent-cyan);
+      border-bottom-color: var(--accent-cyan);
+      background: var(--bg-card);
+    }
+
+    .sidebar-panel {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-top: none;
+      border-radius: 0 0 8px 8px;
+      padding: 1rem;
+      max-height: 650px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 0.65rem;
+    }
+
+    /* Playlist Items */
+    .playlist-item {
+      display: flex;
+      align-items: center;
+      gap: 0.85rem;
+      padding: 0.75rem;
+      border-radius: 6px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      cursor: pointer;
+      text-decoration: none;
+      color: var(--text-main);
+      transition: all 0.15s ease;
+      min-height: 48px;
+      width: 100%;
+      text-align: left;
+    }
+
+    .playlist-item:hover {
+      background: var(--bg-card-hover);
+      border-color: var(--text-muted);
+    }
+
+    .playlist-item.active {
+      background: rgba(0, 229, 255, 0.08);
+      border-color: var(--accent-cyan);
+    }
+
+    .playlist-num {
+      font-family: var(--font-mono);
+      font-size: 0.8rem;
+      font-weight: 700;
+      color: var(--text-subtle);
+      background: var(--bg-base);
+      padding: 0.25rem 0.5rem;
+      border-radius: 4px;
+      min-width: 32px;
+      text-align: center;
+    }
+
+    .playlist-item.active .playlist-num {
+      color: var(--accent-cyan);
+      border: 1px solid var(--accent-cyan);
+    }
+
+    .playlist-info {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .playlist-title {
+      font-size: 0.88rem;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      color: var(--text-main);
+    }
+
+    .playlist-meta {
+      font-size: 0.75rem;
+      color: var(--text-muted);
+      margin-top: 0.15rem;
+    }
+
+    /* Transcript List */
+    .transcript-list {
+      display: flex;
+      flex-direction: column;
+      gap: 0.65rem;
+    }
+
+    .transcript-cue {
+      display: flex;
+      align-items: flex-start;
+      gap: 0.75rem;
+      padding: 0.6rem 0.75rem;
+      border-radius: 6px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      cursor: pointer;
+      text-align: left;
+      font-family: inherit;
+      color: inherit;
+      transition: all 0.15s ease;
+      width: 100%;
+    }
+
+    .transcript-cue:hover {
+      background: var(--bg-card-hover);
+      border-color: var(--text-muted);
+    }
+
+    .transcript-cue.active {
+      background: rgba(0, 229, 255, 0.08);
+      border-color: var(--accent-cyan);
+    }
+
+    .cue-time {
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      font-weight: 700;
+      color: var(--accent-cyan);
+      background: var(--bg-base);
+      padding: 0.15rem 0.4rem;
+      border-radius: 4px;
+      flex-shrink: 0;
+    }
+
+    .cue-text {
+      font-size: 0.85rem;
+      line-height: 1.45;
+      color: var(--text-muted);
+    }
+
+    .transcript-cue.active .cue-text {
+      color: var(--text-main);
+      font-weight: 500;
+    }
+
+    /* Footer */
+    .site-footer {
+      background: var(--bg-surface);
+      border-top: 1px solid var(--border-subtle);
+      padding: 1.25rem 1.5rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      color: var(--text-subtle);
+      font-size: 0.85rem;
+      margin-top: auto;
+      flex-wrap: wrap;
+      gap: 1rem;
+    }
+
+    .footer-links {
+      display: flex;
+      gap: 1.25rem;
+    }
+
+    .footer-links a {
+      color: var(--text-muted);
+      text-decoration: none;
+    }
+
+    .footer-links a:hover {
+      color: var(--text-main);
+    }
+
+    .visually-hidden:where(:not(:focus-within, :active)) {
+      position: absolute !important;
+      clip-path: inset(50%) !important;
+      overflow: hidden !important;
+      width: 1px !important;
+      height: 1px !important;
+      margin: -1px !important;
+      padding: 0 !important;
+      border: 0 !important;
+      white-space: nowrap !important;
+    }
+  </style>
+</head>
+<body>
+  <a href="#video-player" class="skip-link">Skip to video player</a>
+
+  <!-- Header Landmark -->
+  <header class="site-header">
+    <a href="../tutorials/index.html" class="brand-wrap">
+      <span class="brand-logo" aria-hidden="true">s²</span>
+      <span class="brand-title">spec2hw</span>
+      <span class="brand-badge">Video Tutorials</span>
+    </a>
+    <nav class="site-nav" aria-label="Main Navigation">
+      <a href="../tutorials/index.html" class="nav-link">Written Guides</a>
+      <a href="../tutorials/setup.html" class="nav-link">Environment Setup</a>
+      <a href="guide.md" class="nav-link">Production Guide</a>
+    </nav>
+  </header>
+
+  <!-- Main Landmark -->
+  <main id="main">
+    <div class="app-layout">
+      <!-- Player & Details Column -->
+      <section class="player-column" aria-label="Video Player and Lesson Details">
+        <div class="video-viewport">
+          <video
+            id="video-player"
+            controls
+            preload="metadata"
+            width="1280"
+            height="720"
+            aria-label="Tutorial Video Player"
+          >
+            <source id="video-source" src="../../temp/TEMP_tutorial_videos/core_path_ch1/core_path_ch1.mp4" type="video/mp4">
+            <track id="video-track" src="../../temp/TEMP_tutorial_videos/core_path_ch1/core_path_ch1.vtt" kind="captions" srclang="en" label="English" default>
+            Your browser does not support the video tag.
+          </video>
+        </div>
+
+        <!-- Video Info -->
+        <article class="video-info-bar">
+          <div class="title-row">
+            <div>
+              <p class="brand-badge" id="video-chapter-badge">Chapter 01</p>
+              <h1 class="video-title" id="video-title">Chapter 1: Create Your First Spec</h1>
+            </div>
+            <div class="video-actions">
+              <a id="download-video-btn" href="../../temp/TEMP_tutorial_videos/core_path_ch1/core_path_ch1.mp4" download class="btn" title="Download H.264 1080p MP4">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                Download MP4
+              </a>
+              <a id="guide-link-btn" href="../tutorials/01-first-spec.html" class="btn btn-primary">
+                Open Written Guide ↗
+              </a>
+            </div>
+          </div>
+          <p class="video-summary" id="video-summary">
+            Launch Spec Editor, navigate the File menu, enter a descriptive document name, and inspect the saved document cover.
+          </p>
+        </article>
+
+        <!-- Read Do Check Action Checklist -->
+        <section class="checklist-card" aria-labelledby="checklist-heading">
+          <h2 id="checklist-heading" class="card-header-title">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+            Read · Do · Check Action Plan
+          </h2>
+          <div class="checklist-grid" id="checklist-container">
+            <!-- Populated via JS -->
+          </div>
+        </section>
+      </section>
+
+      <!-- Sidebar Column -->
+      <aside class="sidebar-column" aria-label="Course Chapters and Synchronized Transcript">
+        <div class="tabs-header" role="tablist">
+          <button id="tab-playlist" class="tab-btn active" role="tab" aria-selected="true" aria-controls="panel-playlist">
+            Chapters (10)
+          </button>
+          <button id="tab-transcript" class="tab-btn" role="tab" aria-selected="false" aria-controls="panel-transcript">
+            Interactive Transcript
+          </button>
+        </div>
+
+        <!-- Playlist Panel -->
+        <div id="panel-playlist" class="sidebar-panel" role="tabpanel" aria-labelledby="tab-playlist">
+          <div id="playlist-container" role="list">
+            <!-- Populated via JS -->
+          </div>
+        </div>
+
+        <!-- Transcript Panel -->
+        <div id="panel-transcript" class="sidebar-panel" role="tabpanel" aria-labelledby="tab-transcript" hidden>
+          <div class="transcript-list" id="transcript-container" role="list">
+            <!-- Populated via JS -->
+          </div>
+        </div>
+      </aside>
+    </div>
+  </main>
+
+  <!-- Footer Landmark -->
+  <footer class="site-footer">
+    <span>spec2hw · Universal Hardware Specification &amp; Circuit Design Portal</span>
+    <nav class="footer-links" aria-label="Footer Navigation">
+      <a href="../TERMINOLOGY.md">Terminology</a>
+      <a href="../tutorials/validation.html">Validation Checklist</a>
+      <a href="../tutorials/example.html">Canonical Example</a>
+    </nav>
+  </footer>
+
+  <script>
+    const TUTORIALS = [
+      {
+        id: "core_path",
+        chapterNum: "Full Course",
+        badge: "Flagship",
+        title: "From Your First Spec to a Saved Circuit (Full Course)",
+        duration: "2m 17s",
+        guideUrl: "../tutorials/index.html",
+        videoSrc: "../../temp/TEMP_tutorial_videos/core_path/core_path.mp4",
+        vttSrc: "../../temp/TEMP_tutorial_videos/core_path/core_path.vtt",
+        summary: "The flagship end-to-end walkthrough: creating a specification, defining vector ports, adding SystemVerilog logic, AI co-design, circuit wiring, RTL generation, and verification.",
+        checklist: [
+          { step: "Read", text: "Course overview and canonical terminology in docs/TERMINOLOGY.md." },
+          { step: "Do", text: "Follow all 9 chapters sequentially to build the complete registered adder." },
+          { step: "Check", text: "The Spec contains verified add16, reg16, and registered_adder_impl with 7 routed nets." }
+        ],
+        scenes: [
+          { time: 0.0, label: "Welcome & Overview", text: "Welcome to spec to hardware. In this guide, you will build and verify a registered adder from a fresh document." },
+          { time: 7.5, label: "New Spec Creation", text: "Open File, select New Spec, and name the document My registered adder." },
+          { time: 16.0, label: "Create add16 Component", text: "Create a new Component named add16 to represent a 16-bit combinational modulo adder." },
+          { time: 23.5, label: "Define Vector Ports [15:0]", text: "In the Ports section, add inputs a and b, and output y, each with range fifteen down to zero." },
+          { time: 31.5, label: "Hardware Behavior Modeling", text: "Switch to the SystemVerilog section and add assign y equals a plus b." },
+          { time: 39.0, label: "Verilator Lint Check", text: "Run an explicit Verilator lint check. The Diagnostics drawer confirms clean syntax." },
+          { time: 46.2, label: "AI Assistant Register Request", text: "Open the AI Assistant drawer and request an enabled sixteen bit register with synchronous reset." },
+          { time: 53.7, label: "Approve AST Diff", text: "Review the proposed architecture plan, approve the syntax diff, and save the register to the Spec." },
+          { time: 61.2, label: "Compose Top Design", text: "Create a top level Component and a containing Design named registered adder implementation." },
+          { time: 68.4, label: "Instantiate Children", text: "Instantiate u add and u reg inside the Design to reference your two reusable Components." },
+          { time: 75.9, label: "Launch Circuit Designer", text: "Select Open in Circuit Designer to transition from logical specification to schematic wiring." },
+          { time: 83.1, label: "Route Nets & Save to Spec", text: "Route seven explicit wires between the adder and register, then click Save to Spec." },
+          { time: 90.9, label: "Start RTL Activity", text: "Return to Spec Editor, open the Activity drawer, and launch the rtl generate activity." },
+          { time: 98.1, label: "Download Project Archive", text: "Stream the live generation logs, then download the validated SystemVerilog project archive." },
+          { time: 105.6, label: "Export Netlist & SVG", text: "Circuit Designer exports standalone JSON netlists, vector SVG schematics, and high resolution PNGs." },
+          { time: 114.3, label: "Reopen Spec Archive", text: "Reopen the saved spec archive. All hierarchy, behavior, and connections return identically." },
+          { time: 121.8, label: "Discard Draft Safely", text: "A draft is never a saved Spec. When experimenting, cancel drafts to discard unwanted modifications." },
+          { time: 129.2, label: "Verified Circuit Completion", text: "You have completed the core path, from your first Spec to a verified, linted hardware circuit." }
+        ]
+      },
+      {
+        id: "core_path_ch1",
+        chapterNum: "01",
+        badge: "Chapter 01",
+        title: "Chapter 1: Create Your First Spec",
+        duration: "29s",
+        guideUrl: "../tutorials/01-first-spec.html",
+        videoSrc: "../../temp/TEMP_tutorial_videos/core_path_ch1/core_path_ch1.mp4",
+        vttSrc: "../../temp/TEMP_tutorial_videos/core_path_ch1/core_path_ch1.vtt",
+        summary: "Launch Spec Editor, navigate the File menu, enter a descriptive document name, and inspect the saved document cover.",
+        checklist: [
+          { step: "Read", text: "Locate File, Contents, and Diagnostics in the top navigation bar." },
+          { step: "Do", text: "Open File → New Spec, name the document 'My registered adder', and select Create Spec." },
+          { step: "Check", text: "The document cover displays your Spec name with empty Components and Designs groups." }
+        ],
+        scenes: [
+          { time: 0.0, label: "Welcome & Top Navigation", text: "Welcome to spec to hardware. In this tutorial, you will create a new specification in the Spec Editor." },
+          { time: 7.2, label: "File Menu & New Spec", text: "To start your project, open the File menu in the top navigation bar, then select New Spec to open the creation dialog." },
+          { time: 15.7, label: "Naming & Document Creation", text: "Enter My registered adder as the specification name, then select Create Spec to generate your document." },
+          { time: 22.9, label: "Document Cover Inspection", text: "The document cover displays your Spec name, ready for adding hardware components." }
+        ]
+      },
+      {
+        id: "core_path_ch2",
+        chapterNum: "02",
+        badge: "Chapter 02",
+        title: "Chapter 2: Define a Component and Its Ports",
+        duration: "33s",
+        guideUrl: "../tutorials/02-component-ports.html",
+        videoSrc: "../../temp/TEMP_tutorial_videos/core_path_ch2/core_path_ch2.mp4",
+        vttSrc: "../../temp/TEMP_tutorial_videos/core_path_ch2/core_path_ch2.vtt",
+        summary: "Create a reusable Component named add16 and define 16-bit vector wire ports a[15:0], b[15:0], and y[15:0].",
+        checklist: [
+          { step: "Read", text: "Review scalar vs vector ranges (15:0) in the component interface specification." },
+          { step: "Do", text: "In Components Options, select Add Component. Name it '16-bit modulo adder'. Add ports a, b, and y with range 15:0." },
+          { step: "Check", text: "The interface table shows inputs a and b and output y, each spanning a 16-bit range." }
+        ],
+        scenes: [
+          { time: 0.0, label: "Component Overview", text: "In Chapter 2, you will define a reusable hardware Component and configure its vector input and output ports." },
+          { time: 8.0, label: "Add Component Dialog", text: "Navigate to the Components section, open the section Options menu, and select Add Component." },
+          { time: 15.2, label: "Name Modulo Adder", text: "Enter 16-bit modulo adder as the Component name, then select Create component to add it to your Spec." },
+          { time: 22.7, label: "Vector Ports Interface", text: "The component interface defines input operands a and b, and output sum y, each spanning a 16-bit range of 15 down to 0." }
+        ]
+      },
+      {
+        id: "core_path_ch3",
+        chapterNum: "03",
+        badge: "Chapter 03",
+        title: "Chapter 3: Add Hardware Behavior",
+        duration: "32s",
+        guideUrl: "../tutorials/03-hardware-behavior.html",
+        videoSrc: "../../temp/TEMP_tutorial_videos/core_path_ch3/core_path_ch3.mp4",
+        vttSrc: "../../temp/TEMP_tutorial_videos/core_path_ch3/core_path_ch3.vtt",
+        summary: "Attach SystemVerilog hardware behavior to your adder module and run an explicit Verilator lint check.",
+        checklist: [
+          { step: "Read", text: "Understand combinational SystemVerilog modeling and syntax verification." },
+          { step: "Do", text: "In Component Options, open Add SystemVerilog section. Type 'assign y = a + b;'. Select Verify Component." },
+          { step: "Check", text: "The Diagnostics drawer confirms clean syntax with zero warnings or errors." }
+        ],
+        scenes: [
+          { time: 0.0, label: "Behavior Modeling Intro", text: "In Chapter 3, you will attach SystemVerilog hardware behavior to your adder and run an explicit Verilator lint check." },
+          { time: 8.4, label: "Launch Code Editor", text: "Open the Component Options menu and select Add SystemVerilog section to launch the code editor." },
+          { time: 15.9, label: "Code Logic (y = a + b)", text: "Type assign y equals a plus b, then select Add section to attach the hardware description." },
+          { time: 23.7, label: "Verilator Lint Check", text: "Select Verify Component to run an immediate Verilator lint check. Clean syntax is verified with zero errors." }
+        ]
+      },
+      {
+        id: "core_path_ch4",
+        chapterNum: "04",
+        badge: "Chapter 04",
+        title: "Chapter 4: Create a Component with AI Assistant",
+        duration: "33s",
+        guideUrl: "../tutorials/04-assistant-register.html",
+        videoSrc: "../../temp/TEMP_tutorial_videos/core_path_ch4/core_path_ch4.mp4",
+        vttSrc: "../../temp/TEMP_tutorial_videos/core_path_ch4/core_path_ch4.vtt",
+        summary: "Request a sequential 16-bit register with clock, reset, and enable from the AI Assistant, review the AST diff, and approve.",
+        checklist: [
+          { step: "Read", text: "Assistant architecture review and AST diff approval safeguards." },
+          { step: "Do", text: "Open AI Assistant drawer. Request an enabled 16-bit register with synchronous reset. Review and Approve proposal." },
+          { step: "Check", text: "Assistant commits reg16 into the Spec with clock, reset, enable, d, and q ports." }
+        ],
+        scenes: [
+          { time: 0.0, label: "AI Co-Design Intro", text: "In Chapter 4, you will use the AI Assistant to synthesize an enabled 16-bit register with synchronous reset." },
+          { time: 8.2, label: "Open Assistant Drawer", text: "Open the AI Assistant drawer from the top navigation bar to access co-design capabilities." },
+          { time: 15.6, label: "Review Proposed Architecture", text: "The Assistant drafts reg16, detailing its clock, reset, enable, and vector data ports along with sequential always_ff logic." },
+          { time: 25.3, label: "Approve & Commit to Spec", text: "Inspect the proposed structural diff and approve the change. The new register is now committed into the Spec." }
+        ]
+      },
+      {
+        id: "core_path_ch5",
+        chapterNum: "05",
+        badge: "Chapter 05",
+        title: "Chapter 5: Compose a Design from Components",
+        duration: "32s",
+        guideUrl: "../tutorials/05-compose-design.html",
+        videoSrc: "../../temp/TEMP_tutorial_videos/core_path_ch5/core_path_ch5.mp4",
+        vttSrc: "../../temp/TEMP_tutorial_videos/core_path_ch5/core_path_ch5.vtt",
+        summary: "Create a hierarchical Design named registered_adder_impl and instantiate child components u_add and u_reg.",
+        checklist: [
+          { step: "Read", text: "Understand hierarchy and component reuse principles." },
+          { step: "Do", text: "In Designs section, select Add Design. Name 'registered_adder_impl'. Add instances u_add and u_reg." },
+          { step: "Check", text: "The Design inspector lists both bound child instances." }
+        ],
+        scenes: [
+          { time: 0.0, label: "Composition Overview", text: "In Chapter 5, you will compose a hierarchical Design, instantiating your adder and register as reusable child modules." },
+          { time: 8.9, label: "Create Design Implementation", text: "In the Designs section, open Options and select Add Design to create registered adder implementation." },
+          { time: 16.4, label: "Instantiate Children (u_add, u_reg)", text: "Instantiate u_add referencing the 16-bit adder, and u_reg referencing the enabled register." },
+          { time: 23.9, label: "Structural Hierarchy Verified", text: "The Design is saved to the Spec with two bound child instances, establishing your structural hierarchy." }
+        ]
+      },
+      {
+        id: "core_path_ch6",
+        chapterNum: "06",
+        badge: "Chapter 06",
+        title: "Chapter 6: Connect and Save a Circuit",
+        duration: "30s",
+        guideUrl: "../tutorials/06-connect-save.html",
+        videoSrc: "../../temp/TEMP_tutorial_videos/core_path_ch6/core_path_ch6.mp4",
+        vttSrc: "../../temp/TEMP_tutorial_videos/core_path_ch6/core_path_ch6.vtt",
+        summary: "Open Circuit Designer, route seven explicit wires between boundary ports and instances, and select Save to Spec.",
+        checklist: [
+          { step: "Read", text: "Schematic routing rules and bus width matching." },
+          { step: "Do", text: "Launch Circuit Designer. Wire clock, reset, enable, operands, and intermediate sum bus. Click Save to Spec." },
+          { step: "Check", text: "Seven explicit nets are committed back into the logical Spec." }
+        ],
+        scenes: [
+          { time: 0.0, label: "Circuit Designer Launch", text: "In Chapter 6, you will open Circuit Designer to visually connect and wire your hierarchical circuit." },
+          { time: 7.3, label: "Schematic Node Overview", text: "The canvas presents the registered adder implementation with instances u_add and u_reg." },
+          { time: 14.3, label: "Explicit Net Routing", text: "Route the clock, reset, enable, input operands, and the 16-bit intermediate sum net between instances." },
+          { time: 22.1, label: "Save to Spec Persistence", text: "Select Save to Spec in the toolbar. Seven explicit nets are committed back to your specification." }
+        ]
+      },
+      {
+        id: "core_path_ch7",
+        chapterNum: "07",
+        badge: "Chapter 07",
+        title: "Chapter 7: Generate an RTL Project",
+        duration: "35s",
+        guideUrl: "../tutorials/07-generate-rtl.html",
+        videoSrc: "../../temp/TEMP_tutorial_videos/core_path_ch7/core_path_ch7.mp4",
+        vttSrc: "../../temp/TEMP_tutorial_videos/core_path_ch7/core_path_ch7.vtt",
+        summary: "Use the Activity workflow to generate a complete SystemVerilog RTL project archive with build logs.",
+        checklist: [
+          { step: "Read", text: "Deterministic Activity SDK execution and logging." },
+          { step: "Do", text: "Open Activity drawer. Run 'rtl.generate'. Stream build logs and download the project archive." },
+          { step: "Check", text: "SystemVerilog package ZIP contains verified RTL ready for simulation." }
+        ],
+        scenes: [
+          { time: 0.0, label: "Activity Workflow Intro", text: "In Chapter 7, you will use the Activity workflow to generate complete SystemVerilog RTL directly from your Spec." },
+          { time: 9.0, label: "Open Activity Drawer", text: "Open the Activity drawer from the top application bar to inspect available project workflows." },
+          { time: 16.2, label: "Run RTL Generation", text: "Select the RTL generation task. Spec to hardware synthesizes module hierarchies and emits deterministic RTL." },
+          { time: 26.1, label: "Download Project ZIP", text: "Download the generated project archive ZIP, providing lint-verified SystemVerilog ready for downstream tools." }
+        ]
+      },
+      {
+        id: "core_path_ch8",
+        chapterNum: "08",
+        badge: "Chapter 08",
+        title: "Chapter 8: Export and Reopen Your Work",
+        duration: "35s",
+        guideUrl: "../tutorials/08-export-reopen.html",
+        videoSrc: "../../temp/TEMP_tutorial_videos/core_path_ch8/core_path_ch8.mp4",
+        vttSrc: "../../temp/TEMP_tutorial_videos/core_path_ch8/core_path_ch8.vtt",
+        summary: "Export portable JSON netlists and vector SVG schematics, reopen the saved spec archive, and verify round-trip fidelity.",
+        checklist: [
+          { step: "Read", text: "Standalone export formats and round-trip verification." },
+          { step: "Do", text: "In Circuit Designer, export JSON and SVG. In Spec Editor, reopen the .spec archive via File → Open Spec." },
+          { step: "Check", text: "All hierarchy, nets, and ports return identically without drift." }
+        ],
+        scenes: [
+          { time: 0.0, label: "Export & Round-Trip Intro", text: "In Chapter 8, you will export portable circuit diagrams and netlists, and confirm complete round-trip integrity." },
+          { time: 8.1, label: "Export Standalone Assets", text: "Circuit Designer supports standalone exports including portable JSON netlists and high resolution vector SVG diagrams." },
+          { time: 17.9, label: "Reopen Saved Archive", text: "Reopen your saved spec file. Every component, port range, internal net, and explanation restores identically." },
+          { time: 25.9, label: "Round-Trip Integrity Verified", text: "Lossless round-trip ensures that the specification remains the authoritative single source of truth for your hardware." }
+        ]
+      },
+      {
+        id: "core_path_ch9",
+        chapterNum: "09",
+        badge: "Chapter 09",
+        title: "Chapter 9: Make a Change Independently",
+        duration: "36s",
+        guideUrl: "../tutorials/09-independent-change.html",
+        videoSrc: "../../temp/TEMP_tutorial_videos/core_path_ch9/core_path_ch9.mp4",
+        vttSrc: "../../temp/TEMP_tutorial_videos/core_path_ch9/core_path_ch9.vtt",
+        summary: "Practice discarding invalid drafts safely, apply intentional design changes, verify durable saves, and complete the curriculum.",
+        checklist: [
+          { step: "Read", text: "Draft isolation: drafts never modify the saved Spec until explicitly committed." },
+          { step: "Do", text: "Test discarding a change. Apply an intentional modification, save to Spec, and re-run verification." },
+          { step: "Check", text: "The updated Spec passes all lint and validation checks." }
+        ],
+        scenes: [
+          { time: 0.0, label: "Independent Authoring", text: "In Chapter 9, you will practice making independent hardware revisions, discarding drafts safely, and verifying durable saves." },
+          { time: 9.6, label: "Draft Isolation & Safe Discard", text: "A draft is never a saved Spec. When experimenting, you can discard any draft safely without affecting the saved document." },
+          { time: 17.9, label: "Durable Save & Lint Check", text: "Save your verified revisions to the Spec. Continuous lint checks confirm that your updated hardware remains syntax-clean." },
+          { time: 26.6, label: "Core Path Completion", text: "You have completed the core path, mastering spec creation, behavior modeling, AI co-design, and circuit verification." }
+        ]
+      }
+    ];
+
+    let currentTutorial = TUTORIALS[1]; // default Chapter 1
+    const videoPlayer = document.getElementById("video-player");
+    const videoSource = document.getElementById("video-source");
+    const videoTrack = document.getElementById("video-track");
+    const videoTitle = document.getElementById("video-title");
+    const videoBadge = document.getElementById("video-chapter-badge");
+    const videoSummary = document.getElementById("video-summary");
+    const guideLinkBtn = document.getElementById("guide-link-btn");
+    const downloadVideoBtn = document.getElementById("download-video-btn");
+    const checklistContainer = document.getElementById("checklist-container");
+    const playlistContainer = document.getElementById("playlist-container");
+    const transcriptContainer = document.getElementById("transcript-container");
+
+    // Tab switcher
+    const tabPlaylist = document.getElementById("tab-playlist");
+    const tabTranscript = document.getElementById("tab-transcript");
+    const panelPlaylist = document.getElementById("panel-playlist");
+    const panelTranscript = document.getElementById("panel-transcript");
+
+    tabPlaylist.addEventListener("click", () => {
+      tabPlaylist.classList.add("active");
+      tabPlaylist.setAttribute("aria-selected", "true");
+      tabTranscript.classList.remove("active");
+      tabTranscript.setAttribute("aria-selected", "false");
+      panelPlaylist.hidden = false;
+      panelTranscript.hidden = true;
+    });
+
+    tabTranscript.addEventListener("click", () => {
+      tabTranscript.classList.add("active");
+      tabTranscript.setAttribute("aria-selected", "true");
+      tabPlaylist.classList.remove("active");
+      tabPlaylist.setAttribute("aria-selected", "false");
+      panelTranscript.hidden = false;
+      panelPlaylist.hidden = true;
+    });
+
+    function renderPlaylist() {
+      playlistContainer.innerHTML = "";
+      TUTORIALS.forEach(tut => {
+        const item = document.createElement("button");
+        item.type = "button";
+        item.className = "playlist-item" + (tut.id === currentTutorial.id ? " active" : "");
+        item.setAttribute("role", "listitem");
+        item.setAttribute("aria-current", tut.id === currentTutorial.id ? "true" : "false");
+        item.innerHTML = `
+          <span class="playlist-num">${tut.chapterNum}</span>
+          <div class="playlist-info">
+            <div class="playlist-title">${tut.title}</div>
+            <div class="playlist-meta">${tut.duration} · ${tut.scenes.length} key scenes</div>
+          </div>
+        `;
+        item.addEventListener("click", () => selectTutorial(tut));
+        playlistContainer.appendChild(item);
+      });
+    }
+
+    function renderTranscript() {
+      transcriptContainer.innerHTML = "";
+      currentTutorial.scenes.forEach((sc, idx) => {
+        const cue = document.createElement("button");
+        cue.type = "button";
+        cue.className = "transcript-cue";
+        cue.setAttribute("role", "listitem");
+        cue.dataset.time = sc.time;
+        const mins = Math.floor(sc.time / 60);
+        const secs = Math.floor(sc.time % 60);
+        const timeStr = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+        cue.innerHTML = `
+          <span class="cue-time">${timeStr}</span>
+          <div class="cue-text">
+            <strong>${sc.label}:</strong> ${sc.text}
+          </div>
+        `;
+        cue.addEventListener("click", () => {
+          videoPlayer.currentTime = sc.time;
+          videoPlayer.play();
+        });
+        transcriptContainer.appendChild(cue);
+      });
+    }
+
+    function renderChecklist() {
+      checklistContainer.innerHTML = "";
+      currentTutorial.checklist.forEach(item => {
+        const col = document.createElement("div");
+        col.className = "check-step";
+        const badgeClass = item.step === "Read" ? "badge-read" : (item.step === "Do" ? "badge-do" : "badge-check");
+        col.innerHTML = `
+          <span class="step-badge ${badgeClass}">${item.step}</span>
+          <p class="step-desc">${item.text}</p>
+        `;
+        checklistContainer.appendChild(col);
+      });
+    }
+
+    function selectTutorial(tut) {
+      currentTutorial = tut;
+      videoTitle.textContent = tut.title;
+      videoBadge.textContent = tut.badge;
+      videoSummary.textContent = tut.summary;
+      guideLinkBtn.href = tut.guideUrl;
+      downloadVideoBtn.href = tut.videoSrc;
+
+      // Update video element
+      videoSource.src = tut.videoSrc;
+      videoTrack.src = tut.vttSrc;
+      videoPlayer.load();
+
+      renderPlaylist();
+      renderTranscript();
+      renderChecklist();
+    }
+
+    // Synchronize transcript highlight with video timeupdate
+    videoPlayer.addEventListener("timeupdate", () => {
+      const cur = videoPlayer.currentTime;
+      const cues = transcriptContainer.querySelectorAll(".transcript-cue");
+      let activeIndex = -1;
+      currentTutorial.scenes.forEach((sc, idx) => {
+        if (cur >= sc.time) {
+          activeIndex = idx;
+        }
+      });
+      cues.forEach((cue, idx) => {
+        if (idx === activeIndex) {
+          cue.classList.add("active");
+        } else {
+          cue.classList.remove("active");
+        }
+      });
+    });
+
+    // Keyboard shortcuts for power users
+    window.addEventListener("keydown", (e) => {
+      // Don't intercept if focused in an input
+      if (["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName)) return;
+      if (e.key === " " || e.key === "k") {
+        e.preventDefault();
+        if (videoPlayer.paused) videoPlayer.play();
+        else videoPlayer.pause();
+      } else if (e.key === "j") {
+        videoPlayer.currentTime = Math.max(0, videoPlayer.currentTime - 5);
+      } else if (e.key === "l") {
+        videoPlayer.currentTime = Math.min(videoPlayer.duration || 999, videoPlayer.currentTime + 5);
+      } else if (e.key === "m") {
+        videoPlayer.muted = !videoPlayer.muted;
+      }
+    });
+
+    // Initial render
+    selectTutorial(currentTutorial);
+  </script>
+</body>
+</html>

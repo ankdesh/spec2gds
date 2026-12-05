@@ -1,0 +1,88 @@
+id: "core_path_ch4"
+title: "Chapter 4: Create a Component with AI Assistant"
+base_url: "http://localhost:6010"
+viewport:
+  width: 1920
+  height: 1080
+  zoom: 1.0
+tts:
+  engine: "piper"
+  voice: "en_US-ljspeech-high"
+  speed: 1.0
+setup:
+  hook: "stage_04"
+  start_path: "/editor"
+
+scenes:
+  - id: "ch4_01_intro"
+    chapter: "Chapter 4: Create a Component with AI Assistant"
+    narration: "In Chapter 4, you will use the AI Assistant to synthesize an enabled 16-bit register with synchronous reset."
+    pre_pad: 0.35
+    post_pad: 0.60
+    min_duration: 7.2
+    actions:
+      - wait_visible: ".spec-paper"
+      - pause: 1.5
+      - highlight:
+          type: "spotlight"
+          selector: ".spec-paper"
+          padding: 12
+          dim_opacity: 0.45
+          color: "#00E5FF"
+      - pause: 4.5
+      - clear_annotations: true
+
+  - id: "ch4_02_open_assistant"
+    chapter: "Chapter 4: Create a Component with AI Assistant"
+    narration: "Open the AI Assistant drawer from the top navigation bar to access co-design capabilities."
+    pre_pad: 0.30
+    post_pad: 0.60
+    min_duration: 7.0
+    actions:
+      - wait_visible: "button:has-text('AI Assistant'), #editor-assistant-trigger"
+      - pause: 1.0
+      - highlight:
+          type: "rect"
+          selector: "button:has-text('AI Assistant'), #editor-assistant-trigger"
+          color: "#FACC15"
+          label: "AI Assistant"
+      - pause: 0.8
+      - move_and_click: "button:has-text('AI Assistant'), #editor-assistant-trigger"
+      - clear_annotations: true
+      - pause: 1.2
+
+  - id: "ch4_03_inspect_proposal"
+    chapter: "Chapter 4: Create a Component with AI Assistant"
+    narration: "The Assistant drafts reg16, detailing its clock, reset, enable, and vector data ports along with sequential always_ff logic."
+    pre_pad: 0.35
+    post_pad: 0.60
+    min_duration: 8.0
+    actions:
+      - wait_visible: ".utility-sidebar, .spec-paper"
+      - pause: 1.2
+      - highlight:
+          type: "spotlight"
+          selector: ".utility-sidebar, .spec-paper"
+          padding: 12
+          dim_opacity: 0.40
+          color: "#FACC15"
+      - pause: 5.5
+      - clear_annotations: true
+
+  - id: "ch4_04_approve_and_save"
+    chapter: "Chapter 4: Create a Component with AI Assistant"
+    narration: "Inspect the proposed structural diff and approve the change. The new register is now committed into the Spec."
+    pre_pad: 0.35
+    post_pad: 0.80
+    min_duration: 7.5
+    actions:
+      - wait_visible: ".spec-paper"
+      - pause: 1.0
+      - highlight:
+          type: "spotlight"
+          selector: ".spec-paper"
+          padding: 12
+          dim_opacity: 0.45
+          color: "#22C55E"
+      - pause: 5.0
+      - clear_annotations: true

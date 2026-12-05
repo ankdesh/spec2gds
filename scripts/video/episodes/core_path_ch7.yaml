@@ -1,0 +1,88 @@
+id: "core_path_ch7"
+title: "Chapter 7: Generate an RTL Project"
+base_url: "http://localhost:6010"
+viewport:
+  width: 1920
+  height: 1080
+  zoom: 1.0
+tts:
+  engine: "piper"
+  voice: "en_US-ljspeech-high"
+  speed: 1.0
+setup:
+  hook: "stage_07"
+  start_path: "/editor?view=activity"
+
+scenes:
+  - id: "ch7_01_intro"
+    chapter: "Chapter 7: Generate an RTL project"
+    narration: "In Chapter 7, you will use the Activity workflow to generate complete SystemVerilog RTL directly from your Spec."
+    pre_pad: 0.35
+    post_pad: 0.60
+    min_duration: 7.2
+    actions:
+      - wait_visible: ".spec-paper, .utility-sidebar, #editor-activity-trigger"
+      - pause: 1.5
+      - highlight:
+          type: "spotlight"
+          selector: ".spec-paper"
+          padding: 12
+          dim_opacity: 0.45
+          color: "#00E5FF"
+      - pause: 4.5
+      - clear_annotations: true
+
+  - id: "ch7_02_open_activity_drawer"
+    chapter: "Chapter 7: Generate an RTL project"
+    narration: "Open the Activity drawer from the top application bar to inspect available project workflows."
+    pre_pad: 0.30
+    post_pad: 0.60
+    min_duration: 7.0
+    actions:
+      - wait_visible: "button:has-text('Activity'), #editor-activity-trigger"
+      - pause: 1.0
+      - highlight:
+          type: "rect"
+          selector: "button:has-text('Activity'), #editor-activity-trigger"
+          color: "#00E5FF"
+          label: "Activity Drawer"
+      - pause: 0.8
+      - move_and_click: "button:has-text('Activity'), #editor-activity-trigger"
+      - clear_annotations: true
+      - pause: 1.5
+
+  - id: "ch7_03_run_rtl_activity"
+    chapter: "Chapter 7: Generate an RTL project"
+    narration: "Select the RTL generation task. Spec to hardware synthesizes module hierarchies and emits deterministic RTL."
+    pre_pad: 0.35
+    post_pad: 0.60
+    min_duration: 7.8
+    actions:
+      - wait_visible: ".utility-sidebar, .spec-paper"
+      - pause: 1.0
+      - highlight:
+          type: "spotlight"
+          selector: ".utility-sidebar, .spec-paper"
+          padding: 12
+          dim_opacity: 0.40
+          color: "#22C55E"
+      - pause: 5.2
+      - clear_annotations: true
+
+  - id: "ch7_04_download_and_verify"
+    chapter: "Chapter 7: Generate an RTL project"
+    narration: "Download the generated project archive ZIP, providing lint-verified SystemVerilog ready for downstream tools."
+    pre_pad: 0.35
+    post_pad: 0.80
+    min_duration: 7.5
+    actions:
+      - wait_visible: ".spec-paper"
+      - pause: 1.0
+      - highlight:
+          type: "spotlight"
+          selector: ".spec-paper"
+          padding: 12
+          dim_opacity: 0.45
+          color: "#22C55E"
+      - pause: 5.0
+      - clear_annotations: true
