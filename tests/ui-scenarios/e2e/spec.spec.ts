@@ -1121,7 +1121,8 @@ test("Close Spec preserves inline drafts and retries uncertain closure", async (
   await page.route("**/documents/edit-access/end-session?**", async route => { requests++; await route.fetch(); await route.abort("failed"); await page.unroute("**/documents/edit-access/end-session?**"); });
   await page.getByRole("menuitem", { name: "File", exact: true }).click();
   await page.getByRole("menuitem", { name: "Close Spec", exact: true }).click();
-  await expect(page.locator(".app-error")).toContainText("Could not confirm closure");
+  // The response can fail before or after the lease event confirms the end of editing.
+  await expect(page.locator(".app-error")).toContainText(/Could not confirm closure|editing session ended/);
   await expect(component).toBeVisible();
   expect(requests).toBe(1);
   const otherContext = await browser.newContext(); const other = await otherContext.newPage();
