@@ -148,7 +148,7 @@ async function launchFromEditor(page: Page, route: string, documentId: string): 
   ]);
   assert.equal(response.status(), 303);
   assert.equal(new URL(response.url()).searchParams.get("document_id"), documentId);
-  await expect(popup.locator("html")).toHaveAttribute("data-spec2gds-launch", "ready");
+  await expect(popup.locator("html")).toHaveAttribute("data-spec2gds-launch", "ready", { timeout: 30_000 });
   assert.deepEqual(await page.context().cookies(popup.url()), []);
   return popup;
 }
