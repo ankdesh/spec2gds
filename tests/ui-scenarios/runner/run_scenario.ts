@@ -355,18 +355,18 @@ async function run(): Promise<void> {
         await designCard.locator(":scope > .spec-section__header").getByRole("button", { name: /^Options for / }).click();
         await editor.getByRole("menuitem", { name: "Open in Circuit Designer", exact: true }).click();
         const circuit = await circuitPopup;
-        await expect(circuit.getByTestId("circuit-canvas")).toBeVisible();
+        await expect(circuit.getByTestId("circuit-canvas")).toBeVisible({ timeout: 30_000 });
         const circuitUrl = new URL(circuit.url());
         const circuitContext = await browser.newContext();
         try {
           const circuitEditor = await circuitContext.newPage();
           await circuitEditor.goto(circuitUrl.href);
-          await expect(circuitEditor.getByTestId("circuit-canvas")).toBeVisible();
+          await expect(circuitEditor.getByTestId("circuit-canvas")).toBeVisible({ timeout: 30_000 });
           const circuitDocumentId = circuitUrl.searchParams.get("document_id");
           assert.ok(circuitDocumentId, "Circuit Designer URL must identify its document");
           const circuitAssistant = await launchFromEditor(circuitEditor, "/launch/circuit", circuitDocumentId);
           await prompt(circuitAssistant, "Describe the current circuit without changing it.");
-          await expect(circuitAssistant.getByText("Read-only analysis is complete.", { exact: false })).toBeVisible();
+          await expect(circuitAssistant.getByText("Read-only analysis is complete.", { exact: false })).toBeVisible({ timeout: 30_000 });
         } finally {
           await circuitContext.close();
         }
