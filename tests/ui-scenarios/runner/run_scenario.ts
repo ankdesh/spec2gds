@@ -27,7 +27,7 @@ function option(name: string, fallback: string): string {
   return value;
 }
 const scenario = option("--scenario", "automatic");
-assert.ok(["automatic", "restricted", "live", "binding", "repeated", "architecture", "generalization", "smoke"].includes(scenario), "Unknown named scenario");
+assert.ok(["automatic", "restricted", "live", "binding", "repeated", "architecture", "generalization", "smoke", "shared-web-launch"].includes(scenario), "Unknown named scenario");
 const smokeCase = scenario === "smoke" ? option("--smoke-case", "") : "";
 if (scenario === "smoke" && !smokeCases.includes(smokeCase as SmokeCase)) throw new Error("Choose one of the three smoke cases.");
 const restricted = scenario === "restricted" || smokeCase === "restricted-description";
@@ -268,7 +268,7 @@ async function run(): Promise<void> {
   let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
   try {
     await Promise.all([healthy(`${owner}/health`, ownerProcess), healthy(`${assistant}/readyz`, assistantProcess)]);
-    if (presentation) {
+    if (presentation || scenario === "shared-web-launch") {
       const circuitService = start("circuit-service", "npm", ["run", "service", "--", "--service-config", configPath], join(root, "circuit-designer"), env);
       const uiMode = process.env.CIRCUIT_DESIGNER_UI_MODE ?? (existsSync(join(root, "circuit-designer/apps/standalone/dist/index.html")) ? "preview" : "dev");
       const uiScript = uiMode === "dev" ? "dev:standalone" : "preview:standalone";
@@ -344,6 +344,34 @@ async function run(): Promise<void> {
       if (target && /Approve architecture|Approve and apply|Continue proposal|Create specification and continue/.test(target.textContent ?? "")) void (window as any).recordConfirmation(target.textContent);
     }));
     try {
+      if (scenario === "shared-web-launch") {
+        cpSync(join(root, "samples/hierarchical_add_invert8/hierarchy.spec"), packagePath);
+        const opened = await json(`${owner}/documents/open`, { path: packagePath });
+        await openEditor(editor, owner, packagePath);
+        await launchFromEditor(editor, "/launch/spec-document", opened.document_id);
+        const designId = opened.designs[0].ref.entity_id;
+        const designCard = editor.locator(`#design-${designId.replaceAll("_", "-")}`);
+        const circuitPopup = editor.waitForEvent("popup");
+        await designCard.locator(":scope > .spec-section__header").getByRole("button", { name: /^Options for / }).click();
+        await editor.getByRole("menuitem", { name: "Open in Circuit Designer", exact: true }).click();
+        const circuit = await circuitPopup;
+        await expect(circuit.getByTestId("circuit-canvas")).toBeVisible();
+        const circuitUrl = new URL(circuit.url());
+        const circuitContext = await browser.newContext();
+        try {
+          const circuitEditor = await circuitContext.newPage();
+          await circuitEditor.goto(circuitUrl.href);
+          await expect(circuitEditor.getByTestId("circuit-canvas")).toBeVisible();
+          const circuitDocumentId = circuitUrl.searchParams.get("document_id");
+          assert.ok(circuitDocumentId, "Circuit Designer URL must identify its document");
+          const circuitAssistant = await launchFromEditor(circuitEditor, "/launch/circuit", circuitDocumentId);
+          await prompt(circuitAssistant, "Describe the current circuit without changing it.");
+          await expect(circuitAssistant.getByText("Read-only analysis is complete.", { exact: false })).toBeVisible();
+        } finally {
+          await circuitContext.close();
+        }
+        return;
+      }
       await openAssistant(conversation, assistant, ["automatic", "architecture", "generalization", "smoke"].includes(scenario));
       if (scenario === "smoke") {
         records.push({ runtime: { model: env.OPENAI_MODEL || "gpt-4o-mini",
@@ -711,23 +739,7 @@ async function run(): Promise<void> {
           await circuit.getByRole("menuitem", { name: "Begin editing", exact: true }).click();
           await expect(circuit.getByRole("status", { name: "Circuit save state" })).toHaveText("Editing · No changes");
           await capture(circuit, "08_circuit_designer_private_draft.png", "Circuit Designer", "Begin editing creates a private Circuit draft while keeping the saved Spec as its source.");
-          const launchContext = await browser.newContext();
-          try {
-            const freshEditor = await launchContext.newPage();
-            await openEditor(freshEditor, owner, packagePath);
-            await launchFromEditor(freshEditor, "/launch/spec-document", documentId);
-            const freshCircuit = await launchContext.newPage();
-            const circuitUrl = new URL(circuit.url());
-            await freshCircuit.goto(circuitUrl.href);
-            await expect(freshCircuit.getByTestId("circuit-canvas")).toBeVisible();
-            const circuitDocumentId = circuitUrl.searchParams.get("document_id");
-            assert.ok(circuitDocumentId, "Circuit Designer URL must identify its document");
-            const circuitAssistant = await launchFromEditor(freshCircuit, "/launch/circuit", circuitDocumentId);
-            await prompt(circuitAssistant, "Describe the current circuit without changing it.");
-            await expect(circuitAssistant.getByText("Read-only analysis is complete.", { exact: false })).toBeVisible();
-          } finally {
-            await launchContext.close();
-          }
+
         }
         if (scenario === "repeated") {
           for (let index = 2; index < 100; index++) {
