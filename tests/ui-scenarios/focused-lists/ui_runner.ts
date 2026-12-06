@@ -41,7 +41,6 @@ class UiDriver {
   readonly stack: CaseHarnessStack;
   readonly consoleLines: string[] = [];
   private readonly earlierFlows = new WeakMap<Page, ReadonlySet<string>>();
-  private readonly authenticatedContexts = new WeakSet<BrowserContext>();
 
   constructor(stack: CaseHarnessStack) {
     this.stack = stack;
@@ -56,18 +55,7 @@ class UiDriver {
     });
   }
 
-  /** Wait until Assistant launch handshake completes and composer is ready. */
-  async authenticate(context: BrowserContext): Promise<void> {
-    if (!this.authenticatedContexts.has(context)) {
-      assert.ok(this.stack.assistantCookie, "DSH did not issue a browser session cookie");
-      const cookiePair = this.stack.assistantCookie.split("=", 2);
-      await context.addCookies([{ name: cookiePair[0], value: cookiePair[1], url: this.stack.urls.assistantUrl }]);
-      this.authenticatedContexts.add(context);
-    }
-  }
-
   async openAssistantUrl(page: Page, url: string): Promise<void> {
-    await this.authenticate(page.context());
     const response = await page.goto(url, { waitUntil: "domcontentloaded" });
     assert.ok(response?.ok(), `Assistant launch HTTP ${response?.status()}`);
     await this.waitForAssistantReady(page);
@@ -340,7 +328,6 @@ async function openDesignInCircuitUi(
 
 /** Launch Assistant UI from an already-open Spec Editor window via its AI Assistant button. */
 async function clickOpenSpecAssistant(editorPage: Page, driver: UiDriver): Promise<Page> {
-  await driver.authenticate(editorPage.context());
   const [popup, response] = await Promise.all([
     editorPage.waitForEvent("popup", { timeout: 30_000 }),
     editorPage.context().waitForEvent("response", { predicate: response =>

@@ -106,9 +106,9 @@
         # its literals, for example: ['app.internal', ...ctx.webRuntime.trustedHosts].
         trustedHosts: !!js ctx.webRuntime.trustedHosts
 
-    # Supplies the signed browser entry URL and authenticates protected routes.
-    - id: authentication-token
-      name: '@ankdesh/dsh-host-authentication-token'
+    # Share the Harness browser identity across this Web installation.
+    - id: web-shared-access
+      name: '@ankdesh/ankdesh-web-runtime/shared-access'
 
     # Raw Blob and ReadableStream uploads run independently of Connection's
     # RPC and generation service.

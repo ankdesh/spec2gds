@@ -3,18 +3,18 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import test from "node:test";
 import vm from "node:vm";
-import { UNBOUND_SOURCE_PROMPT, authenticatedLaunchLocation, maxModelStepsForTurn } from "../src/index.js";
+import { UNBOUND_SOURCE_PROMPT, assistantLaunchLocation, maxModelStepsForTurn } from "../src/index.js";
 
 const root = resolve(import.meta.dirname, "..");
 
-test("editor launch preserves the reserved session identity without creating another DSH token", () => {
-  const location = authenticatedLaunchLocation("session/with spaces");
+test("editor launch preserves the reserved session identity without a sign-in token", () => {
+  const location = assistantLaunchLocation("session/with spaces");
   assert.equal(location, "/#spec2gds_session=session%2Fwith+spaces");
-  assert.ok(!location.includes("token="), "the process token is only used for the initial browser entry");
+  assert.ok(!location.includes("token="), "launch links use the plain Web entry");
 });
 
-test("unbound launch uses the existing authenticated browser session", () => {
-  const location = authenticatedLaunchLocation(undefined, true);
+test("unbound launch opens the unbound Assistant", () => {
+  const location = assistantLaunchLocation(undefined, true);
   assert.equal(location, "/#spec2gds_unbound=1");
   assert.ok(!location.includes("spec2gds_session"));
   assert.match(readFileSync(resolve(root, "src/index.ts"), "utf8"), /path: "\/launch"/);
