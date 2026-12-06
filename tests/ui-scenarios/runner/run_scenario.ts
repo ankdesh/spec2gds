@@ -140,11 +140,13 @@ async function openEditor(page: Page, owner: string, path: string): Promise<void
   await page.getByRole("button", { name: "Open Spec", exact: true }).click();
   await expect(page.locator(".spec-paper")).toBeVisible();
 }
-async function launchFromEditor(page: Page, route: string, documentId: string): Promise<Page> {
+async function launchFromEditor(page: Page, route: string, documentId: string,
+  trigger = page.getByRole("button", { name: "AI Assistant", exact: true }),
+): Promise<Page> {
   const [popup, response] = await Promise.all([
     page.context().waitForEvent("page"),
     page.context().waitForEvent("response", reply => new URL(reply.url()).pathname === route),
-    page.getByRole("button", { name: "AI Assistant", exact: true }).click(),
+    trigger.click(),
   ]);
   assert.equal(response.status(), 303);
   assert.equal(new URL(response.url()).searchParams.get("document_id"), documentId);
@@ -364,7 +366,10 @@ async function run(): Promise<void> {
           await expect(circuitEditor.getByTestId("circuit-canvas")).toBeVisible({ timeout: 30_000 });
           const circuitDocumentId = circuitUrl.searchParams.get("document_id");
           assert.ok(circuitDocumentId, "Circuit Designer URL must identify its document");
-          const circuitAssistant = await launchFromEditor(circuitEditor, "/launch/circuit", circuitDocumentId);
+          await circuitEditor.getByRole("menuitem", { name: "Tools", exact: true }).click();
+          const circuitAssistant = await launchFromEditor(circuitEditor, "/launch/circuit", circuitDocumentId,
+            circuitEditor.getByRole("menuitem", { name: "AI Assistant", exact: true }),
+          );
           await prompt(circuitAssistant, "Describe the current circuit without changing it.");
           await expect(circuitAssistant.getByText("Read-only analysis is complete.", { exact: false })).toBeVisible({ timeout: 30_000 });
         } finally {
