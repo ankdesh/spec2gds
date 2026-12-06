@@ -21,7 +21,7 @@ function fixture(t: TestContext, thirdParty = false) {
  write(join(releaseDirectory,'release-manifest.json'),release);
  const checksum=createHash('sha256').update(readFileSync(join(releaseDirectory,'release-manifest.json'))).digest('hex');
  const promotion={releaseId:version,sourceCommit:'source',releaseManifestSha256:checksum,verificationSha256:'',developmentLock:{} as Record<string,string>,productionLocks:{} as Record<string,Record<string,string>>};
- const records=[...['web','headless'].flatMap(name=>['install','graph','config','help','lock','ci','locked-graph','locked-config','assembly','assembled-config'].map(stage=>({name:name+'-'+stage,code:0}))),...['fast','integration','regression'].map(profile=>({name:'application-'+profile,code:0,consumerCommit:'consumer',sourceDirty:false}))];
+ const records=[...['web','headless'].flatMap(name=>['install','graph','config','help','lock','ci','locked-graph','locked-config','assembly','assembled-config'].map(stage=>({name:name+'-'+stage,code:0}))),...['fast','integration','release'].map(profile=>({name:'application-'+profile,code:0,consumerCommit:'consumer',sourceDirty:false}))];
  const evidence={releaseId:version,releaseManifestSha256:checksum,registryMode:'live-candidate',records};write(join(verification,'verification.json'),evidence);
  const lock={lockfileVersion:3,packages:{'':{dependencies:roots},['node_modules/'+dependency]:{version,integrity},...(thirdParty?{'node_modules/zod':{version:'4.4.3',integrity:'sha512-zod'}}:{})}};
  for(const name of ['web','headless']){mkdirSync(join(verification,name));write(join(verification,name,'package.json'),{dependencies:roots});write(join(verification,name,'package-lock.json'),lock);}
