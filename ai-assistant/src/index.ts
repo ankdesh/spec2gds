@@ -926,6 +926,17 @@ export function apply(ctx: AppContext, rawConfig: Record<string, unknown>): void
       } }));
     }
     webCtx.effect(() => webCtx.webServer.register({ kind: "exact", path: "/healthz", handler: (_request: any, response: any) => writeJson(response, 200, { status: "ok" }) }));
+    webCtx.effect(() => webCtx.webServer.register({
+      kind: "exact", path: "/readyz/launcher", auth: "anonymous",
+      handler: async (_request: any, response: any) => {
+        try {
+          await ready;
+          writeJson(response, 200, { status: "ready" });
+        } catch {
+          writeJson(response, 503, { status: "not_ready" });
+        }
+      },
+    }));
     webCtx.effect(() => webCtx.webServer.register({ kind: "exact", path: "/readyz", handler: async (_request: any, response: any) => {
       try {
         await ready;

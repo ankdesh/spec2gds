@@ -113,17 +113,23 @@ scripts/serve-all.sh start
 The launcher prints browser URLs using the detected LAN IPv4 address. From
 another computer, open the printed Spec Editor (`6010`), Circuit Designer
 (`6012`), or AI Assistant (`6013`) URL. If automatic detection selects the
-wrong interface, pass the advertised IP address or resolvable hostname:
+wrong interface, set the bind address to the LAN IP of this machine:
 
 ```bash
-scripts/serve-all.sh start --public-host 192.168.1.50
+scripts/serve-all.sh start --host 192.168.1.50
 ```
 
-Services bind to `0.0.0.0` by default. If the host firewall is enabled, allow
+Use `--public-host` to set the address advertised for wildcard-configured
+services. Most services bind to `0.0.0.0` by default. The Assistant binds to
+the detected LAN address and the launcher checks readiness at that address.
+Verification Planner uses a wildcard bind when selected through the combined
+launcher with the standard configuration. If the host firewall is enabled, allow
 the configured TCP ports for LAN access. Run snapshots, logs, and process records are under
 `temp/TEMP_serve-all/`. To include Verification Planner, Log Viewer, and
 Tutorials, use `--services all`. To choose services, assign ports from a range,
 or host a tutorial video release, see the [combined launcher guide](docs/development.md#combined-launcher).
+On each LAN browser, open the signed entry link from the Assistant startup log
+before you follow an AI Assistant link from Spec Editor or Circuit Designer.
 
 ```bash
 scripts/serve-all.sh stop
@@ -199,7 +205,8 @@ Development and preview servers fail if the selected port is occupied.
 
 Concrete endpoint hosts remain authoritative. Wildcard binds (`0.0.0.0` or `::`)
 use `public_host` in browser links and the matching loopback address in local
-checks and proxies. `public_host: "auto"` detects the preferred outbound IPv4
+checks and proxies. The Assistant is the exception for local checks because
+it requires a concrete bind address. `public_host: "auto"` detects the preferred outbound IPv4
 address, with a hostname fallback. The combined launcher resolves it once per run.
 IPv6 authorities use brackets in URLs.
 

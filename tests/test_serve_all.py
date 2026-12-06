@@ -25,6 +25,69 @@ def test_stop_retains_a_reused_pid(tmp_path, monkeypatch):
     assert json.loads(launcher.RECORD.read_text()) == []
 
 
+@pytest.mark.parametrize(("configured_host", "expected_bind", "expected_url"), [
+    (None, "127.0.0.2", "http://design.test:6013"),
+    ("127.0.0.1", "127.0.0.1", "http://127.0.0.1:6013"),
+])
+def test_assistant_uses_effective_bind_for_start_and_readiness(
+    tmp_path, monkeypatch, configured_host, expected_bind, expected_url,
+):
+    monkeypatch.setattr(launcher, "STATE", tmp_path)
+    monkeypatch.setattr(launcher, "RECORD", tmp_path / "processes.json")
+    monkeypatch.setattr(launcher, "primary_ipv4", lambda: "127.0.0.2")
+    children = []
+    port_checks = []
+    readiness_checks = []
+    real_popen = subprocess.Popen
+
+    def popen(*_, **kwargs):
+        child = real_popen([sys.executable, "-c", "import time; time.sleep(60)"], **kwargs)
+        children.append(child)
+        return child
+
+    monkeypatch.setattr(subprocess, "Popen", popen)
+    monkeypatch.setattr(launcher, "check_port", port_checks.append)
+    monkeypatch.setattr(launcher, "wait_ready", lambda child, record, endpoint: readiness_checks.append(endpoint))
+    launch = launcher.read_options(argparse.Namespace(
+        services="assistant", public_host="design.test", host=configured_host,
+    ))
+    try:
+        launcher.launch_once(launch, launch.config)
+        record, = launcher.read_records()
+        assert record["url"] == expected_url
+        assert record["checks"] == [f"http://{expected_bind}:6013/readyz/launcher"]
+        assert port_checks[0]["host"] == expected_bind
+        assert readiness_checks == port_checks
+        if configured_host is None:
+            assert record["command"][-3:] == ["--host", expected_bind, "--no-open"]
+            snapshot = json.loads(Path(record["config"]).read_text())
+            assert snapshot["ai_assistant"]["ui"]["host"] == "0.0.0.0"
+        else:
+            assert "--host" not in record["command"]
+    finally:
+        launcher.stop(launcher.read_records())
+        for child in children:
+            child.wait(timeout=5)
+
+
+def test_selected_verification_planner_defaults_to_lan_and_honors_overrides(tmp_path):
+    custom = tmp_path / "services.json"
+    custom.write_text(json.dumps({
+        "verification_planner": {surface: {"host": "127.0.0.2"} for surface in ("service", "ui")},
+    }))
+    toml = tmp_path / "launcher.toml"
+    toml.write_text('host = "127.0.0.1"\n')
+    for options, expected in [
+        ({}, "0.0.0.0"),
+        ({"service_config": custom}, "127.0.0.2"),
+        ({"launcher_config": toml}, "127.0.0.1"),
+        ({"service_config": custom, "host": "127.0.0.1"}, "127.0.0.1"),
+    ]:
+        launch = launcher.read_options(argparse.Namespace(services="verification", **options))
+        config = launch.config["verification_planner"]
+        assert config["service"]["host"] == config["ui"]["host"] == expected
+
+
 def test_occupied_address_reports_pid_and_retains_listener():
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))

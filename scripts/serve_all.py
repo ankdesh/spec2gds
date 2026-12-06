@@ -21,7 +21,7 @@ from pathlib import Path
 from urllib.request import HTTPRedirectHandler, ProxyHandler, build_opener
 from uuid import uuid4
 
-from spec2gds_runtime.service_config import endpoint_url, resolve_config, validate_host, validate_port
+from spec2gds_runtime.service_config import endpoint_url, primary_ipv4, resolve_config, validate_host, validate_port
 
 if __package__:
     from .serve_tutorials import validate_video_release
@@ -123,7 +123,7 @@ LISTENERS = {
     "circuit-ui": Listener("Circuit Designer", "circuit", "circuit_designer", ("ui",),
                            ("/api/circuit-designer/v1/health",), ("npm", "run", "dev:standalone", "--"), "circuit-designer"),
     "assistant": Listener("AI Assistant", "assistant", "ai_assistant", ("service", "ui"),
-                          ("/readyz",), ("npm", "run", "dev", "--"), "ai-assistant"),
+                          ("/readyz/launcher",), ("npm", "run", "dev", "--"), "ai-assistant"),
     "verification": Listener("Verification Planner", "verification", "verification_planner", ("service", "ui"),
                              ("/api/verification/v1/health",), ("uv", "run", "--no-sync", "verification-planner")),
     "logs": Listener("Log Viewer", "logs", "logging", ("viewer",),
@@ -147,6 +147,13 @@ class Launch:
     port_range: range | None
     video_release: Path | None
     require_designer_approval: bool
+    assistant_bind_host: str | None
+
+    def bind_endpoint(self, key: str, config: dict) -> dict:
+        endpoint = LISTENERS[key].endpoint(config)
+        if key == "assistant" and self.assistant_bind_host is not None:
+            return {**endpoint, "host": self.assistant_bind_host}
+        return endpoint
 
 
 def select_services(values: str | list[str] | tuple[str, ...]) -> tuple[str, ...]:
@@ -229,7 +236,11 @@ def read_options(args: argparse.Namespace) -> Launch:
     spec_root = file_option("spec_root")
     if spec_root is not None:
         overrides["spec_editor"]["spec_root"] = str(spec_root)
-    config = resolve_config(file_option("service_config"), overrides=overrides)
+    service_config = file_option("service_config")
+    if "verification" in selected and service_config is None and host is None:
+        for surface in LISTENERS["verification"].surfaces:
+            overrides["verification_planner"][surface]["host"] = "0.0.0.0"
+    config = resolve_config(service_config, overrides=overrides)
     config["tutorials"]["listener"] = {
         "scheme": "http",
         "base_path": "",
@@ -246,8 +257,12 @@ def read_options(args: argparse.Namespace) -> Launch:
     approval = option("require_designer_approval", False)
     if type(approval) is not bool:
         raise ValueError("require_designer_approval must be true or false.")
-    validate_addresses(config, selected, set(selected) - fixed.keys() if port_range is not None else set())
-    return Launch(requested, selected, config, fixed, port_range, video_release, approval)
+    assistant_bind_host = None
+    if "assistant" in selected and LISTENERS["assistant"].endpoint(config)["host"] in ("0.0.0.0", "::"):
+        assistant_bind_host = primary_ipv4()
+    launch = Launch(requested, selected, config, fixed, port_range, video_release, approval, assistant_bind_host)
+    validate_addresses(launch)
+    return launch
 
 
 def bind_addresses(endpoint: dict) -> set:
@@ -259,12 +274,12 @@ def bind_addresses(endpoint: dict) -> set:
     return {(family, address) for family, _, _, _, address in addresses}
 
 
-def validate_addresses(config: dict, keys: tuple[str, ...], dynamic: set[str]) -> None:
+def validate_addresses(launch: Launch) -> None:
     seen = set()
-    for key in keys:
+    for key in launch.selected:
         listener = LISTENERS[key]
-        addresses = bind_addresses(listener.endpoint(config))
-        if key in dynamic:
+        addresses = bind_addresses(launch.bind_endpoint(key, launch.config))
+        if launch.port_range is not None and key not in launch.fixed:
             continue
         for family, address in addresses:
             any_host = "0.0.0.0" if family == socket.AF_INET else "::"
@@ -328,7 +343,7 @@ def assign_ports(launch: Launch, excluded: set[int]) -> dict:
             if key in pinned:
                 listener = LISTENERS[key]
                 try:
-                    reservations.enter_context(reserve_port(listener.endpoint(config)))
+                    reservations.enter_context(reserve_port(launch.bind_endpoint(key, config)))
                 except RuntimeError as error:
                     raise RuntimeError(f"{listener.name}: {error}") from error
         if launch.port_range is None:
@@ -340,7 +355,7 @@ def assign_ports(launch: Launch, excluded: set[int]) -> dict:
                 continue
             listener = LISTENERS[key]
             for port in candidates:
-                endpoint = {**listener.endpoint(config), "port": port}
+                endpoint = {**launch.bind_endpoint(key, config), "port": port}
                 try:
                     reservations.enter_context(reserve_port(endpoint))
                 except PortUnavailable:
@@ -417,6 +432,8 @@ def command_for(key: str, launch: Launch, endpoint: dict, snapshot: Path) -> lis
             options.extend(["--video-release", str(launch.video_release)])
         return [*listener.command, *options]
     command = [*listener.command, "--service-config", str(snapshot)]
+    if key == "assistant" and launch.assistant_bind_host is not None:
+        command.extend(("--host", endpoint["host"]))
     if key in ("assistant", "logs"):
         command.append("--no-open")
     if key == "spec" and launch.require_designer_approval:
@@ -460,11 +477,12 @@ def launch_once(launch: Launch, config: dict) -> None:
     try:
         for key in launch.selected:
             listener = LISTENERS[key]
-            endpoint = listener.endpoint(config)
+            endpoint = launch.bind_endpoint(key, config)
             url = endpoint_url(listener.browser_endpoint(config), config["public_host"])
             origin = endpoint_url(endpoint, config["public_host"], local=True, origin=True)
             log = run / f"{key}.log"
             command = command_for(key, launch, endpoint, snapshot)
+            print(f"Starting {listener.name}: {url}", flush=True)
             try:
                 check_port(endpoint)
                 with log.open("w") as output:
@@ -525,7 +543,7 @@ def preview(launch: Launch) -> None:
         print("Added dependency: Spec Catalog")
     for key in launch.selected:
         listener = LISTENERS[key]
-        endpoint = listener.endpoint(config)
+        endpoint = launch.bind_endpoint(key, config)
         print(f"{listener.name}: {endpoint_url(listener.browser_endpoint(config), config['public_host'])}"
               f" (bind {endpoint['host']} port {endpoint['port']})")
 

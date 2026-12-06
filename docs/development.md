@@ -67,8 +67,19 @@ Assistant adapters do the same before invoking the Harness.
 
 Concrete endpoint hosts control their advertised URLs. Wildcard listeners use
 the public host for browser URLs and matching loopback addresses for probes and
-proxies. `auto` selects the preferred outbound IPv4 address or the hostname.
-Verification Planner keeps its default loopback bind. Shared service/UI
+proxies. The Assistant requires a concrete bind address. When configured with
+a wildcard, the combined launcher detects its LAN address and uses that address
+for the bind, readiness check, and status. The launcher uses
+`/readyz/launcher`, which reports only the readiness state. Browser sessions
+and detailed diagnostics require Assistant authentication. Browser URLs use
+the public host. Use `--host` to choose the LAN interface and `--public-host` to choose
+the address advertised for wildcard-configured services. `auto` selects the
+preferred outbound IPv4 address or the hostname.
+
+The combined launcher binds Verification Planner to `0.0.0.0` when selected
+with the standard configuration. An explicit bind or custom service
+configuration takes precedence. Independent Planner starts default to loopback.
+Shared service/UI
 listeners must agree in the configuration. Python reload workers read an
 importable per-run factory; endpoints are never transported in environment
 variables. Snapshots resolve relative storage paths before they are saved.

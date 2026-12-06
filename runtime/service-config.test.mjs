@@ -50,4 +50,10 @@ test("packaged Assistant resolver works without a checkout", async () => {
   assert.equal(patch.find(row => row.id === "event-http-sources").config.tickMillis, 1000);
   assert.equal(patch.find(row => row.id === "spec2gds-assistant").config.provider, "openai");
   assert.equal(patch.find(row => row.id === "spec2gds-assistant").config.specAllowlist, "http://127.0.0.1:6010,http://release.test:6010");
+
+  const pinned = prepareServiceLaunch([
+    "--service-config", configPath, "--host", "192.0.2.10", "--port", "6543",
+  ], release);
+  const pinnedPatch = JSON.parse(readFileSync(pinned.args[1], "utf8"));
+  assert.deepEqual(pinnedPatch.find(row => row.id === "webserver").config, { host: "192.0.2.10", port: 6543 });
 });
