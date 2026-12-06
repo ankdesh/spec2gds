@@ -1,13 +1,12 @@
 """Playwright browser automation and per-scene FFmpeg x11grab video capture."""
 
+from __future__ import annotations
+
 import shutil
 import subprocess
 import time
 from pathlib import Path
-from typing import Any, Optional
-
-from PIL import Image, ImageDraw
-from playwright.sync_api import Page
+from typing import TYPE_CHECKING, Any, Optional
 
 from scripts.video.config import (
     DEFAULT_DISPLAY,
@@ -20,6 +19,9 @@ from scripts.video.config import (
     VIDEO_PRESET,
 )
 from scripts.video.schema import Action, Annotation, Scene
+
+if TYPE_CHECKING:
+    from playwright.sync_api import Page
 
 
 class VideoRecorder:
@@ -258,6 +260,8 @@ class VideoRecorder:
         output_sheet.parent.mkdir(parents=True, exist_ok=True)
         if not preview_pngs:
             return output_sheet
+
+        from PIL import Image, ImageDraw
 
         # Dimensions: 1/3 scale width for previews
         thumb_w = 640
