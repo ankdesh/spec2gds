@@ -1,6 +1,6 @@
 /* Reusable Circuit Designer application shell. */
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { DEFAULT_CLOCK_DOMAIN_ID, circuitEndpointLabel, endpointTerminalKey, type CircuitDocument, type CircuitProposal, type CircuitTimingAnalysis, type CircuitTimingV1, type ClockDomainV1, type CycleEdgeMarkerV1 } from "@spec2gds/circuit-core";
+import { DEFAULT_CLOCK_DOMAIN_ID, circuitEndpointLabel, endpointTerminalKey, terminalBitWidth, type CircuitDocument, type CircuitProposal, type CircuitTimingAnalysis, type CircuitTimingV1, type ClockDomainV1, type CycleEdgeMarkerV1 } from "@spec2gds/circuit-core";
 import { connectionSelectionLabel, connectionIssue } from "./connection-input";
 
 export type CircuitDialogId = "connect" | "catalog" | "new-component" | "proposals" | "clock-settings" | "timing-analysis" | "cycle-edge" | "getting-started" | "about";
@@ -166,8 +166,6 @@ export interface CircuitDialogsProps {
   document?: CircuitDocument;
   sourceDescription: string;
   onRenameComponent?: (id: string, name: string) => void;
-  sourceIdentifierPattern?: string;
-  sourceIdentifierHint?: string;
   proposals: CircuitProposal[];
   terminals: Array<{ id: string; label?: string; width?: number | string; direction?: string }>;
   netName: string;
@@ -189,7 +187,7 @@ export interface CircuitDialogsProps {
   onSliceWidthChange: (value: number) => void;
   onCreateConnection: () => boolean;
   onComponentNameChange: (value: string) => void;
-  onCreateComponent: (width: string) => boolean;
+  onCreateComponent: (width: string) => string | undefined;
   editable: boolean;
   canBeginEditing: boolean;
   editHint?: string;
@@ -239,18 +237,20 @@ export function CircuitDialogs(props: CircuitDialogsProps) {
     const existing = props.existingNetId !== undefined;
     const net = props.document?.design.nets.find(item => item.id === props.existingNetId);
     const firstEndpoint = net?.endpoints[0];
-    const netWidth = firstEndpoint?.slice?.width ?? props.terminals.find(item => firstEndpoint && item.id === endpointTerminalKey(firstEndpoint))?.width;
+    const netWidth = firstEndpoint?.slice?.width ?? terminalBitWidth(props.terminals.find(item => firstEndpoint && item.id === endpointTerminalKey(firstEndpoint))?.width);
     const a = props.terminals.find(item => item.id === props.endpointA);
     const b = props.terminals.find(item => item.id === props.endpointB);
-    const width = props.sliceWidth || (existing ? netWidth : a?.width === b?.width ? a?.width : undefined);
+    const fromWidth = terminalBitWidth(a?.width);
+    const toWidth = terminalBitWidth(b?.width);
+    const width = props.sliceWidth || (existing ? netWidth : fromWidth === toWidth ? fromWidth : undefined);
     const from = existing ? net?.label || net?.id : a && connectionSelectionLabel(a.label || a.id, a.width, props.sliceLsb, props.sliceWidth);
     const to = b && connectionSelectionLabel(b.label || b.id, b.width, props.sliceLsbB, props.sliceWidth);
     const selectionIssue = connectionIssue(props.document, props.terminals, props.endpointA, props.endpointB, props.sliceLsb, props.sliceLsbB, props.sliceWidth, props.existingNetId);
     // Rank choices cheaply. Run the full planner only for the selected mapping.
     const driver = (port: typeof a) => Boolean(port && port.direction === (port.id.startsWith("boundary:") ? "in" : "out"));
     const targetIssue = (port: NonNullable<typeof a>) => {
-      const sourceWidth = props.sliceWidth || (existing ? netWidth : a?.width);
-      const targetWidth = props.sliceWidth || port.width;
+      const sourceWidth = props.sliceWidth || (existing ? netWidth : fromWidth);
+      const targetWidth = props.sliceWidth || terminalBitWidth(port.width);
       if (typeof sourceWidth === "number" && typeof targetWidth === "number" && sourceWidth !== targetWidth) return "different width";
       const hasDriver = existing ? net?.endpoints.some(endpoint => driver(props.terminals.find(item => item.id === endpointTerminalKey(endpoint)))) : driver(a);
       return hasDriver && driver(port) ? "already has a driver" : undefined;
@@ -296,21 +296,19 @@ export function CircuitDialogs(props: CircuitDialogsProps) {
   }
 
   if (props.dialog === "new-component") {
-    const sourceNameValid = Boolean(props.componentName.trim());
     return <CircuitModal onClose={props.onClose} title="New local component">
-      <form className="circuit-dialog__form" onSubmit={(event) => {
+      <form className="circuit-dialog__form" noValidate onSubmit={(event) => {
         event.preventDefault();
-        if (!props.componentName.trim()) return;
-        if (props.onCreateComponent(componentWidth)) props.onClose();
-        else setComponentError("The Component could not be added. Check its width and edit access.");
+        const error = props.onCreateComponent(componentWidth);
+        if (error) setComponentError(error);
+        else props.onClose();
       }}>
         <p>Create a local Component and place its first instance in this Design.</p>
         <label>Name<input autoFocus maxLength={200} value={props.componentName} onChange={(event) => props.onComponentNameChange(event.target.value)} placeholder="Arithmetic unit" /></label>
         <label>Port width or range<input required value={componentWidth} onChange={event => setComponentWidth(event.target.value)} /></label>
         <p>Ports: input → output. Both ports use the width above. Default: 1 bit.</p>
         {componentError && <p role="alert">{componentError}</p>}
-        {props.sourceIdentifierPattern && !sourceNameValid && <p role="alert">{props.sourceIdentifierHint ?? "Use a source-compatible name."}</p>}
-        <div className="circuit-dialog__actions"><button type="button" onClick={props.onClose}>Cancel</button><button className="primary" disabled={!props.componentName.trim() || !sourceNameValid} type="submit">Add to Design</button></div>
+        <div className="circuit-dialog__actions"><button type="button" onClick={props.onClose}>Cancel</button><button className="primary" disabled={!props.componentName.trim()} type="submit">Add to Design</button></div>
       </form>
     </CircuitModal>;
   }

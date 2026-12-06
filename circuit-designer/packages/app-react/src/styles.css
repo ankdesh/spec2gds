@@ -64,6 +64,38 @@ select, input { width: 100%; border: 1px solid #aeb8b6; border-radius: 3px; back
 .layout-actions { display: grid; grid-template-columns: 1fr; gap: 5px; margin-top: 7px; }
 .stage { position: relative; display: grid; min-width: 0; min-height: 0; grid-template-rows: minmax(0, 1fr); }
 .canvas-surface { position: relative; min-width: 0; min-height: 0; }
+.circuit-port-popup, .circuit-connection-error {
+  position: absolute;
+  z-index: 8;
+  border: 1px solid var(--cd-border-strong);
+  border-radius: 6px;
+  background: var(--cd-surface);
+  color: var(--cd-text);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 20%);
+  padding: 12px;
+  font-size: 13px;
+}
+.circuit-port-popup { width: 260px; overflow: auto; }
+.circuit-port-popup h2 { margin: 0 0 8px; font-size: 14px; }
+.circuit-port-popup p { margin: 0 0 8px; }
+.circuit-port-popup .circuit-port-editor-form, .inspector .circuit-port-editor-form { padding: 0; }
+.inspector .circuit-port-editor-form > label { margin: 0; }
+.circuit-connection-error {
+  inset: 12px 12px auto auto;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  max-width: min(360px, calc(100% - 24px));
+  overflow-wrap: anywhere;
+  border-inline-start: 3px solid var(--cd-danger, #b4443d);
+}
+.circuit-connection-error p { margin: 4px 0 0; }
+.circuit-connection-error button {
+  border: 1px solid var(--cd-border);
+  border-radius: 4px;
+  color: var(--cd-text);
+  background: var(--cd-surface);
+}
 .canvas-surface--placing-cycle-edge, .canvas-surface--placing-cycle-edge .react-flow__pane { cursor: crosshair; }
 .action-settings { overflow: auto; min-height: 0; padding: 28px clamp(28px, 6vw, 90px) 54px; background: var(--cd-canvas, #f7f6f0); color: var(--cd-text, #203238); }
 .action-settings__header { display: flex; align-items: flex-start; justify-content: space-between; gap: 32px; max-width: 1180px; margin: 0 auto; }

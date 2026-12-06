@@ -17,7 +17,7 @@ import type {
   NetEndpoint,
   NodeGeometry,
 } from "./types.generated";
-import { clone, emptyLayout, endpointKey, endpointTerminalKey, validateDocumentSemantics } from "./model";
+import { clone, emptyLayout, endpointKey, endpointTerminalKey, terminalBitWidth, validateDocumentSemantics } from "./model";
 import { cleanHumanName } from "./naming";
 import { DEFAULT_CLOCK_DOMAIN_ID, effectiveCircuitTiming } from "./timing";
 import { createPrimitiveComponent, isPrimitiveTemplate } from "./primitives";
@@ -228,12 +228,12 @@ function applyOne(document: CircuitDocument, operation: CircuitOperation, option
     case "update_boundary_terminal": {
       const current = document.design.boundary_terminals.find((item) => item.id === operation.terminal.id);
       if (!current) return [error("unknown_boundary_terminal", `Unknown boundary terminal: ${operation.terminal.id}`, id)];
+      const bitWidth = terminalBitWidth(operation.terminal.width);
       const affected = document.design.nets.filter((net) => net.endpoints.some((endpoint) =>
         endpoint.kind === "boundary"
         && endpoint.terminal_id === current.id
         && Boolean(endpoint.slice)
-        && (typeof operation.terminal.width !== "number"
-          || endpoint.slice!.lsb + endpoint.slice!.width > operation.terminal.width)));
+        && (bitWidth === undefined || endpoint.slice!.lsb + endpoint.slice!.width > bitWidth)));
       if (affected.length && !operation.cascade) return [error("cascade_required", `Boundary terminal update invalidates connected slices; explicit cascade is required.`, id)];
       document.design.boundary_terminals = document.design.boundary_terminals.map((item) => item.id === current.id ? clone(operation.terminal) : item);
       if (affected.length) {

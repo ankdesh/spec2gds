@@ -44,6 +44,7 @@ import {
   type NetRoute,
   type NodeGeometry,
   type TerminalPlacement,
+  type TerminalDefinition,
   setAllRouteLocks,
   circuitThemeCssProperties,
   getCircuitTheme,
@@ -71,7 +72,8 @@ import {
   parseCircuitDocumentJson,
   summarizeFileDiagnostics,
 } from "./circuit-files";
-import { parseBoundaryPortWidth } from "./boundary-port-input";
+import { parseBoundaryPortWidth, portConnectionError } from "./boundary-port-input";
+import { CircuitPortEditor, CircuitPortEditorForm, type PortFields } from "./CircuitPortEditor";
 import { browserRandomUuid } from "./browser-id";
 import { connectionEndpoint } from "./connection-input";
 import { ActionSettingsPage } from "./ActionSettingsPage";
@@ -173,6 +175,7 @@ export function App({
   const [sourceBinding, setSourceBinding] = useState<CircuitSourceState>();
   const [svChoiceOpen, setSvChoiceOpen] = useState(false);
   const [portDialogOpen, setPortDialogOpen] = useState(false);
+  const [portEditor, setPortEditor] = useState<{ key: string; anchor: HTMLElement; documentId: string }>();
   const [sourceBusy, setSourceBusy] = useState(false);
   const [editingBusy, setEditingBusy] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -195,13 +198,17 @@ export function App({
   const [selection, setSelection] = useState<CircuitCanvasSelection>([]);
   const [message, setMessage] = useState("Ready. Unlock to make a private draft.");
   const [saveError, setSaveError] = useState("");
-  useEffect(() => { setSaveError(""); setSaved(false); setActivePanel("inspector"); setFsmSelection(undefined); setFsmIssues([]); }, [snapshot?.document.document_id]);
+  useEffect(() => {
+    setSaveError(""); setSaved(false); setActivePanel("inspector"); setFsmSelection(undefined); setFsmIssues([]);
+    setPortEditor(undefined); setCanvasConnectionError("");
+  }, [snapshot?.document.document_id]);
   const [componentName, setComponentName] = useState("");
   const [endpointA, setEndpointA] = useState("");
   const [endpointB, setEndpointB] = useState("");
   const [netName, setNetName] = useState("");
   const [existingNetId, setExistingNetId] = useState<string | undefined>();
   const [connectionError, setConnectionError] = useState("");
+  const [canvasConnectionError, setCanvasConnectionError] = useState("");
   const [sliceLsb, setSliceLsb] = useState(0);
   const [sliceLsbB, setSliceLsbB] = useState(0);
   const [sliceWidth, setSliceWidth] = useState(0);
@@ -567,21 +574,27 @@ export function App({
   }
 
   function mutateBatch(operations: CircuitOperation[], success: string): boolean {
+    return !applyDraftOperations(operations, success);
+  }
+
+  function applyDraftOperations(operations: CircuitOperation[], success: string): string | undefined {
     const draft = draftRef.current;
     if (!draft || !(operations.every(item => item.type === "set_fsm") ? canEditFsm : canEditCircuit) || savingRef.current) {
-      setMessage(sourceBinding && !sourceBinding.writable ? "Select Edit → Create internal Design before changing this Component." : "Begin editing before changing this circuit.");
-      return false;
+      const detail = sourceBinding && !sourceBinding.writable ? "Select Edit → Create internal Design before changing this Component." : "Begin editing before changing this circuit.";
+      setMessage(detail);
+      return detail;
     }
     const diagnostics = draft.applyBatch(operations);
     const errors = diagnostics.filter((item) => item.severity === "error");
     if (errors.length) {
-      setMessage(errors.map((item) => item.message).join(" · "));
-      return false;
+      const detail = errors.map((item) => item.message).join(" · ");
+      setMessage(detail);
+      return detail;
     }
     setDocument(draft.document);
     draftChangeRef.current += 1;
     setMessage(success);
-    return true;
+    return undefined;
   }
 
   function openFsmPanel(panel: "inspector" | "settings"): void {
@@ -1138,11 +1151,12 @@ export function App({
     setMessage(direction === "undo" ? "Draft change undone." : "Draft change redone.");
   }
 
-  function addLocalComponent(rawWidth: string): boolean {
-    if (!document || !componentName.trim()) return false;
+  function addLocalComponent(rawWidth: string): string | undefined {
+    if (!document || !canEditCircuit) return "Begin editing before adding a Component.";
+    if (!componentName.trim()) return "Enter a Component name.";
     let width: number | string;
     try { width = parseBoundaryPortWidth(rawWidth); }
-    catch (error) { setMessage(error instanceof Error ? error.message : String(error)); return false; }
+    catch (error) { return error instanceof Error ? error.message : String(error); }
     const componentId = uniqueSlug(componentName, document.components.map((item) => item.id));
     const instanceId = uniqueSlug(componentName, document.design.instances.map((item) => item.id));
     const component: ComponentDefinition = {
@@ -1180,11 +1194,12 @@ export function App({
         },
       });
     }
-    if (!mutateBatch(operations, "Local component and first instance created.")) return false;
+    const error = applyDraftOperations(operations, "Local Component and first instance created.");
+    if (error) return error;
     setSelection([{ kind: "node", id: instanceId }]);
     setComponentName("");
     setComponentCreationPoint(undefined);
-    return true;
+    return undefined;
   }
 
   function placeCatalogComponent(componentId: string, requestedName?: string): boolean {
@@ -1219,14 +1234,57 @@ export function App({
     } catch (error) { return error instanceof Error ? error.message : String(error); }
   }
 
-  function updateBoundaryPort(value: CircuitDocument["design"]["boundary_terminals"][number] | undefined): void {
-    if (!value) return;
-    mutate({
-      operation_id: operationId("boundary"),
-      type: "update_boundary_terminal",
-      terminal: value,
-      cascade: false,
-    }, `Updated boundary port ${value.label}.`);
+  function editablePort(key: string): { terminal: TerminalDefinition; component?: ComponentDefinition } | undefined {
+    if (!document || !canEditCircuit) return undefined;
+    const [parentId, terminalId] = key.split(":");
+    if (parentId === "boundary") {
+      const terminal = document.design.boundary_terminals.find(item => item.id === terminalId);
+      return boundaryPortsAvailable && terminal && terminal.category !== "interface" ? { terminal } : undefined;
+    }
+    const instance = document.design.instances.find(item => item.id === parentId);
+    const component = document.components.find(item => item.id === instance?.component_id);
+    if (!component?.editable || component.origin !== "local") return undefined;
+    if (sourceBinding && snapshot?.document.components.some(item => item.id === component.id)) return undefined;
+    const terminal = component.terminals.find(item => item.id === terminalId);
+    return terminal && terminal.category !== "interface" ? { terminal, component } : undefined;
+  }
+
+  function applyPortEdit(key: string, fields: PortFields): string | undefined {
+    const target = editablePort(key);
+    if (!document || !target) return "This port cannot be edited in this view.";
+    const { terminal, component } = target;
+    try {
+      const label = cleanHumanName(fields.label);
+      if (!isSourceIdentifier(label)) return sourceBinding?.identifierHint ?? "Use a source-compatible port name.";
+      const ports = component?.terminals ?? document.design.boundary_terminals;
+      if (ports.some(port => port.id !== terminal.id && humanNameKey(port.label) === humanNameKey(label))) return "A port with this name already exists.";
+      const updated = { ...terminal, label, direction: fields.direction, width: parseBoundaryPortWidth(fields.width) };
+      if (!validateContractDefinition("TerminalDefinition", updated).valid) return "Enter a valid port name, direction, and wire width or range.";
+      if (terminal.label === updated.label && terminal.direction === updated.direction && terminal.width === updated.width) return undefined;
+      const updatedPorts = ports.map(port => port.id === terminal.id ? updated : port);
+      const updatedComponent = component && { ...component, terminals: updatedPorts };
+      const candidate = updatedComponent
+        ? { ...document, components: document.components.map(item => item.id === updatedComponent.id ? updatedComponent : item) }
+        : { ...document, design: { ...document.design, boundary_terminals: updatedPorts } };
+      const affected = updatedComponent
+        ? document.design.instances.filter(item => item.component_id === updatedComponent.id).map(item => `${item.id}:${terminal.id}`)
+        : [key];
+      const error = portConnectionError(document, candidate, new Set(affected));
+      if (error) return error;
+      const operation: CircuitOperation = updatedComponent
+        ? { operation_id: operationId("component_port"), type: "update_component", component: updatedComponent, cascade: false }
+        : { operation_id: operationId("boundary"), type: "update_boundary_terminal", terminal: updated, cascade: false };
+      return applyDraftOperations([operation], `Updated port ${label}.`);
+    } catch (error) { return error instanceof Error ? error.message : String(error); }
+  }
+
+  function closePortEditor(restoreFocus: boolean): void {
+    const anchor = portEditor?.anchor;
+    setPortEditor(undefined);
+    if (restoreFocus) requestAnimationFrame(() => {
+      if (anchor?.isConnected) anchor.focus();
+      else appRef.current?.querySelector<HTMLElement>('[data-testid="circuit-canvas"]')?.focus();
+    });
   }
 
   function createNet(source: string, target: string, requestedName = "", lsb = sliceLsb, width = sliceWidth, lsbB = lsb): boolean {
@@ -1234,8 +1292,7 @@ export function App({
     const label = requestedName.trim() || `${sourceBinding ? "net_" : "net "}${document.design.nets.length + 1}`;
     if (!isSourceIdentifier(label)) {
       const error = sourceBinding?.identifierHint ?? "Use a source-compatible connection name.";
-      setMessage(error);
-      setConnectionError(error);
+      showConnectionError(error);
       return false;
     }
     const id = uniqueSlug(label, document.design.nets.map((item) => item.id));
@@ -1272,21 +1329,21 @@ export function App({
         ...Object.entries(layout.layout.net_routes).filter(([id]) => document.design.nets.some(item => item.id === id))
           .map(([id, value]): CircuitOperation => ({ operation_id: operationId("connection_route"), type: "set_net_route", net_id: id, route: value })),
       ] : [];
-      const changed = mutateBatch([...geometry, operation], operation.type === "connect_endpoint" ? "Endpoint added to the existing net." : `Created net “${label}”.`);
-      if (!changed) return false;
+      const error = applyDraftOperations([...geometry, operation], operation.type === "connect_endpoint" ? "Endpoint added to the existing net." : `Created net “${label}”.`);
+      if (error) { showConnectionError(error); return false; }
       setConnectionError("");
       setSelection([{ kind: "net", id: operation.type === "connect_endpoint" ? operation.net_id : id }]);
       return true;
     } catch (reason) {
       const message = reason instanceof Error ? reason.message : String(reason);
-      setMessage(message);
-      setConnectionError(message);
       if (reason instanceof ConnectionChoiceRequired) {
+        setMessage(message);
+        setConnectionError(message);
         setExistingNetId("");
         setEndpointA(endpointTerminalKey(endpoints[0]));
         setEndpointB(endpointTerminalKey(endpoints[1]));
         setDialog("connect");
-      }
+      } else showConnectionError(message);
       return false;
     }
   }
@@ -1813,8 +1870,14 @@ export function App({
     return true;
   }
 
+  function showConnectionError(detail: string): void {
+    setMessage(detail);
+    if (dialog === "connect") setConnectionError(detail);
+    else setCanvasConnectionError(detail);
+  }
+
   function reportConnectionRejection(reason: "same_terminal" | "terminal_in_use" | "invalid_target"): void {
-    setMessage(reason === "same_terminal"
+    showConnectionError(reason === "same_terminal"
       ? "Choose two different terminals."
       : reason === "terminal_in_use"
         ? "Choose the existing net to extend this connection."
@@ -2049,8 +2112,14 @@ export function App({
 
   actionExecutorRef.current = executeCircuitAction;
 
+  const editedPort = portEditor?.documentId === document?.document_id && portEditor
+    ? editablePort(portEditor.key) : undefined;
   useEffect(() => {
-    if (activePage !== "canvas" || dialog || portDialogOpen || fsmTransitionDialog) return;
+    if (!editedPort || dialog || portDialogOpen || contextRequest || confirmation || activePage !== "canvas") setPortEditor(undefined);
+  }, [Boolean(editedPort), dialog, portDialogOpen, contextRequest, confirmation, activePage]);
+
+  useEffect(() => {
+    if (activePage !== "canvas" || dialog || portDialogOpen || portEditor || fsmTransitionDialog) return;
     const runShortcut = (event: KeyboardEvent) => {
       const target = event.target;
       if (target instanceof HTMLInputElement || target instanceof HTMLSelectElement || target instanceof HTMLTextAreaElement
@@ -2062,7 +2131,7 @@ export function App({
     };
     window.addEventListener("keydown", runShortcut);
     return () => window.removeEventListener("keydown", runShortcut);
-  }, [actionBindings, activePage, dialog, portDialogOpen, fsmTransitionDialog]);
+  }, [actionBindings, activePage, dialog, portDialogOpen, portEditor, fsmTransitionDialog]);
 
   function actionForMouseShortcut(mouse: MouseShortcut): CircuitActionId | undefined {
     return circuitActionDefinitions.find((action) => actionBindings[action.id].mouse === mouse)?.id;
@@ -2286,8 +2355,15 @@ export function App({
             selection={selection}
             onSelectionChange={setSelection}
             onNodeGeometryChanges={moveNodes}
-            onConnectTerminals={(source, target) => { createNet(source, target, "", 0, 0); }}
+            onConnectTerminals={(source, target) => { setCanvasConnectionError(""); createNet(source, target, "", 0, 0); }}
             onConnectionRejected={reportConnectionRejection}
+            canEditPort={id => Boolean(editablePort(id))}
+            onEditPort={(key, anchor) => {
+              if (!document || !editablePort(key)) return;
+              const [parentId, terminalId] = key.split(":");
+              setSelection([parentId === "boundary" ? { kind: "boundary", id: terminalId } : { kind: "node", id: parentId }]);
+              setPortEditor({ key, anchor, documentId: document.document_id });
+            }}
             onNetRouteChange={saveRoute}
             onContextMenuRequest={openCanvasContextMenu}
             fitViewOnInit={false}
@@ -2307,6 +2383,13 @@ export function App({
             viewport={viewport}
             onViewportChange={setViewport}
           />}
+          {portEditor && editedPort && <CircuitPortEditor key={portEditor.key} anchor={portEditor.anchor}
+            terminal={editedPort.terminal} componentName={editedPort.component?.label}
+            onApply={fields => applyPortEdit(portEditor.key, fields)} onClose={closePortEditor} />}
+          {canvasConnectionError && dialog !== "connect" && <div className="circuit-connection-error">
+            <div role="alert"><strong>Cannot connect ports</strong><p>{canvasConnectionError}</p></div>
+            <button type="button" aria-label="Dismiss connection error" onClick={() => setCanvasConnectionError("")}>×</button>
+          </div>}
           {layout && <details className="layout-time"><summary>Layout diagnostics</summary>Grid router · {layout.elapsed_ms} ms</details>}
         </div>}
       </div>
@@ -2334,35 +2417,9 @@ export function App({
           <details><summary>Technical details</summary><pre>{JSON.stringify(selectedInstance, null, 2)}</pre></details>
         </>}
         {selectedBoundary && <><span className="kind">Design port</span><h2>{selectedBoundary.label}</h2>
-          <label>Name<input
-            disabled={!canEditCircuit}
-            pattern={sourceIdentifierPattern}
-            value={selectedBoundary.label}
-            onChange={(event) => {
-              const label = event.target.value || selectedBoundary.id;
-              if (!isSourceIdentifier(label)) {
-                setMessage(sourceBinding?.identifierHint ?? "Use a source-compatible boundary-port name.");
-                return;
-              }
-              updateBoundaryPort({ ...selectedBoundary, label });
-            }}
-          /></label>
-          <label>Direction<select
-            disabled={!canEditCircuit}
-            value={selectedBoundary.direction}
-            onChange={(event) => updateBoundaryPort({ ...selectedBoundary, direction: event.target.value as "input" | "output" | "inout" })}
-          ><option value="input">Input</option><option value="output">Output</option><option value="inout">In/out</option></select></label>
-          <label>Wire width or range<input
-            disabled={!canEditCircuit}
-            value={String(selectedBoundary.width)}
-            onChange={(event) => {
-              const raw = event.target.value.trim();
-              if (!raw) return;
-              try { updateBoundaryPort({ ...selectedBoundary, width: parseBoundaryPortWidth(raw) }); }
-              catch (error) { setMessage(error instanceof Error ? error.message : String(error)); }
-            }}
-          /></label>
-          <p className="draw-hint">Width reductions that invalidate connected slices are rejected.</p>
+          <CircuitPortEditorForm key={JSON.stringify(selectedBoundary)} terminal={selectedBoundary}
+            disabled={!editablePort(`boundary:${selectedBoundary.id}`)}
+            onApply={fields => applyPortEdit(`boundary:${selectedBoundary.id}`, fields)} />
           <details><summary>Technical details</summary><pre>{JSON.stringify(selectedBoundary, null, 2)}</pre></details>
         </>}
         {selectedNet && <><span className="kind">net</span><h2>{selectedNet.label || "Net"}</h2>
@@ -2422,8 +2479,6 @@ export function App({
       sliceLsbB={sliceLsbB}
       sliceWidth={sliceWidth}
       sourceDescription={sourceDescription}
-      sourceIdentifierPattern={sourceIdentifierPattern}
-      sourceIdentifierHint={sourceBinding?.identifierHint}
       existingNetId={existingNetId}
       connectionError={connectionError}
       onExistingNetChange={(id) => {

@@ -86,6 +86,19 @@ export function endpointKey(endpoint: NetEndpoint): string {
   return endpoint.slice ? `${terminal}[${endpoint.slice.lsb}+${endpoint.slice.width}]` : terminal;
 }
 
+/** Resolve literal bounds for electrical checks while retaining the declared range. */
+export function terminalBitWidth(width: number | string | undefined): number | undefined {
+  if (typeof width !== "string") return width;
+  const text = width.trim();
+  const range = text.startsWith("[") && text.endsWith("]") ? text.slice(1, -1) : text;
+  const bounds = /^\s*([+-]?\d[\d_]*)\s*:\s*([+-]?\d[\d_]*)\s*$/.exec(range);
+  if (!bounds) return undefined;
+  const left = Number(bounds[1].replaceAll("_", ""));
+  const right = Number(bounds[2].replaceAll("_", ""));
+  const bits = Math.abs(left - right) + 1;
+  return Number.isSafeInteger(left) && Number.isSafeInteger(right) && Number.isSafeInteger(bits) ? bits : undefined;
+}
+
 export function emptyLayout(): CircuitLayout {
   return {
     grid_size: 20,
@@ -306,7 +319,8 @@ export function validateDocumentSemantics(document: CircuitDocument): Diagnostic
         diagnostics.push(diagnostic("error", "unknown_endpoint", `Net ${net.id} endpoint ${endpointTerminalKey(endpoint)} does not exist.`, net.id, `/design/nets/${net.id}/endpoints/${index}`));
         continue;
       }
-      if (endpoint.slice && typeof terminal.width !== "number") {
+      const bitWidth = terminalBitWidth(terminal.width);
+      if (endpoint.slice && bitWidth === undefined) {
         diagnostics.push(diagnostic(
           "error",
           "slice_requires_numeric_width",
@@ -316,8 +330,8 @@ export function validateDocumentSemantics(document: CircuitDocument): Diagnostic
         continue;
       }
       const range = endpoint.slice
-        ?? (typeof terminal.width === "number" ? { lsb: 0, width: terminal.width } : undefined);
-      if (range && typeof terminal.width === "number" && range.lsb + range.width > terminal.width) {
+        ?? (bitWidth === undefined ? undefined : { lsb: 0, width: bitWidth });
+      if (range && bitWidth !== undefined && range.lsb + range.width > bitWidth) {
         diagnostics.push(diagnostic("error", "slice_out_of_range", `Endpoint slice exceeds terminal width on ${terminal.key}.`, net.id));
         continue;
       }

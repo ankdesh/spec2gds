@@ -28,6 +28,7 @@
 .cd-node__port-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .cd-node__port-width { flex-shrink: 0; white-space: pre; }
 .cd-node__port-label:focus-visible { outline: 2px solid var(--cd-focus, #3aaed8); outline-offset: 2px; }
+.cd-node__port-label[role="button"] { cursor: pointer; }
 .cd-node__port-label--west { left: 9px; transform: translateY(-50%); }
 .cd-node__port-label--east { right: 9px; transform: translateY(-50%); }
 .cd-node__port-label--north { top: 6px; transform: translateX(-50%); }

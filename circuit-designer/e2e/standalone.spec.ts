@@ -417,7 +417,7 @@ test("ignores an Arrange result after another draft edit", async ({ page, reques
   await page.getByRole("button", { name: "Add to Design", exact: true }).click();
   await expect(viewport).toHaveAttribute("style", manualViewport!);
   await page.evaluate(() => (window as Window & { releaseArrange?: () => void }).releaseArrange!());
-  await expect(page.locator(".notice")).toContainText("Local component and first instance created");
+  await expect(page.locator(".notice")).toContainText("Local Component and first instance created");
   await expect(viewport).toHaveAttribute("style", manualViewport!);
   await page.getByRole("button", { name: "Save to Spec", exact: true }).click();
   await expect(page.locator(".notice")).toContainText("Changes saved to the source");

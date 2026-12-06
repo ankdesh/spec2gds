@@ -13,7 +13,7 @@ test("prevents mismatched whole ports and out-of-range slices before submission"
   const document = simpleDocumentFixture();
   document.design.nets = [];
   document.design.boundary_terminals = [{ id: "cin", label: "cin", direction: "input", width: 1, category: "port" }];
-  document.components[1].terminals[0].width = 65;
+  document.components[1].terminals[0].width = "[64:0]";
   const ports = projectDocument(document, "1").terminals;
   const before = structuredClone(document);
   expect(connectionIssue(document, ports, "boundary:cin", "consumer_0:data", 0, 0, 0)).toContain("1 bit → 65 bits");
@@ -36,6 +36,7 @@ test("uses the connection planner for driver and existing-net constraints", () =
 
 test("keeps partial and symbolic selections and recognises whole numeric ports", () => {
   expect(connectionEndpoint("reg:din", 0, 8, 8)).not.toHaveProperty("slice");
+  expect(connectionEndpoint("reg:din", 0, 8, "[2:9]")).not.toHaveProperty("slice");
   expect(connectionEndpoint("reg:din", 8, 8, 16)).toHaveProperty("slice", { lsb: 8, width: 8 });
   expect(connectionSelectionLabel("din", 16, 8, 8)).toBe("din[15:8]");
   expect(connectionEndpoint("reg:din", 0, 8, "[N-1:0]")).toHaveProperty("slice", { lsb: 0, width: 8 });

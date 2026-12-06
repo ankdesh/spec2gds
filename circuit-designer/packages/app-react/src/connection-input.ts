@@ -1,4 +1,4 @@
-import { planConnection, type CircuitDocument, type NetEndpoint } from "@spec2gds/circuit-core";
+import { endpointTerminalKey, planConnection, terminalBitWidth, type CircuitDocument, type NetEndpoint } from "@spec2gds/circuit-core";
 
 export interface ConnectionPort { id: string; label?: string; width?: number | string; direction?: string }
 
@@ -12,10 +12,11 @@ export function connectionIssue(document: CircuitDocument | undefined, ports: Co
   const a = ports.find(port => port.id === from);
   const b = ports.find(port => port.id === to);
   const first = document.design.nets.find(net => net.id === existingNetId)?.endpoints[0];
-  const sourceWidth = existingNetId ? first?.slice?.width ?? ports.find(port => first && (first.kind === "boundary" ? `boundary:${first.terminal_id}` : `${first.instance_id}:${first.terminal_id}`) === port.id)?.width : a?.width;
-  if (!width && typeof sourceWidth === "number" && typeof b?.width === "number" && sourceWidth !== b.width) {
+  const sourceWidth = existingNetId ? first?.slice?.width ?? terminalBitWidth(ports.find(port => first && endpointTerminalKey(first) === port.id)?.width) : terminalBitWidth(a?.width);
+  const targetWidth = terminalBitWidth(b?.width);
+  if (!width && sourceWidth !== undefined && targetWidth !== undefined && sourceWidth !== targetWidth) {
     const bits = (value: number) => `${value} ${value === 1 ? "bit" : "bits"}`;
-    return `Port widths differ: ${bits(sourceWidth)} → ${bits(b.width)}. Choose a matching port, or use Advanced to select bits.`;
+    return `Port widths differ: ${bits(sourceWidth)} → ${bits(targetWidth)}. Choose a matching port, or use Advanced to select bits.`;
   }
   if (from === to && existingNetId === undefined) return "Choose two different ports.";
   const endpoint = (key: string, offset: number) => connectionEndpoint(key, offset, width, ports.find(port => port.id === key)?.width);
@@ -30,7 +31,7 @@ export function connectionIssue(document: CircuitDocument | undefined, ports: Co
 
 /** A complete numeric selection is a whole terminal, independent of its HDL shape. */
 export function connectionEndpoint(key: string, lsb: number, width: number, terminalWidth?: number | string): NetEndpoint {
-  const whole = lsb === 0 && typeof terminalWidth === "number" && width === terminalWidth;
+  const whole = lsb === 0 && width === terminalBitWidth(terminalWidth);
   const slice = width > 0 && !whole ? { slice: { lsb, width } } : {};
   if (key.startsWith("boundary:")) return { kind: "boundary", terminal_id: key.slice(9), ...slice };
   const separator = key.indexOf(":");
@@ -38,6 +39,6 @@ export function connectionEndpoint(key: string, lsb: number, width: number, term
 }
 
 export function connectionSelectionLabel(label: string, terminalWidth: number | string | undefined, lsb: number, width: number): string {
-  if (width === 0 || (lsb === 0 && terminalWidth === width)) return label;
+  if (width === 0 || (lsb === 0 && terminalBitWidth(terminalWidth) === width)) return label;
   return width === 1 ? `${label}[${lsb}]` : `${label}[${lsb + width - 1}:${lsb}]`;
 }

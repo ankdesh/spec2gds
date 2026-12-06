@@ -51,6 +51,20 @@ describe("manual connection planning", () => {
       .toMatchObject({ type: "connect_endpoint", net_id: "data" });
   });
 
+  it("compares literal ranges by bit count and keeps the declared bounds", () => {
+    const document = simpleDocumentFixture();
+    document.design.nets = [];
+    document.components[0].terminals[0].width = "[4:11]";
+    document.components[1].terminals[0].width = 16;
+    const [source, target] = [pin("producer_0"), pin("consumer_0")];
+    expect(() => planConnection(document, [source, target], options)).toThrow(/different widths/);
+    expect(planConnection(document, [source, { ...target, slice: { lsb: 8, width: 8 } }], options)?.type).toBe("create_net");
+    expect(() => planConnection(document, [{ ...source, slice: { lsb: 8, width: 1 } }, target], options)).toThrow(/exceeds/);
+    document.components[1].terminals[0].width = "[7:0]";
+    expect(planConnection(document, [source, target], options)?.type).toBe("create_net");
+    expect(document.components[0].terminals[0].width).toBe("[4:11]");
+  });
+
   it("reproduces scalar-to-bit and independent-offset connections successfully", () => {
     const document = fanoutFixture();
     document.design.nets = [];

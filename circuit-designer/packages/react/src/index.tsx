@@ -134,6 +134,8 @@ export interface CircuitDesignerCanvasProps {
   onNodeGeometryChanges?: (changes: Record<string, NodeGeometry>) => void;
   onConnectTerminals?: (sourceTerminalId: string, targetTerminalId: string) => void;
   onConnectionRejected?: (reason: CircuitConnectionRejectionReason) => void;
+  canEditPort?: (terminalId: string) => boolean;
+  onEditPort?: (terminalId: string, anchor: HTMLElement) => void;
   gridSize?: number;
   allowViewportNavigation?: boolean;
   fitViewOnInit?: boolean;
@@ -169,6 +171,8 @@ type CircuitNodeData = {
   occupiedTerminalIds: Set<string>;
   pendingTerminalId?: string;
   onTerminalActivate: (terminalId: string) => void;
+  canEditPort?: (terminalId: string) => boolean;
+  onEditPort?: (terminalId: string, anchor: HTMLElement) => void;
   contextTarget: Extract<CircuitCanvasContextTarget, { kind: "node" | "boundary" }>;
   onTerminalContextMenu: (
     target: Extract<CircuitCanvasContextTarget, { kind: "terminal" }>,
@@ -254,6 +258,12 @@ function CircuitNodeView({ data, id, selected }: NodeProps<CircuitFlowNode>) {
         const shortLabel = compactCircuitTerminalLabel(terminal, labelLimit);
         const occupied = data.occupiedTerminalIds.has(terminal.id);
         const pending = data.pendingTerminalId === terminal.id;
+        const canEditPort = data.canEditPort?.(terminal.id);
+        const editPort = (event: ReactMouseEvent<HTMLElement> | ReactKeyboardEvent<HTMLElement>) => {
+          if (event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) return;
+          event.stopPropagation();
+          data.onEditPort?.(terminal.id, event.currentTarget);
+        };
         const activateFromKeyboard = (event: ReactKeyboardEvent<HTMLDivElement>) => {
           if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
             event.preventDefault();
@@ -278,7 +288,13 @@ function CircuitNodeView({ data, id, selected }: NodeProps<CircuitFlowNode>) {
           data.onTerminalActivate(terminal.id);
         };
         return <Fragment key={terminal.id}>
-          <span className={`cd-node__port-label cd-node__port-label--${side.toLowerCase()}`} style={style} title={displayLabel} aria-label={displayLabel} tabIndex={0}>
+          <span className={`cd-node__port-label cd-node__port-label--${side.toLowerCase()}${canEditPort ? " nodrag nopan" : ""}`}
+            style={style} title={displayLabel} aria-label={canEditPort ? `Edit port ${displayLabel}` : displayLabel} tabIndex={0}
+            role={canEditPort ? "button" : undefined} aria-haspopup={canEditPort ? "dialog" : undefined}
+            onClick={canEditPort ? editPort : undefined}
+            onKeyDown={canEditPort ? event => {
+              if (event.key === "Enter" || event.key === " ") { event.preventDefault(); editPort(event); }
+            } : undefined}>
             <span className="cd-node__port-name">{shortLabel.slice(0, shortLabel.length - widthLabel.length)}</span>
             <span className="cd-node__port-width">{widthLabel}</span>
           </span>
@@ -295,6 +311,7 @@ function CircuitNodeView({ data, id, selected }: NodeProps<CircuitFlowNode>) {
             tabIndex={0}
             isConnectable={data.editable}
             onKeyDown={activateFromKeyboard}
+            onClick={canEditPort ? editPort : undefined}
             data-terminal-id={terminal.id}
             onContextMenu={(event) => {
               event.preventDefault();
@@ -614,8 +631,9 @@ function CanvasMeasurementStatus({ onReady }: { onReady: (ready: boolean) => voi
   return null;
 }
 
-function CircuitDesignerCanvasInner({ graph, layout, boundaryGeometry: suppliedBoundaryGeometry, containerGeometry: suppliedContainerGeometry, container, onAddBoundaryPort, canAddBoundaryPort = false, addBoundaryPortDisabledReason, componentLabels = {}, selection = [], onSelectionChange, editable = false, onNodeGeometryChanges, onConnectTerminals, onConnectionRejected, gridSize = 20, allowViewportNavigation = true, fitViewOnInit = true, onNetRouteChange, rendererRegistry, elementStatus, viewport, onViewportChange, showInlineViewportControls = true, viewportPanMouseButtons = [0], viewportPanActivationKeyCode = "Space", wheelZoomEnabled = true, useDefaultEscapeBinding = true, onContextMenuRequest, timing, showTimingOverlay = true, onCycleEdgeChange, onCanvasPointClick, timingAnalysis }: CircuitDesignerCanvasProps, forwardedRef: ForwardedRef<CircuitDesignerCanvasHandle>) {
+function CircuitDesignerCanvasInner({ graph, layout, boundaryGeometry: suppliedBoundaryGeometry, containerGeometry: suppliedContainerGeometry, container, onAddBoundaryPort, canAddBoundaryPort = false, addBoundaryPortDisabledReason, componentLabels = {}, selection = [], onSelectionChange, editable = false, onNodeGeometryChanges, onConnectTerminals, onConnectionRejected, canEditPort, onEditPort, gridSize = 20, allowViewportNavigation = true, fitViewOnInit = true, onNetRouteChange, rendererRegistry, elementStatus, viewport, onViewportChange, showInlineViewportControls = true, viewportPanMouseButtons = [0], viewportPanActivationKeyCode = "Space", wheelZoomEnabled = true, useDefaultEscapeBinding = true, onContextMenuRequest, timing, showTimingOverlay = true, onCycleEdgeChange, onCanvasPointClick, timingAnalysis }: CircuitDesignerCanvasProps, forwardedRef: ForwardedRef<CircuitDesignerCanvasHandle>) {
   const canvasRef = useRef<HTMLDivElement>(null);
+  const connectionDragged = useRef(false);
   const instanceRef = useRef<ReactFlowInstance<CircuitFlowNode, CircuitFlowEdge>>();
   const [fitRequest, setFitRequest] = useState(fitViewOnInit ? 1 : 0);
   const completedFit = useRef(0);
@@ -673,6 +691,9 @@ function CircuitDesignerCanvasInner({ graph, layout, boundaryGeometry: suppliedB
     [graph.nets],
   );
   const rejectConnection = (reason: CircuitConnectionRejectionReason) => onConnectionRejected?.(reason);
+  const editPort = (terminalId: string, anchor: HTMLElement) => {
+    if (!connectionDragged.current || !anchor.classList.contains("react-flow__handle")) onEditPort?.(terminalId, anchor);
+  };
   const completeConnection = (sourceTerminalId: string, targetTerminalId: string) => {
     const rejection = connectionRejectionReason(graph, sourceTerminalId, targetTerminalId);
     if (rejection) rejectConnection(rejection);
@@ -720,6 +741,7 @@ function CircuitDesignerCanvasInner({ graph, layout, boundaryGeometry: suppliedB
         occupiedTerminalIds,
         pendingTerminalId,
         onTerminalActivate: activateTerminal,
+        canEditPort, onEditPort: editPort,
         contextTarget: { kind: "node", nodeId: node.id },
         onTerminalContextMenu: emitContextMenu,
       },
@@ -750,6 +772,7 @@ function CircuitDesignerCanvasInner({ graph, layout, boundaryGeometry: suppliedB
         occupiedTerminalIds,
         pendingTerminalId,
         onTerminalActivate: activateTerminal,
+        canEditPort, onEditPort: editPort,
         contextTarget: { kind: "boundary", terminalId: boundaryId },
         onTerminalContextMenu: emitContextMenu,
       },
@@ -928,6 +951,7 @@ function CircuitDesignerCanvasInner({ graph, layout, boundaryGeometry: suppliedB
       ref={canvasRef}
       onKeyDown={onCanvasKeyDown}
       onPointerDownCapture={(event) => {
+        if (event.button === 0) connectionDragged.current = false;
         if (event.button === 2) secondaryDragRef.current = { x: event.clientX, y: event.clientY, moved: false };
       }}
       onPointerMoveCapture={(event) => {
@@ -1009,8 +1033,12 @@ function CircuitDesignerCanvasInner({ graph, layout, boundaryGeometry: suppliedB
           if (sourceTerminalId && targetTerminalId) completeConnection(sourceTerminalId, targetTerminalId);
           setPendingTerminalId(undefined);
         }}
+        onConnectStart={() => { connectionDragged.current = true; }}
         onConnectEnd={(_, state) => {
-          if (state.fromHandle && !state.isValid) rejectConnection("invalid_target");
+          if (!state.fromHandle || !state.toHandle || state.isValid) return;
+          const source = terminalIdFromHandle(state.fromHandle.id);
+          const target = terminalIdFromHandle(state.toHandle.id);
+          rejectConnection(source && target ? connectionRejectionReason(graph, source, target) ?? "invalid_target" : "invalid_target");
         }}
         onNodeDragStop={(_, node, draggedNodes) => {
           const values = draggedNodes.length ? draggedNodes : [node];

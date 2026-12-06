@@ -1,5 +1,5 @@
 import type { CircuitDocument, CircuitOperation, NetEndpoint } from "./types.generated";
-import { endpointTerminalKey, validateDocumentSemantics } from "./model";
+import { endpointTerminalKey, terminalBitWidth, validateDocumentSemantics } from "./model";
 
 export class ConnectionChoiceRequired extends Error {
   constructor(readonly netIds: string[]) {
@@ -16,7 +16,7 @@ function terminal(document: CircuitDocument, endpoint: NetEndpoint) {
 
 function rangeKey(document: CircuitDocument, endpoint: NetEndpoint): string {
   const width = terminal(document, endpoint)?.width;
-  return endpoint.slice ? `${endpoint.slice.lsb}:${endpoint.slice.width}` : `0:${width}`;
+  return endpoint.slice ? `${endpoint.slice.lsb}:${endpoint.slice.width}` : `0:${terminalBitWidth(width) ?? width}`;
 }
 
 export function sameConnectionEndpoint(document: CircuitDocument, a: NetEndpoint, b: NetEndpoint): boolean {

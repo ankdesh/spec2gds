@@ -21,6 +21,10 @@ Deferred update for Lesson 07. Teach the **Download RTL project** action in
 Activity and lint from the extracted ZIP. Validate the revised lesson and
 review its Activity illustration when that update is scheduled.
 
+Deferred update for Lessons 05 and 06. Show how to click a port and apply
+changes in the canvas editor. Include local Component creation with width
+`1` for scalar ports and show the feedback for an incompatible connection.
+
 ## Sources and lesson structure
 
 Edit `scripts/build_tutorials.py`, then regenerate the HTML. Do not hand-edit
