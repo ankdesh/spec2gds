@@ -142,7 +142,7 @@ async function openEditor(page: Page, owner: string, path: string): Promise<void
 }
 async function launchFromEditor(page: Page, route: string, documentId: string): Promise<Page> {
   const [popup, response] = await Promise.all([
-    page.waitForEvent("popup"),
+    page.context().waitForEvent("page"),
     page.context().waitForEvent("response", reply => new URL(reply.url()).pathname === route),
     page.getByRole("button", { name: "AI Assistant", exact: true }).click(),
   ]);
@@ -351,7 +351,7 @@ async function run(): Promise<void> {
         await launchFromEditor(editor, "/launch/spec-document", opened.document_id);
         const designId = opened.designs[0].ref.entity_id;
         const designCard = editor.locator(`#design-${designId.replaceAll("_", "-")}`);
-        const circuitPopup = editor.waitForEvent("popup");
+        const circuitPopup = editor.context().waitForEvent("page");
         await designCard.locator(":scope > .spec-section__header").getByRole("button", { name: /^Options for / }).click();
         await editor.getByRole("menuitem", { name: "Open in Circuit Designer", exact: true }).click();
         const circuit = await circuitPopup;
