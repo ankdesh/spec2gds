@@ -22,8 +22,13 @@ Activity and lint from the extracted ZIP. Validate the revised lesson and
 review its Activity illustration when that update is scheduled.
 
 Deferred update for Lessons 05 and 06. Show how to click a port and apply
-changes in the canvas editor. Include local Component creation with width
-`1` for scalar ports and show the feedback for an incompatible connection.
+changes in the canvas editor. Show how to add optional ports with individual widths when creating a local
+Component. Illustrate rejected connections with visible port names. Update
+Lesson 06 and the Circuit proposal exercise to show **Save to Spec** beside
+**Cancel changes**. Review the Circuit screenshots, including `circuit-edit`
+and `circuit-edit-connected`, before the next publication. When refreshing
+video episodes V07 and V08, add the required ports before recording the
+connection and routing examples.
 
 ## Sources and lesson structure
 

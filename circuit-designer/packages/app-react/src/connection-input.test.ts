@@ -29,7 +29,10 @@ test("uses the connection planner for driver and existing-net constraints", () =
   expect(connectionIssue(document, ports, "producer_0:data", "consumer_0:data", 0, 0, 0)).toBeUndefined();
   document.design.instances.push({ ...document.design.instances[0], id: "other_source", label: "Other source" });
   const expanded = projectDocument(document, "1").terminals;
-  expect(connectionIssue(document, expanded, "producer_0:data", "other_source:data", 0, 0, 0)).toMatch(/source|driver/i);
+  const issue = connectionIssue(document, expanded, "producer_0:data", "other_source:data", 0, 0, 0);
+  expect(issue).toContain("Other source.data");
+  expect(issue).toContain("more than one driving port");
+  expect(issue).not.toContain("connection_preview");
   expect(connectionIssue(document, expanded, "", "consumer_0:data", 0, 0, 0, "")).toBe("Choose an existing net.");
   expect(connectionIssue(document, expanded, "producer_0:data", "consumer_0:data", -1, 0, 1)).toContain("whole numbers");
 });

@@ -25,7 +25,7 @@ it("rejects newly incompatible connections affected by a port edit", () => {
   after.components[0].terminals[0].label = "renamed";
   expect(portConnectionError(before, after, terminals)).toBeUndefined();
   after.components[0].terminals[0].direction = "input";
-  expect(portConnectionError(before, after, terminals)).toMatch(/no output\/source/);
+  expect(portConnectionError(before, after, terminals)).toContain("needs a driving port");
   after.components[0].terminals[0].direction = "output";
   after.components[0].terminals[0].width = "[7:0]";
   expect(portConnectionError(before, after, terminals)).toMatch(/different widths/);

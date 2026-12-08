@@ -60,9 +60,9 @@ changing the current viewport.
 
 ## 3. Application Menubar
 
-The toolbar shows common actions: **Begin editing**, **Add component**, **Add port**, **Connect ports**, and **Cancel changes**. The header keeps the document name, save state, and save destination visible. Independent circuits use **Save circuit**, which commits and downloads the file. Linked circuits use **Save to Spec**.
+The toolbar shows common actions: **Begin editing**, **Add component**, **Add port**, **Connect ports**, and **Cancel changes**. The header shows the document name and save state. **Save to Spec** appears next to **Cancel changes** in a linked draft. Independent Circuits use **Save circuit** in the same place to commit and download the file.
 
-**Add component** opens the existing Component catalog and an explicit **Create local Component** action. Review the port summary before placing an instance. A new local Component has input and output ports with an explicit width or range; the default is 1 bit.
+**Add component** opens the Component catalog. Select a Component to review its ports. Use **Instance options** to enter a name before you select **Place instance**. To define a Component, select **Create local Component**, enter its name, and add any ports it needs. Set each port’s name, direction, and wire width or range. New port rows start at 1 bit. **Add to Design** creates the Component and places its first instance in the draft.
 
 The menubar retains all operations on desktop and laptop browsers:
 

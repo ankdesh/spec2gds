@@ -1,6 +1,7 @@
 /* Reusable Circuit Designer application shell. */
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { DEFAULT_CLOCK_DOMAIN_ID, circuitEndpointLabel, endpointTerminalKey, terminalBitWidth, type CircuitDocument, type CircuitProposal, type CircuitTimingAnalysis, type CircuitTimingV1, type ClockDomainV1, type CycleEdgeMarkerV1 } from "@spec2gds/circuit-core";
+import type { PortFields } from "./CircuitPortEditor";
 import { connectionSelectionLabel, connectionIssue } from "./connection-input";
 
 export type CircuitDialogId = "connect" | "catalog" | "new-component" | "proposals" | "clock-settings" | "timing-analysis" | "cycle-edge" | "getting-started" | "about";
@@ -25,8 +26,8 @@ function CircuitModal({ children, onClose, title }: { children: ReactNode; onClo
       }
       if (event.key !== "Tab") return;
       const focusable = Array.from(dialogRef.current?.querySelectorAll<HTMLElement>(
-        "button:not(:disabled), input:not(:disabled), select:not(:disabled), [tabindex]:not([tabindex='-1'])",
-      ) ?? []).filter(element => element.checkVisibility());
+        "button:not(:disabled), input:not(:disabled), select:not(:disabled), summary, [tabindex]:not([tabindex='-1'])",
+      ) ?? []).filter(element => element.getClientRects().length > 0 && element.checkVisibility());
       if (!focusable.length) return;
       const first = focusable[0];
       const last = focusable.at(-1);
@@ -161,6 +162,62 @@ export function CircuitBoundaryPortDialog({ defaultName, identifierPattern, onCa
   </CircuitModal>;
 }
 
+const portDirectionLabel = { input: "Input", output: "Output", inout: "In/out" };
+
+function NewLocalComponentDialog({ onClose, onCreate }: {
+  onClose: () => void;
+  onCreate: (name: string, ports: PortFields[]) => string | undefined;
+}) {
+  const [name, setName] = useState("");
+  const [ports, setPorts] = useState<Array<PortFields & { rowId: number }>>([]);
+  const [error, setError] = useState("");
+  const nextRowId = useRef(0);
+  const addPortRef = useRef<HTMLButtonElement>(null);
+  const portListRef = useRef<HTMLDivElement>(null);
+
+  function updatePort(rowId: number, values: Partial<PortFields>) {
+    setPorts(rows => rows.map(row => row.rowId === rowId ? { ...row, ...values } : row));
+  }
+
+  return <form className="circuit-dialog__form" noValidate onSubmit={event => {
+    event.preventDefault();
+    const failure = onCreate(name, ports);
+    if (failure) setError(failure);
+    else onClose();
+  }}>
+    <label>Name<input autoFocus maxLength={200} value={name} onChange={event => setName(event.target.value)} /></label>
+    <section className="local-component-ports" aria-label="Ports">
+      <div className="local-component-ports__heading">
+        <h3>Ports</h3>
+        <button type="button" ref={addPortRef} onClick={() => {
+          const rowId = nextRowId.current++;
+          setPorts(rows => [...rows, { rowId, label: "", direction: "input", width: "1" }]);
+          requestAnimationFrame(() => portListRef.current?.querySelector<HTMLInputElement>(`[data-port-row="${rowId}"] input`)?.focus());
+        }}>Add port</button>
+      </div>
+      <div ref={portListRef} className="local-component-ports__list">
+        {ports.map((port, index) => <fieldset key={port.rowId} data-port-row={port.rowId}>
+          <legend>Port {index + 1}</legend>
+          <label>Port name<input maxLength={200} value={port.label} onChange={event => updatePort(port.rowId, { label: event.target.value })} /></label>
+          <label>Direction<select value={port.direction} onChange={event => updatePort(port.rowId, { direction: event.target.value as PortFields["direction"] })}>
+            {Object.entries(portDirectionLabel).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select></label>
+          <label>Wire width or range<input value={port.width} onChange={event => updatePort(port.rowId, { width: event.target.value })} /></label>
+          <button type="button" aria-label={`Remove port ${index + 1}`} onClick={() => {
+            setPorts(rows => rows.filter(row => row.rowId !== port.rowId));
+            addPortRef.current?.focus();
+          }}>Remove</button>
+        </fieldset>)}
+      </div>
+    </section>
+    {error && <p role="alert">{error}</p>}
+    <div className="circuit-dialog__actions">
+      <button type="button" onClick={onClose}>Cancel</button>
+      <button className="primary" disabled={!name.trim()} type="submit">Add to Design</button>
+    </div>
+  </form>;
+}
+
 export interface CircuitDialogsProps {
   dialog?: CircuitDialogId;
   document?: CircuitDocument;
@@ -177,7 +234,6 @@ export interface CircuitDialogsProps {
   sliceLsb: number;
   sliceLsbB: number;
   sliceWidth: number;
-  componentName: string;
   onClose: () => void;
   onNetNameChange: (value: string) => void;
   onEndpointAChange: (value: string) => void;
@@ -186,8 +242,7 @@ export interface CircuitDialogsProps {
   onSliceLsbBChange: (value: number) => void;
   onSliceWidthChange: (value: number) => void;
   onCreateConnection: () => boolean;
-  onComponentNameChange: (value: string) => void;
-  onCreateComponent: (width: string) => string | undefined;
+  onCreateComponent: (name: string, ports: PortFields[]) => string | undefined;
   editable: boolean;
   canBeginEditing: boolean;
   editHint?: string;
@@ -209,10 +264,8 @@ export interface CircuitDialogsProps {
 export function CircuitDialogs(props: CircuitDialogsProps) {
   const [selectedComponentId, setSelectedComponentId] = useState<string>();
   const [advanced, setAdvanced] = useState(false);
-  const [componentWidth, setComponentWidth] = useState("1");
-  const [componentError, setComponentError] = useState("");
   useEffect(() => { setSelectedComponentId(props.catalogComponentId); }, [props.dialog, props.catalogComponentId]);
-  useEffect(() => { setAdvanced(false); setComponentWidth("1"); setComponentError(""); }, [props.dialog]);
+  useEffect(() => { setAdvanced(false); }, [props.dialog]);
   const [instanceName, setInstanceName] = useState("");
   useEffect(() => setInstanceName(""), [props.dialog, selectedComponentId]);
   const [clockLabel, setClockLabel] = useState("clk");
@@ -297,40 +350,61 @@ export function CircuitDialogs(props: CircuitDialogsProps) {
 
   if (props.dialog === "new-component") {
     return <CircuitModal onClose={props.onClose} title="New local component">
-      <form className="circuit-dialog__form" noValidate onSubmit={(event) => {
-        event.preventDefault();
-        const error = props.onCreateComponent(componentWidth);
-        if (error) setComponentError(error);
-        else props.onClose();
-      }}>
-        <p>Create a local Component and place its first instance in this Design.</p>
-        <label>Name<input autoFocus maxLength={200} value={props.componentName} onChange={(event) => props.onComponentNameChange(event.target.value)} placeholder="Arithmetic unit" /></label>
-        <label>Port width or range<input required value={componentWidth} onChange={event => setComponentWidth(event.target.value)} /></label>
-        <p>Ports: input → output. Both ports use the width above. Default: 1 bit.</p>
-        {componentError && <p role="alert">{componentError}</p>}
-        <div className="circuit-dialog__actions"><button type="button" onClick={props.onClose}>Cancel</button><button className="primary" disabled={!props.componentName.trim()} type="submit">Add to Design</button></div>
-      </form>
+      <NewLocalComponentDialog onClose={props.onClose} onCreate={props.onCreateComponent} />
     </CircuitModal>;
   }
 
   if (props.dialog === "catalog") {
-    const selected = props.document?.components.find((component) => component.id === selectedComponentId);
+    const components = props.document?.components ?? [];
+    const selected = components.find(component => component.id === selectedComponentId) ?? components[0];
     const name = instanceName.trim();
     const nameError = name && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)
       ? "Use letters, digits, and underscores. Start with a letter or underscore."
       : name && props.document?.design.instances.some(instance => instance.id === name || instance.label === name)
         ? "An instance with this name already exists." : "";
     return <CircuitModal onClose={props.onClose} title="Component catalog">
-      <div className="catalog-dialog">
-        <p>{props.document?.components.length ? "Choose a Component to review its ports, then place an instance." : "No Components yet. Create a local Component to start."}</p>
-        {props.editable ? <button type="button" onClick={props.onNewComponent}>Create local Component</button> : <p>{props.editHint ?? "Begin editing to add Components."} <button type="button" disabled={!props.canBeginEditing} onClick={props.onBeginEditing}>Begin editing</button></p>}
-        <div className="metrics"><div><b>{props.document?.design.instances.length ?? 0}</b><span>Instances</span></div><div><b>{props.document?.design.nets.length ?? 0}</b><span>Nets</span></div></div>
-        <div className="catalog-dialog__grid">
-          <div className="catalog-list">{props.document?.components.map((component) => <button className={component.id === selectedComponentId ? "active" : ""} key={component.id} onClick={() => setSelectedComponentId(component.id)} type="button"><b>{component.label}</b><small>{component.origin}</small></button>)}</div>
-          <div className="catalog-dialog__details">{selected ? <><h3>{selected.label}</h3>{selected.editable && props.onRenameComponent && <button type="button" onClick={() => { const name = window.prompt("Component name", selected.label); if (name?.trim()) props.onRenameComponent?.(selected.id, name); }}>Rename</button>}<p>{selected.terminals.length} terminals · {selected.parameters.length} parameters · {selected.editable ? "editable" : "source-defined"}</p><ul className="component-ports">{selected.terminals.map(port => <li key={port.id}>{port.label} · {port.direction} · {port.width} {typeof port.width === "number" ? "bits" : ""}</li>)}</ul><details><summary>Technical details</summary><code>{selected.id}</code></details><label>Instance name (optional)<input value={instanceName} maxLength={200} placeholder="Automatic name" onChange={event => setInstanceName(event.target.value)} aria-invalid={!!nameError} aria-describedby={nameError ? "catalog-name-error" : undefined} /></label>{nameError && <p id="catalog-name-error" role="alert">{nameError}</p>}<button className="primary" disabled={!!nameError || !props.editable} onClick={() => { if (props.onPlaceComponent(selected.id, name)) props.onClose(); }} type="button">Place instance</button></> : <p>Select a component to inspect its definition summary.</p>}</div>
+      <form className="circuit-dialog__form catalog-dialog" onSubmit={event => {
+        event.preventDefault();
+        if (props.editable && selected && !nameError && props.onPlaceComponent(selected.id, name)) props.onClose();
+      }}>
+        {selected ? <>
+          <label>Component<select autoFocus value={selected.id} onChange={event => setSelectedComponentId(event.target.value)}>
+            {components.map(component => <option key={component.id} value={component.id}>{component.label}</option>)}
+          </select></label>
+          <section aria-label="Component ports">
+            <h3>Ports</h3>
+            {selected.terminals.length ? <ul className="catalog-ports">
+              {selected.terminals.map(port => <li key={port.id}>
+                <strong>{port.label}</strong><span>{portDirectionLabel[port.direction]}</span>
+                <span>{typeof port.width === "number" ? `${port.width} ${port.width === 1 ? "bit" : "bits"}` : port.width}</span>
+              </li>)}
+            </ul> : <p>This Component has no ports.</p>}
+          </section>
+          <details key={selected.id}>
+            <summary>Technical details</summary>
+            <p>{selected.parameters.length} parameters · {selected.origin}</p>
+            <code>{selected.id}</code>
+            {selected.editable && props.onRenameComponent && <button type="button" onClick={() => {
+              const newName = window.prompt("Component name", selected.label);
+              if (newName?.trim()) props.onRenameComponent?.(selected.id, newName);
+            }}>Rename</button>}
+          </details>
+          {props.editable && <details key={`instance-${selected.id}`}>
+            <summary>Instance options</summary>
+            <label>Instance name (optional)<input value={instanceName} maxLength={200} placeholder="Automatic name"
+              onChange={event => setInstanceName(event.target.value)} aria-invalid={!!nameError}
+              aria-describedby={nameError ? "catalog-name-error" : undefined} /></label>
+            {nameError && <p id="catalog-name-error" role="alert">{nameError}</p>}
+          </details>}
+        </> : <p>No Components are available.</p>}
+        {!props.editable && <p>{props.editHint ?? "Begin editing to add Components."}</p>}
+        <div className="circuit-dialog__actions">
+          {props.editable ? <>
+            <button type="button" className={selected ? undefined : "primary"} onClick={props.onNewComponent}>Create local Component</button>
+            {selected && <button className="primary" type="submit" disabled={!!nameError}>Place instance</button>}
+          </> : <button type="button" disabled={!props.canBeginEditing} onClick={props.onBeginEditing}>Begin editing</button>}
         </div>
-        {!props.document?.components.length && <p className="empty-copy">No component definitions are available yet.</p>}
-      </div>
+      </form>
     </CircuitModal>;
   }
 

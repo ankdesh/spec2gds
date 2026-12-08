@@ -28,6 +28,17 @@ async function launch(page: Page, stack: Stack, kind: string, id: string): Promi
 const circuitButton = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 const circuitTerminal = (page: Page, key: string) => page.locator(`.react-flow__handle[data-terminal-id="${key}"]`);
 
+async function addLocalPort(page: Page, name: string, direction = "input", width = "1") {
+  const dialog = page.getByRole("dialog", { name: "New local component", exact: true });
+  await dialog.getByRole("button", { name: "Add port", exact: true }).click();
+  const row = dialog.getByRole("group", { name: /^Port \d+$/ }).last();
+  await expect(row.getByLabel("Port name")).toBeFocused();
+  await row.getByLabel("Port name").fill(name);
+  await row.getByLabel("Direction").selectOption(direction);
+  await row.getByLabel("Wire width or range").fill(width);
+  return row;
+}
+
 test("port popup editing applies to the Design and all local Component instances", async ({ page, stack }) => {
   stack.seedSample();
   await openSpec(page, stack);
@@ -74,10 +85,15 @@ test("port popup editing applies to the Design and all local Component instances
 
   await menu(page, "Components", "New local component");
   await page.getByRole("dialog", { name: "New local component", exact: true }).getByLabel("Name", { exact: true }).fill("Local Buffer");
+  await addLocalPort(page, "input");
   await circuitButton(page, "Add to Design").click();
   await circuitButton(page, "Add component").click();
   const catalog = page.getByRole("dialog", { name: "Component catalog", exact: true });
-  await catalog.getByRole("button", { name: /Local Buffer/ }).click();
+  const picker = catalog.getByRole("combobox", { name: "Component", exact: true });
+  await expect(picker).toBeFocused();
+  await picker.selectOption({ label: "Local Buffer" });
+  await expect(catalog.getByRole("region", { name: "Component ports" })).toContainText("input");
+  await catalog.getByText("Instance options", { exact: true }).click();
   await catalog.getByLabel("Instance name (optional)").fill("buffer_copy");
   await catalog.getByRole("button", { name: /Place/ }).click();
   await circuitButton(page, "Fit circuit").click();
@@ -105,7 +121,7 @@ test("port popup editing applies to the Design and all local Component instances
   await expect(editor).toBeHidden();
 });
 
-test("local Component creation explains zero width and saves one definition and instance", async ({ page, stack }) => {
+test("local Component creation saves empty and mixed-width definitions and instances", async ({ page, stack }) => {
   stack.seedSample();
   await openSpec(page, stack);
   const before = await stack.snapshot();
@@ -115,7 +131,9 @@ test("local Component creation explains zero width and saves one definition and 
   await menu(page, "Components", "New local component");
   const dialog = page.getByRole("dialog", { name: "New local component", exact: true });
   await dialog.getByLabel("Name", { exact: true }).fill("Local Probe");
-  const width = dialog.getByLabel("Port width or range");
+  await expect(dialog.getByRole("group", { name: /^Port \d+$/ })).toHaveCount(0);
+  const input = await addLocalPort(page, "input");
+  const width = input.getByLabel("Wire width or range");
   await expect(width).toHaveValue("1");
   await width.fill("0");
   await circuitButton(page, "Add to Design").click();
@@ -123,20 +141,37 @@ test("local Component creation explains zero width and saves one definition and 
   await expect(dialog.getByLabel("Name", { exact: true })).toHaveValue("Local Probe");
   await expect(width).toHaveValue("0");
   await width.fill("1");
+  const output = await addLocalPort(page, "input", "output", "15:0");
+  await circuitButton(page, "Add to Design").click();
+  await expect(dialog.getByRole("alert")).toContainText("A port with this name already exists.");
+  await output.getByLabel("Port name").fill("result");
+  await addLocalPort(page, "unused");
+  await dialog.getByRole("button", { name: "Remove port 3" }).click();
   await circuitButton(page, "Add to Design").click();
   await expect(dialog).toBeHidden();
   await expect(circuitTerminal(page, "local_probe:input")).toBeVisible();
+  await menu(page, "Components", "New local component");
+  await dialog.getByLabel("Name", { exact: true }).fill("Empty Block");
+  await circuitButton(page, "Add to Design").click();
+  await expect(page.locator('.react-flow__node[data-id="empty_block"]')).toBeVisible();
   expect((await stack.snapshot()).source_revision_hash).toBe(before.source_revision_hash);
   await circuitButton(page, "Save to Spec").click();
   await expect(page.locator(".notice")).toContainText("Changes saved to the source");
   const saved = await stack.snapshot();
   const components = saved.components.filter((item: any) => item.display_name === "Local Probe");
   expect(components).toHaveLength(1);
-  expect(components[0].ports.map((port: any) => [port.name, port.direction, port.range])).toEqual([["input", "in", ""], ["output", "out", ""]]);
+  expect(components[0].ports.map((port: any) => [port.name, port.direction, port.range])).toEqual([["input", "in", ""], ["result", "out", "15:0"]]);
   const design = saved.designs.find((item: any) => item.ref.entity_id === target.entity_id);
   expect(design.instances.filter((item: any) => item.component_vlnv === components[0].vlnv)).toEqual([expect.objectContaining({ name: "local_probe" })]);
+  const empty = saved.components.find((item: any) => item.display_name === "Empty Block");
+  expect(empty.ports).toEqual([]);
+  expect(design.instances).toContainEqual(expect.objectContaining({ name: "empty_block", component_vlnv: empty.vlnv }));
   await page.reload();
   await expect(circuitTerminal(page, "local_probe:input")).toBeVisible();
+  await expect(circuitTerminal(page, "local_probe:result")).toBeVisible();
+  const emptyBlock = page.locator('.react-flow__node[data-id="empty_block"]');
+  await expect(emptyBlock).toBeVisible();
+  await expect(emptyBlock.locator(".react-flow__handle")).toHaveCount(0);
 });
 
 test("connection rejection feedback works for literal ranges in both entry points", async ({ page, stack }) => {
@@ -145,7 +180,8 @@ test("connection rejection feedback works for literal ranges in both entry point
   await circuitButton(page, "Begin editing").click();
   await menu(page, "Components", "New local component");
   await page.getByLabel("Name", { exact: true }).fill("Probe");
-  await page.getByLabel("Port width or range").fill("16");
+  await addLocalPort(page, "input", "input", "16");
+  await addLocalPort(page, "output", "output", "8");
   await circuitButton(page, "Add to Design").click();
   await circuitButton(page, "Add port to Design").click();
   let dialog = page.getByRole("dialog", { name: "Add port", exact: true });
@@ -154,9 +190,16 @@ test("connection rejection feedback works for literal ranges in both entry point
   await circuitButton(page, "Fit circuit").click();
   const boundary = circuitTerminal(page, "boundary:port");
   const sink = circuitTerminal(page, "probe:input");
-  await boundary.dragTo(sink);
+  await boundary.dragTo(circuitTerminal(page, "probe:output"));
   const error = page.getByRole("alert").filter({ hasText: "Cannot connect ports" });
+  await expect(error).toContainText("Boundary · port");
+  await expect(error).toContainText("Probe.output");
+  await expect(error).toContainText("more than one driving port");
+  await expect(error).not.toContainText(/net[_ ]1/);
+  await circuitButton(page, "Dismiss connection error").click();
+  await boundary.dragTo(sink);
   await expect(error).toContainText("different widths");
+  await expect(error).toContainText("Probe.input");
   await expect(page.getByRole("dialog", { name: "Edit port", exact: true })).toBeHidden();
   await expect(page.locator(".react-flow__edge")).toHaveCount(0);
   await circuitButton(page, "Dismiss connection error").click();
@@ -262,7 +305,8 @@ for (const theme of ["blueprint-slate", "obsidian"]) test(`visible Circuit actio
   await page.getByRole("button", { name: "Add component", exact: true }).click();
   await page.getByRole("button", { name: "Create local Component", exact: true }).click();
   await page.getByLabel("Name", { exact: true }).fill("Arithmetic unit");
-  await page.getByLabel("Port width or range", { exact: true }).fill("16");
+  await addLocalPort(page, "input", "input", "16");
+  await addLocalPort(page, "output", "output", "16");
   await page.getByRole("button", { name: "Add to Design", exact: true }).click();
   await page.getByRole("button", { name: "Add port to Design", exact: true }).click();
   let dialog = page.getByRole("dialog", { name: "Add port", exact: true });
@@ -270,6 +314,16 @@ for (const theme of ["blueprint-slate", "obsidian"]) test(`visible Circuit actio
   await dialog.getByLabel("Name", { exact: true }).fill("data_in");
   await dialog.getByLabel("Wire width or range", { exact: true }).fill("8");
   await dialog.getByRole("button", { name: "Add port", exact: true }).click();
+  const portLabel = circuitTerminal(page, "boundary:data_in");
+  await circuitButton(page, "Fit circuit").click();
+  await portLabel.click();
+  const popup = page.getByRole("dialog", { name: "Edit port", exact: true });
+  const popupName = popup.getByLabel("Name", { exact: true });
+  await expect(popupName).toBeFocused();
+  const popupSurface = await popup.evaluate(element => getComputedStyle(element).backgroundColor);
+  await expect(popupName).toHaveCSS("background-color", popupSurface);
+  await popupName.press("Escape");
+  await expect(portLabel).toBeFocused();
   await page.getByRole("button", { name: "Connect ports", exact: true }).click();
   dialog = page.getByRole("dialog", { name: "Connect ports", exact: true });
   await expect(dialog.getByLabel("LSB for A")).toHaveCount(0);
@@ -299,6 +353,8 @@ for (const theme of ["blueprint-slate", "obsidian"]) test(`visible Circuit actio
   await page.screenshot({ path: info.outputPath(`ux-timing-${theme}.png`) });
   await page.getByRole("button", { name: "Collapse sidebar", exact: true }).click();
   await expect(page.getByRole("status", { name: "Circuit save state" })).toHaveText("Unsaved changes");
+  const draftControls = page.getByRole("group", { name: "Draft controls" });
+  await expect(draftControls.getByRole("button")).toHaveText(["Cancel changes", "Save circuit"]);
   const downloading = page.waitForEvent("download");
   await page.getByRole("button", { name: "Save circuit", exact: true }).click();
   const saved = JSON.parse(readFileSync((await (await downloading).path())!, "utf8"));
@@ -564,7 +620,8 @@ test("replaces a deleted instance with another definition using the same name", 
   await expect(page.locator(".react-flow__node")).toHaveCount(0);
   await menu(page, "Components", "Component catalog");
   const dialog = page.getByRole("dialog");
-  await dialog.locator(".catalog-list button").filter({ hasText: "Four input selector" }).click();
+  await dialog.getByRole("combobox", { name: "Component", exact: true }).selectOption({ label: "Four input selector" });
+  await dialog.getByText("Instance options", { exact: true }).click();
   await dialog.getByLabel("Instance name").fill("u_read");
   await dialog.getByRole("button", { name: "Place instance", exact: true }).click();
   await page.getByRole("button", { name: "Save to Spec", exact: true }).click();
@@ -968,6 +1025,7 @@ test("creates, reopens, and generates RTL from a saved Mealy FSM", async ({ page
       port: { name, family: "wire", direction: name === "ack" ? "out" : "in" } })) });
   await launch(page, stack, "component", ref.entity_id);
   await page.getByRole("button", { name: "Create FSM", exact: true }).click();
+  await expect(page.getByRole("group", { name: "Draft controls" }).getByRole("button")).toHaveText(["Cancel changes", "Save to Spec"]);
   const editor = page.getByRole("region", { name: "FSM editor" });
   const sidebar = page.getByRole("complementary", { name: "Circuit panels" });
   const button = (name: string) => page.getByRole("button", { name, exact: true });

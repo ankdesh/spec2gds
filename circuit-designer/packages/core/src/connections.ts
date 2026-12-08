@@ -1,9 +1,15 @@
-import type { CircuitDocument, CircuitOperation, NetEndpoint } from "./types.generated";
+import type { CircuitDocument, CircuitOperation, Diagnostic, NetEndpoint } from "./types.generated";
 import { endpointTerminalKey, terminalBitWidth, validateDocumentSemantics } from "./model";
 
 export class ConnectionChoiceRequired extends Error {
   constructor(readonly netIds: string[]) {
     super("Choose the existing net and its endpoint mapping before connecting this bus.");
+  }
+}
+
+export class ConnectionValidationError extends Error {
+  constructor(readonly diagnostics: Diagnostic[], readonly net: CircuitDocument["design"]["nets"][number]) {
+    super(diagnostics.map(item => item.message).join(" · "));
   }
 }
 
@@ -61,7 +67,7 @@ export function planConnection(
   const invalid = validateDocumentSemantics(candidate).filter(item => item.severity === "error" || (
     item.element_key === changed.id && ["width_mismatch", "multiple_net_sources", "net_without_source"].includes(item.code)
   ));
-  if (invalid.length) throw new Error(invalid.map(item => item.message).join(" · "));
+  if (invalid.length) throw new ConnectionValidationError(invalid, changed);
   if (net) return { operation_id: options.operationId, type: "connect_endpoint", net_id: net.id, endpoint: additions[0] };
   return { operation_id: options.operationId, type: "create_net", net: changed };
 }

@@ -75,7 +75,7 @@ import {
 import { parseBoundaryPortWidth, portConnectionError } from "./boundary-port-input";
 import { CircuitPortEditor, CircuitPortEditorForm, type PortFields } from "./CircuitPortEditor";
 import { browserRandomUuid } from "./browser-id";
-import { connectionEndpoint } from "./connection-input";
+import { connectionEndpoint, connectionErrorMessage } from "./connection-input";
 import { ActionSettingsPage } from "./ActionSettingsPage";
 import { TimingPanel } from "./TimingPanel";
 import { CircuitSidebar, type CircuitPanel } from "./CircuitSidebar";
@@ -202,7 +202,6 @@ export function App({
     setSaveError(""); setSaved(false); setActivePanel("inspector"); setFsmSelection(undefined); setFsmIssues([]);
     setPortEditor(undefined); setCanvasConnectionError("");
   }, [snapshot?.document.document_id]);
-  const [componentName, setComponentName] = useState("");
   const [endpointA, setEndpointA] = useState("");
   const [endpointB, setEndpointB] = useState("");
   const [netName, setNetName] = useState("");
@@ -1151,23 +1150,38 @@ export function App({
     setMessage(direction === "undo" ? "Draft change undone." : "Draft change redone.");
   }
 
-  function addLocalComponent(rawWidth: string): string | undefined {
+  function addLocalComponent(rawName: string, ports: PortFields[]): string | undefined {
     if (!document || !canEditCircuit) return "Begin editing before adding a Component.";
-    if (!componentName.trim()) return "Enter a Component name.";
-    let width: number | string;
-    try { width = parseBoundaryPortWidth(rawWidth); }
+    let componentName: string;
+    try { componentName = cleanHumanName(rawName); }
     catch (error) { return error instanceof Error ? error.message : String(error); }
-    const componentId = uniqueSlug(componentName, document.components.map((item) => item.id));
-    const instanceId = uniqueSlug(componentName, document.design.instances.map((item) => item.id));
+
+    const terminals: TerminalDefinition[] = [];
+    const names = new Set<string>();
+    for (const [index, port] of ports.entries()) {
+      try {
+        const label = cleanHumanName(port.label);
+        if (!isSourceIdentifier(label)) throw new Error(sourceBinding?.identifierHint ?? "Use a source-compatible port name.");
+        const key = humanNameKey(label);
+        if (names.has(key)) throw new Error("A port with this name already exists.");
+        const id = uniqueSlug(label, terminals.map(terminal => terminal.id));
+        const terminal = { id, label, direction: port.direction, width: parseBoundaryPortWidth(port.width), category: "port" as const };
+        if (!validateContractDefinition("TerminalDefinition", terminal).valid) throw new Error("Enter a valid port name, direction, and wire width or range.");
+        names.add(key);
+        terminals.push(terminal);
+      } catch (error) {
+        return `Port ${index + 1}. ${error instanceof Error ? error.message : String(error)}`;
+      }
+    }
+
+    const componentId = uniqueSlug(componentName, document.components.map(item => item.id));
+    const instanceId = uniqueSlug(componentName, document.design.instances.map(item => item.id));
     const component: ComponentDefinition = {
       id: componentId,
-      label: componentName.trim(),
+      label: componentName,
       origin: "local",
       editable: true,
-      terminals: [
-        { id: "input", label: "input", direction: "input", width, category: "port" },
-        { id: "output", label: "output", direction: "output", width, category: "port" },
-      ],
+      terminals,
       parameters: [],
       appearance: { renderer_key: "generic", properties: {} },
     };
@@ -1197,7 +1211,6 @@ export function App({
     const error = applyDraftOperations(operations, "Local Component and first instance created.");
     if (error) return error;
     setSelection([{ kind: "node", id: instanceId }]);
-    setComponentName("");
     setComponentCreationPoint(undefined);
     return undefined;
   }
@@ -1335,7 +1348,7 @@ export function App({
       setSelection([{ kind: "net", id: operation.type === "connect_endpoint" ? operation.net_id : id }]);
       return true;
     } catch (reason) {
-      const message = reason instanceof Error ? reason.message : String(reason);
+      const message = connectionErrorMessage(document, reason);
       if (reason instanceof ConnectionChoiceRequired) {
         setMessage(message);
         setConnectionError(message);
@@ -2230,14 +2243,6 @@ export function App({
       >
         <span aria-hidden="true">{theme.id === "obsidian" ? "☀️" : "🌙"}</span>
       </button>
-      <button
-        className="source-save-button"
-        disabled={!hasChanges || !isCommandEnabled({ commandId: "save-document", source: "menubar" })}
-        aria-describedby="save-destination"
-        onClick={() => executeCircuitAction({ commandId: "save-document", source: "menubar" })}
-        type="button"
-      >{savingRef.current ? "Saving…" : saveLabel}</button>
-      <span id="save-destination" className="sr-only">{sourceBinding ? "Save this draft to the linked Spec." : "Commit changes and download the circuit file."}</span>
     </header>
     <div className="circuit-feedback">
     <div className="notice">
@@ -2295,14 +2300,23 @@ export function App({
             aria-expanded={commandId === "toggle-inspector" ? inspectorOpen : undefined}
             disabled={!isCommandEnabled({ commandId, source: "toolbar" })}
             onClick={() => executeCircuitAction({ commandId, source: "toolbar" })}>{label}</button>)}
-          {editingFsm && lease && <button type="button" disabled={sourceBusy}
-            onClick={() => executeCircuitAction({ commandId: "cancel-changes", source: "toolbar" })}>Cancel changes</button>}
           {!editingFsm && lease && !sourceBinding?.interfacePreview && <>
             <button className="primary" type="button" disabled={!canEditCircuit} onClick={() => { setCatalogComponentId(undefined); setDialog("catalog"); }}>Add component</button>
             {boundaryPortsAvailable && <button type="button" aria-label="Add port to Design" disabled={!canAddBoundaryPort} onClick={() => setPortDialogOpen(true)}>Add port</button>}
             <button type="button" disabled={!canEditCircuit || terminals.length < 2} onClick={() => executeCircuitAction({ commandId: "open-connect", source: "menubar" })}>Connect ports</button>
-            <button type="button" disabled={sourceBusy} onClick={() => void cancel()}>Cancel changes</button>
           </>}
+          <div className="canvas-actions__draft" role="group" aria-label="Draft controls">
+            {lease && (editingFsm || !sourceBinding?.interfacePreview) && <button type="button" disabled={sourceBusy}
+              onClick={() => executeCircuitAction({ commandId: "cancel-changes", source: "toolbar" })}>Cancel changes</button>}
+            <button
+              className="primary"
+              disabled={!hasChanges || !isCommandEnabled({ commandId: "save-document", source: "toolbar" })}
+              aria-describedby="save-destination"
+              onClick={() => executeCircuitAction({ commandId: "save-document", source: "toolbar" })}
+              type="button"
+            >{savingRef.current ? "Saving…" : saveLabel}</button>
+            <span id="save-destination" className="sr-only">{sourceBinding ? "Save this draft to the linked Spec." : "Commit changes and download the circuit file."}</span>
+          </div>
           {!editingFsm && <><button className="canvas-actions__view-start" type="button" disabled={!layout} onClick={() => executeCircuitAction({ commandId: "fit-circuit", source: "menubar" })}>Fit circuit</button>
           <button type="button" disabled={!canEditCircuit || !layout || Boolean(layoutProgress)} onClick={() => executeCircuitAction({ commandId: "arrange-all", source: "menubar" })}>Arrange</button>
           <button type="button" aria-label="Panels" aria-expanded={inspectorOpen} onClick={() => {
@@ -2449,14 +2463,12 @@ export function App({
       initialSource={fsmTransitionDialog.source} onClose={() => setFsmTransitionDialog(undefined)}
       onCreate={(source, target) => { if (addFsmTransition(source, target)) setFsmTransitionDialog(undefined); }} />}
     <CircuitDialogs
-      componentName={componentName}
       dialog={dialog}
       document={document}
       endpointA={endpointA}
       endpointB={endpointB}
       netName={netName}
       onClose={() => { setDialog(undefined); setComponentCreationPoint(undefined); }}
-      onComponentNameChange={setComponentName}
       onCreateComponent={addLocalComponent}
       editable={canEditCircuit}
       canBeginEditing={isCommandEnabled({ commandId: "begin-edit", source: "menubar" })}

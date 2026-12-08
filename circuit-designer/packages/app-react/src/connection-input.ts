@@ -1,6 +1,30 @@
-import { endpointTerminalKey, planConnection, terminalBitWidth, type CircuitDocument, type NetEndpoint } from "@spec2gds/circuit-core";
+import { circuitEndpointLabel, circuitTerminalLabel, ConnectionValidationError, endpointTerminalKey, planConnection, terminalBitWidth, type CircuitDocument, type Diagnostic, type NetEndpoint } from "@spec2gds/circuit-core";
 
 export interface ConnectionPort { id: string; label?: string; width?: number | string; direction?: string }
+
+export function connectionDiagnosticMessage(document: CircuitDocument, issue: Diagnostic, endpoints: NetEndpoint[]): string {
+  const labels = endpoints.map(endpoint => circuitEndpointLabel(document, endpoint));
+  const ports = new Intl.ListFormat("en", { type: "conjunction" }).format(labels);
+  switch (issue.code) {
+    case "multiple_net_sources": return `The connection between ${ports} has more than one driving port. Choose one driving port.`;
+    case "net_without_source": return `The connection between ${ports} needs a driving port.`;
+    case "width_mismatch": return `${ports} have different widths. Use matching widths or select matching bits.`;
+    case "slice_requires_numeric_width": return `To select bits on ${ports}, use ports with known widths.`;
+    case "slice_out_of_range": return `The bit selection for the connection between ${ports} exceeds a port width.`;
+    case "terminal_slice_in_multiple_nets": return `A port or bit selection in the connection between ${ports} already belongs to another connection.`;
+    case "unknown_endpoint": return `A port in the connection between ${ports} is no longer available.`;
+    default: return `Review the ports and existing connections for ${ports}.`;
+  }
+}
+
+export function connectionErrorMessage(document: CircuitDocument, error: unknown): string {
+  if (!(error instanceof ConnectionValidationError)) return error instanceof Error ? error.message : String(error);
+  return error.diagnostics.map(issue => {
+    const affected = issue.element_key === error.net.id ? error.net
+      : document.design.nets.find(net => net.id === issue.element_key);
+    return connectionDiagnosticMessage(document, issue, affected?.endpoints ?? error.net.endpoints);
+  }).join(" ");
+}
 
 /** Preview the same constraints used on commit. This never changes the document. */
 export function connectionIssue(document: CircuitDocument | undefined, ports: ConnectionPort[], from: string, to: string,
@@ -16,7 +40,8 @@ export function connectionIssue(document: CircuitDocument | undefined, ports: Co
   const targetWidth = terminalBitWidth(b?.width);
   if (!width && sourceWidth !== undefined && targetWidth !== undefined && sourceWidth !== targetWidth) {
     const bits = (value: number) => `${value} ${value === 1 ? "bit" : "bits"}`;
-    return `Port widths differ: ${bits(sourceWidth)} → ${bits(targetWidth)}. Choose a matching port, or use Advanced to select bits.`;
+    const sourceLabel = first ? circuitEndpointLabel(document, first) : circuitTerminalLabel(document, from);
+    return `${sourceLabel} and ${circuitTerminalLabel(document, to)} have different widths (${bits(sourceWidth)} → ${bits(targetWidth)}). Choose a matching port, or use Advanced to select bits.`;
   }
   if (from === to && existingNetId === undefined) return "Choose two different ports.";
   const endpoint = (key: string, offset: number) => connectionEndpoint(key, offset, width, ports.find(port => port.id === key)?.width);
@@ -26,7 +51,7 @@ export function connectionIssue(document: CircuitDocument | undefined, ports: Co
     planConnection(document, existingNetId ? [endpoint(to, lsbB)] : [endpoint(from, lsb), endpoint(to, lsbB)], {
       operationId: "preview", netId: id, label: "Connection", existingNetId,
     });
-  } catch (error) { return error instanceof Error ? error.message : String(error); }
+  } catch (error) { return connectionErrorMessage(document, error); }
 }
 
 /** A complete numeric selection is a whole terminal, independent of its HDL shape. */
