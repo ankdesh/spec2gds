@@ -27,7 +27,7 @@ export function fsmCommandEnabled(command: string, graph: FsmGraph | undefined, 
     case "clear-selection":
     case "center-selection": return Boolean(state);
     case "arrange-all": return editable && Object.keys(graph.states).length > 0;
-    case "fit-circuit": return Object.keys(graph.states).length > 0;
+    case "fit-circuit": return true;
     case "pan-up":
     case "pan-down":
     case "pan-left":

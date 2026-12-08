@@ -42,6 +42,10 @@ a path before it has a cycle edge, then show how the marker changes its analysis
 Review the Circuit screenshots in Lesson 06 and the hierarchy, preferences,
 and timing lessons before the next publication.
 
+Deferred update for the Circuit Designer preferences lesson. Refresh the
+**Actions and shortcuts** capture to show **Add port…** as a shared action for
+Designs and FSMs.
+
 ## Sources and lesson structure
 
 Deferred update for Lessons 05–08 and the Circuit Designer hierarchy lesson.

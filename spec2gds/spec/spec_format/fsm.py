@@ -8,7 +8,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field, FiniteFloat, ValidationError, model_validator
 
-from .models import AnnotationSchemaEntry, StrictModel
+from .models import AnnotationSchemaEntry, ID_PATTERN, StrictModel
 from .sections import load_entity_sections, set_section_usage
 
 ROOT = "annotations/fsm"
@@ -55,6 +55,14 @@ class State(StrictModel):
 class Point(StrictModel):
     x: FiniteFloat
     y: FiniteFloat
+
+
+class DraftPort(StrictModel):
+    """A wire port proposed with a new FSM, before it is added to IP-XACT."""
+
+    id: Annotated[str, Field(pattern=ID_PATTERN)]
+    direction: Literal["in", "out"]
+    width: Annotated[int, Field(strict=True, ge=1, le=2**53 - 1)]
 
 
 class _FsmFields(StrictModel):

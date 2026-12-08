@@ -7,11 +7,13 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
+from spec2gds.spec.spec_format.archive import SpecPackage
 from spec2gds.spec.spec_format.assistant import SpecChangeProposal
 from spec2gds.spec.spec_format.actions import ActivityExecutionRecord
 from spec2gds.spec.spec_format.assistant_integration import ASSISTANT_ACTIONS
 from spec2gds.spec.spec_format.testing import write_test_package, bound_http_client
 from spec2gds.spec.spec_format.v1_api import create_app
+from spec2gds.spec.spec_format.ir import SpecRevision
 
 
 @pytest.fixture
@@ -314,3 +316,67 @@ def test_circuit_child_design_launch_uses_bound_revision_and_access(client, tmp_
     assert read_only_leaf.is_success, read_only_leaf.text
     assert not launches[read_only_leaf.json()["document_id"]][0]["capabilities"]
     assert client.get("/documents/snapshot", params={"owner_document_key": snapshot["owner_document_key"]}).json()["source_revision_hash"] == snapshot["source_revision_hash"]
+
+
+def test_fsm_creation_saves_draft_ports_and_graph_atomically(client, tmp_path, monkeypatch):
+    projection, tokens = {}, []
+
+    def publish(document, **_):
+        projection.update(document)
+        return SimpleNamespace(document_id=document["document_id"], editor_url="/", reused_session=False)
+
+    monkeypatch.setattr("spec2gds.spec.spec_format.v1_api.publish_circuit_document", publish)
+    monkeypatch.setattr("spec2gds.spec.spec_format.v1_api.register_circuit_source_binding",
+                        lambda *_, token, **__: tokens.append(token))
+    initial = create(client, tmp_path)
+    created = transaction(client, initial, [
+        {"type": "create_entity", "kind": "component", "name": "Control", "entity_id": "control"},
+    ])
+    assert created.is_success, created.text
+    snapshot = created.json()["snapshot"]
+    launch = client.post("/circuit-designer/launch", params={"owner_document_key": snapshot["owner_document_key"]},
+                         json={"entity_kind": "component", "entity_id": "control"})
+    assert launch.is_success, launch.text
+    assert "create-fsm" in launch.json()["source_binding"]["capabilities"]
+    assert projection["fsm_interface"]["ports"] == []
+
+    path = tmp_path / "source.spec"
+    original = path.read_bytes()
+    graph = {"version": 1, "clock": "clk", "reset": "rst_n", "reset_state": "idle",
+             "reset_active": 0, "reset_mode": "sync", "defaults": {"status": "0"},
+             "states": {"idle": {"name": "Idle", "transitions": []}}}
+    ports = [{"id": "clk", "direction": "in", "width": 1}, {"id": "rst_n", "direction": "in", "width": 1},
+             {"id": "status", "direction": "out", "width": 2}]
+    points = {"idle": {"x": 32, "y": 48}}
+
+    def submit(request_id, *, draft_ports=ports, draft_graph=graph, action="commit"):
+        response = client.post(f"/circuit-designer/source/{action}", headers={"Authorization": f"Bearer {tokens[0]}"}, json={
+            "request_id": request_id, "base_source_revision_hash": snapshot["source_revision_hash"],
+            "candidate_document": {**projection, "fsm": {"graph": draft_graph, "points": points, "new_ports": draft_ports}},
+        })
+        assert response.is_success, response.text
+        return response.json()
+
+    invalid = submit("missing_reset", draft_ports=[ports[0], ports[2]])
+    assert not invalid["accepted"]
+    assert any(item["path"] == "/reset" for item in invalid["diagnostics"])
+    duplicate = submit("duplicate_port", draft_ports=[*ports, ports[0]])
+    assert not duplicate["accepted"]
+    assert duplicate["diagnostics"][0]["path"] == "/new_ports"
+    assert "already has a port" in duplicate["diagnostics"][0]["message"]
+    assert submit("preview_fsm", action="preview")["accepted"]
+    assert path.read_bytes() == original
+
+    saved = submit("save_fsm")
+    assert saved["accepted"]
+    assert saved["document"]["fsm"] == {"graph": graph, "points": points}
+    assert saved["document"]["fsm_interface"]["ports"] == ports
+    persisted = path.read_bytes()
+    assert submit("save_fsm") == saved
+    stale = submit("stale_fsm")
+    assert not stale["accepted"]
+    assert stale["diagnostics"][0]["code"] == "source_revision_conflict"
+    assert path.read_bytes() == persisted
+    revision = SpecRevision.from_package(SpecPackage.from_bytes(persisted))
+    assert [port.name for port in revision.components[0].ports] == ["clk", "rst_n", "status"]
+    assert revision.fsm("control").model_dump(mode="json") == graph

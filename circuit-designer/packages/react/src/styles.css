@@ -77,6 +77,12 @@
 .cd-design-frame__header button { flex-shrink: 0; padding: 6px 10px; border: 1px solid var(--cd-border-strong, #7b8fa1); border-radius: 4px; background: var(--cd-surface, #fff); color: var(--cd-text, #102a43); font: 12px/1.2 "IBM Plex Sans", system-ui, sans-serif; cursor: pointer; }
 .cd-design-frame__header button:disabled { opacity: .5; cursor: not-allowed; }
 .cd-design-frame__header button:focus-visible { outline: 2px solid var(--cd-focus, #3aaed8); outline-offset: 2px; }
+.fsm-frame-port { position: absolute; max-width: 180px; transform: translateY(-50%); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--cd-text, #102a43); font: 11px/1.4 "IBM Plex Mono", monospace; }
+.fsm-frame-port::before { content: ""; position: absolute; top: 50%; width: 14px; border-top: 2px solid var(--cd-focus, #3aaed8); }
+.fsm-frame-port--input { left: 0; padding-inline-start: 20px; }
+.fsm-frame-port--input::before { left: 0; }
+.fsm-frame-port--output { right: 0; padding-inline-end: 20px; }
+.fsm-frame-port--output::before { right: 0; }
 .cd-node--boundary, .cd-canvas .react-flow__node.selected .cd-node--boundary { padding: 0; border: 0; background: transparent; box-shadow: none; pointer-events: none; }
 .cd-node--boundary .cd-node__port-label { max-width: 156px; font-size: 11px; pointer-events: auto; }
 .cd-node--boundary .cd-node__port-label--east { left: calc(100% + 40px); right: auto; transform: translateY(calc(-100% - 6px)); }

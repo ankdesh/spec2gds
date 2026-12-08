@@ -1,5 +1,7 @@
 import { useCanvasWheel } from "./canvas-wheel";
-import type { CircuitWheelBindings } from "@spec2gds/circuit-core";
+import { CircuitFrame } from "./CircuitFrame";
+import { canvasArrowOffset } from "./canvas-navigation";
+import { circuitTerminalDisplayLabel, type CircuitWheelBindings } from "@spec2gds/circuit-core";
 import { forwardRef, useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type MouseEvent } from "react";
 import { Background, BaseEdge, Handle, Position, ReactFlow,
   type Edge, type EdgeProps, type Node, type NodeProps, type ReactFlowInstance } from "@xyflow/react";
@@ -44,21 +46,32 @@ const pointer = (...parts: (string | number)[]) => "/" + parts.map(part => Strin
 
 export const FsmEditor = forwardRef<CircuitDesignerCanvasHandle, {
   value: FsmDraftValue;
+  componentName: string;
+  ports: Port[];
   editable: boolean;
+  canAddPort: boolean;
+  onAddPort: () => void;
+  panMouseButtons: Array<0 | 1 | 2>;
+  panActivationKeyCode: string | string[] | null;
+  onCanvasClick?: (event: MouseEvent) => void;
+  onCanvasDoubleClick?: (event: MouseEvent) => void;
+  onCanvasAuxClick?: (event: MouseEvent) => void;
   wheelBindings?: CircuitWheelBindings;
   selection?: FsmSelection;
   onSelect: (selection?: FsmSelection) => void;
   onMove: (id: string, point: FsmPoint) => void;
   onConnect: (source: string, target: string) => void;
   onContextMenu: (request: CircuitCanvasContextMenuRequest) => void;
-}>(function FsmEditor({ value, editable, wheelBindings, selection, onSelect, onMove, onConnect, onContextMenu }, ref) {
+}>(function FsmEditor({ value, componentName, ports, editable, canAddPort, onAddPort, wheelBindings, panMouseButtons,
+  panActivationKeyCode, onCanvasClick, onCanvasDoubleClick, onCanvasAuxClick, selection, onSelect, onMove, onConnect, onContextMenu }, ref) {
   const [drag, setDrag] = useState<{ id: string; point: FsmPoint }>();
   const [flow, setFlow] = useState<ReactFlowInstance<StateNode, TransitionEdge>>();
   const hasFit = useRef(false);
   const canvasRef = useRef<HTMLElement>(null);
+  const secondaryDrag = useRef<{ x: number; y: number; moved: boolean }>();
   useCanvasWheel(canvasRef, wheelBindings, () => flow?.getViewport(), next => {
     void flow?.setViewport(next);
-  }, 0.15, 1.5);
+  }, 0.08, 2.5);
   // Inspector field changes generally leave route geometry alone, even though
   // each draft edit creates a new graph value.
   const layoutKey = JSON.stringify({
@@ -86,20 +99,24 @@ export const FsmEditor = forwardRef<CircuitDesignerCanvasHandle, {
       selected: selection?.transitionId === edge.id,
       data: { drawing: routes.drawings[edge.id], label: edge.guard === null ? `${index + 1} · Else` : String(index + 1) },
     }] : []));
-  const fit = () => {
-    const points = Object.values(geometry).flatMap(box => [{ x: box.x, y: box.y }, { x: box.x + box.width, y: box.y + box.height }])
-      .concat(Object.values(routes.drawings).flatMap(drawing => drawing.extent));
-    if (!flow || !points.length) return;
-    const xs = points.map(point => point.x), ys = points.map(point => point.y);
-    const x = Math.min(...xs), y = Math.min(...ys);
-    void flow.fitBounds({ x: x - 26, y: y - 20, width: Math.max(...xs) - x + 52, height: Math.max(...ys) - y + 40 },
-      { padding: 0.14 });
-  };
+  const inputs = ports.filter(port => port.direction === "in");
+  const outputs = ports.filter(port => port.direction === "out");
+  const points = nodes.flatMap(node => {
+    const box = geometry[node.id];
+    return [node.position, { x: node.position.x + box.width, y: node.position.y + box.height }];
+  })
+    .concat(Object.values(routes.drawings).flatMap(drawing => drawing.extent));
+  const xs = points.map(point => point.x), ys = points.map(point => point.y);
+  const x = (points.length ? Math.min(...xs) : 80) - 220;
+  const y = (points.length ? Math.min(...ys) : 80) - 140;
+  const frame = { x, y, width: Math.max(640, Math.max(...xs) - x + 220),
+    height: Math.max(360, Math.max(...ys) - y + 80, 140 + Math.max(inputs.length, outputs.length) * 40) };
+  const fit = () => { void flow?.fitBounds(frame, { padding: 0.14 }); };
   useEffect(() => {
-    if (!flow || !nodes.length || hasFit.current) return;
+    if (!flow || hasFit.current) return;
     const frame = requestAnimationFrame(() => { hasFit.current = true; fit(); });
     return () => cancelAnimationFrame(frame);
-  }, [flow, nodes.length]);
+  }, [flow]);
 
   useImperativeHandle(ref, () => ({
     fitView: fit,
@@ -123,6 +140,9 @@ export const FsmEditor = forwardRef<CircuitDesignerCanvasHandle, {
 
   function context(event: MouseEvent | globalThis.MouseEvent, target: CircuitCanvasContextTarget) {
     event.preventDefault();
+    const dragged = secondaryDrag.current?.moved;
+    secondaryDrag.current = undefined;
+    if (dragged) return;
     const clientPoint = { x: event.clientX, y: event.clientY };
     onContextMenu({ target, clientPoint, flowPoint: flow?.screenToFlowPosition(clientPoint) ?? clientPoint,
       keyboard: false, focusTarget: event.currentTarget instanceof HTMLElement || event.currentTarget instanceof SVGElement
@@ -130,22 +150,49 @@ export const FsmEditor = forwardRef<CircuitDesignerCanvasHandle, {
   }
 
   return <section className="canvas-surface fsm-canvas" aria-label="FSM editor" data-testid="fsm-canvas" tabIndex={0} ref={canvasRef}
-    onKeyDown={event => {
+    onClick={onCanvasClick} onDoubleClick={onCanvasDoubleClick} onAuxClick={onCanvasAuxClick}
+    onPointerDownCapture={event => {
+      if (event.button === 2) secondaryDrag.current = { x: event.clientX, y: event.clientY, moved: false };
+    }}
+    onPointerMoveCapture={event => {
+      const start = secondaryDrag.current;
+      if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 5) start.moved = true;
+    }}
+    onPointerUpCapture={() => {
+      const start = secondaryDrag.current;
+      window.setTimeout(() => { if (secondaryDrag.current === start) secondaryDrag.current = undefined; }, 100);
+    }}
+    onKeyDownCapture={event => {
+      const offset = canvasArrowOffset(event.key, fsmGrid, event.shiftKey);
+      if (offset && editable && selection && !selection.transitionId) {
+        const box = geometry[selection.stateId];
+        if (box) {
+          event.preventDefault(); event.stopPropagation();
+          onMove(selection.stateId, { x: box.x + offset.x, y: box.y + offset.y });
+          return;
+        }
+      }
       if (event.key !== "ContextMenu" && !(event.key === "F10" && event.shiftKey)) return;
       event.preventDefault();
       const focusTarget = event.target instanceof HTMLElement || event.target instanceof SVGElement
         ? event.target : event.currentTarget;
       const box = focusTarget.getBoundingClientRect();
       const clientPoint = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-      const target: CircuitCanvasContextTarget = selection?.transitionId
-        ? { kind: "fsm-transition", stateId: selection.stateId, transitionId: selection.transitionId }
-        : selection ? { kind: "fsm-state", stateId: selection.stateId } : { kind: "canvas" };
+      const stateId = focusTarget.closest<HTMLElement>(".react-flow__node")?.dataset.id;
+      const edgeId = focusTarget.closest<SVGElement>(".react-flow__edge")?.dataset.id;
+      const edge = edgeId && edges.find(item => item.id === edgeId);
+      const current = focusTarget.closest(".cd-design-frame__header") ? undefined : selection;
+      const target: CircuitCanvasContextTarget = stateId ? { kind: "fsm-state", stateId }
+        : edge ? { kind: "fsm-transition", stateId: edge.source, transitionId: edge.id }
+          : current?.transitionId ? { kind: "fsm-transition", stateId: current.stateId, transitionId: current.transitionId }
+            : current ? { kind: "fsm-state", stateId: current.stateId } : { kind: "canvas" };
       onContextMenu({ target, clientPoint, flowPoint: flow?.screenToFlowPosition(clientPoint) ?? clientPoint,
         keyboard: true, focusTarget });
     }}>
     <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} onInit={setFlow}
       nodesDraggable={editable} nodesConnectable={editable} snapToGrid snapGrid={[fsmGrid, fsmGrid]}
-      deleteKeyCode={null} minZoom={0.15} maxZoom={1.5} zoomOnScroll={false} zoomOnPinch={false} preventScrolling={false}
+      deleteKeyCode={null} minZoom={0.08} maxZoom={2.5} zoomOnScroll={false} zoomOnPinch={false} zoomOnDoubleClick={false} preventScrolling={false}
+      panOnDrag={panMouseButtons.length ? panMouseButtons : false} panActivationKeyCode={panActivationKeyCode}
       onNodesChange={changes => {
         for (const change of changes) {
           if (change.type === "position" && change.position && change.dragging === undefined && editable) {
@@ -170,7 +217,16 @@ export const FsmEditor = forwardRef<CircuitDesignerCanvasHandle, {
       onNodeContextMenu={(event, node) => context(event, { kind: "fsm-state", stateId: node.id })}
       onEdgeContextMenu={(event, edge) => context(event, { kind: "fsm-transition", stateId: edge.source, transitionId: edge.id })}
       onConnect={({ source, target }) => { if (editable) onConnect(source, target); }}>
-      <Background gap={fsmGrid * 2} color="var(--cd-grid)" />
+      <CircuitFrame geometry={frame} presentation={{ label: componentName, description: ports.length ? "FSM" : "FSM · No ports defined" }}
+        canAddPort={canAddPort} disabledReason="Select Begin editing first." onAddPort={onAddPort}
+        onContextMenu={event => { event.stopPropagation(); context(event, { kind: "canvas" }); }}>
+        {([inputs, outputs] as const).map((side, index) => side.map((port, i) => {
+          const label = circuitTerminalDisplayLabel({ label: port.id, width: port.width });
+          return <span key={port.id} className={`fsm-frame-port fsm-frame-port--${index === 0 ? "input" : "output"}`}
+            style={{ top: 100 + i * 40 }} title={label}>{label}</span>;
+        }))}
+      </CircuitFrame>
+      <Background gap={20} size={1} color="var(--cd-grid)" />
     </ReactFlow>
     {!nodes.length && <p className="fsm-layout-feedback">Select Add state to start the FSM.</p>}
     {!!routes.failures.length && <div className="fsm-layout-feedback" role="status">
@@ -237,10 +293,11 @@ function stateOptions(value: FsmDraftValue) {
   return Object.entries(value.graph.states).map(([id, state]) => <option key={id} value={id}>{state.name || "Unnamed state"}</option>);
 }
 
-export function FsmSettings({ value, interfaceInfo, editable, onChange }: FsmPanelProps) {
+export function FsmSettings({ value, interfaceInfo, editable, onChange, onAddPort }: FsmPanelProps & { onAddPort: () => void }) {
   const { graph } = value;
-  const inputs = interfaceInfo.ports.filter(port => port.direction === "in");
-  const outputs = interfaceInfo.ports.filter(port => port.direction === "out");
+  const ports = [...interfaceInfo.ports, ...value.new_ports ?? []];
+  const inputs = ports.filter(port => port.direction === "in");
+  const outputs = ports.filter(port => port.direction === "out");
   const update = (edit: (draft: FsmDraftValue) => void) => {
     if (!editable) return;
     const draft = structuredClone(value);
@@ -250,6 +307,14 @@ export function FsmSettings({ value, interfaceInfo, editable, onChange }: FsmPan
   return <section className="inspector fsm-properties" aria-label="FSM settings" tabIndex={-1}>
     <h2>Clock, reset, and outputs</h2>
       {!!interfaceInfo.errors.length && <ul>{interfaceInfo.errors.map(message => <li key={message}>{message}</li>)}</ul>}
+      {editable && <fieldset>
+        <legend>Ports</legend>
+        <button type="button" data-fsm-field="/new_ports" onClick={onAddPort}>Add port</button>
+        {value.new_ports?.map(port => <button key={port.id} type="button"
+          onClick={() => update(draft => { draft.new_ports = draft.new_ports?.filter(item => item.id !== port.id); })}>
+          Remove draft port {port.id}
+        </button>)}
+      </fieldset>}
       <fieldset disabled={!editable}>
         <legend>Clock and reset</legend>
         <PortSelect label="Clock" field="/clock" ports={inputs.filter(port => port.width === 1)} value={graph.clock} onChange={id => update(draft => { draft.graph.clock = id; })} />
@@ -284,8 +349,9 @@ export function FsmInspector({ value, interfaceInfo, editable, onChange, selecti
   const edgeIndex = state?.transitions.findIndex(item => item.id === activeEdge) ?? -1;
   const edge = state?.transitions[edgeIndex];
   const field = ["states", activeState, "transitions", edgeIndex];
-  const inputs = interfaceInfo.ports.filter(port => port.direction === "in");
-  const outputs = interfaceInfo.ports.filter(port => port.direction === "out");
+  const ports = [...interfaceInfo.ports, ...value.new_ports ?? []];
+  const inputs = ports.filter(port => port.direction === "in");
+  const outputs = ports.filter(port => port.direction === "out");
   const update = (edit: (draft: FsmDraftValue) => void) => {
     if (!editable) return;
     const draft = structuredClone(value);

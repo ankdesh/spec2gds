@@ -12,7 +12,7 @@ const action = (commandId: CircuitActionId): CircuitMenuEntry<CircuitActionId> =
 });
 const menus: MenuDefinition[] = [
   { id: "file", label: "File", entries: [action("new-document"), action("open-document"), { kind: "separator" }, action("save-document"), action("cancel-changes"), { kind: "separator" }, { kind: "submenu", id: "download", label: "Download", entries: [action("download-json"), action("export-svg"), action("export-png")] }] },
-  { id: "edit", label: "Edit", entries: [action("begin-edit"), action("create-internal-design"), { kind: "separator" }, action("undo"), action("redo"), { kind: "separator" }, action("delete-selection"), { kind: "separator" }, { kind: "submenu", id: "preferences", label: "Preferences", entries: [action("open-preferences")] }] },
+  { id: "edit", label: "Edit", entries: [action("begin-edit"), action("create-internal-design"), action("add-boundary-port"), { kind: "separator" }, action("undo"), action("redo"), { kind: "separator" }, action("delete-selection"), { kind: "separator" }, { kind: "submenu", id: "preferences", label: "Preferences", entries: [action("open-preferences")] }] },
   { id: "components", label: "Components", entries: [action("open-component-catalog"), action("create-local-component"), action("review-proposals")] },
   { id: "instances", label: "Instances", entries: [action("place-instance"), action("open-child-design")] },
   { id: "selection", label: "Selection", entries: [action("select-all"), action("clear-selection"), action("center-selection")] },
@@ -50,7 +50,7 @@ export function CircuitMenuBar({ bindings, inspectorOpen, timingOverlayVisible, 
   const [openMenu, setOpenMenu] = useState<string>();
   const rootRef = useRef<HTMLElement>(null);
   const fsmEntries: Record<string, MenuDefinition["entries"]> = {
-    edit: [action("begin-edit"), action("add-fsm-state"), action("set-fsm-reset"), { kind: "separator" },
+    edit: [action("begin-edit"), action("add-boundary-port"), action("add-fsm-state"), action("set-fsm-reset"), { kind: "separator" },
       action("undo"), action("redo"), action("delete-selection"), action("remove-fsm"), { kind: "separator" }, action("open-preferences")],
     connect: [action("add-fsm-transition"), action("raise-fsm-priority"), action("lower-fsm-priority")],
     route: [action("arrange-all")],

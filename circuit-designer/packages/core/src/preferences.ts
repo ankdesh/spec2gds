@@ -10,6 +10,7 @@ export const circuitActionIds = [
   "create-internal-design",
   "create-fsm",
   "add-fsm-state",
+  "add-boundary-port",
   "set-fsm-reset",
   "remove-fsm",
   "undo",

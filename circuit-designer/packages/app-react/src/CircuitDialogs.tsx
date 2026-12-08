@@ -140,9 +140,10 @@ export function CircuitSvDispositionDialog({ onCancel, onSave }: {
   </CircuitModal>;
 }
 
-export function CircuitBoundaryPortDialog({ defaultName, identifierPattern, onCancel, onCreate }: {
+export function CircuitBoundaryPortDialog({ defaultName, identifierPattern, fsm = false, onCancel, onCreate }: {
   defaultName: string;
   identifierPattern?: string;
+  fsm?: boolean;
   onCancel: () => void;
   onCreate: (name: string, direction: "input" | "output" | "inout", width: string) => string | undefined;
 }) {
@@ -158,9 +159,9 @@ export function CircuitBoundaryPortDialog({ defaultName, identifierPattern, onCa
       else onCancel();
     }}>
       <div className="circuit-dialog__form">
-        <label>Name<input autoFocus required value={name} pattern={identifierPattern} onChange={event => setName(event.target.value)} /></label>
-        <label>Direction<select value={direction} onChange={event => setDirection(event.target.value as typeof direction)}><option value="input">Input</option><option value="output">Output</option><option value="inout">In/out</option></select></label>
-        <label>Wire width or range<input required value={width} onChange={event => setWidth(event.target.value)} /></label>
+        <label>{fsm ? "Port ID" : "Name"}<input autoFocus required value={name} pattern={identifierPattern} onChange={event => setName(event.target.value)} /></label>
+        <label>Direction<select value={direction} onChange={event => setDirection(event.target.value as typeof direction)}><option value="input">Input</option><option value="output">Output</option>{!fsm && <option value="inout">In/out</option>}</select></label>
+        <label>{fsm ? "Wire width" : "Wire width or range"}<input required value={width} onChange={event => setWidth(event.target.value)} /></label>
         {error && <p role="alert">{error}</p>}
       </div>
       <div className="circuit-dialog__actions"><button type="button" onClick={onCancel}>Cancel</button><button type="submit">Add port</button></div>

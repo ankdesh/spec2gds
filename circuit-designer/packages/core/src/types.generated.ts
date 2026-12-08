@@ -432,6 +432,7 @@ export interface FsmDraftValue {
   points: {
     [k: string]: FsmPoint;
   };
+  new_ports?: FsmDraftPort[];
 }
 export interface FsmGraph {
   version: 1;
@@ -462,6 +463,11 @@ export interface FsmTransition {
 export interface FsmPoint {
   x: number;
   y: number;
+}
+export interface FsmDraftPort {
+  id: string;
+  direction: "in" | "out";
+  width: number;
 }
 export interface FsmInterface {
   ports: {

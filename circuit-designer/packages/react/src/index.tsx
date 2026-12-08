@@ -1,4 +1,6 @@
 import { useCanvasWheel } from "./canvas-wheel";
+import { CircuitFrame } from "./CircuitFrame";
+import { canvasArrowOffset } from "./canvas-navigation";
 import type { CircuitWheelBindings } from "@spec2gds/circuit-core";
 /** Circuit canvas presentation and input gestures over public document/layout types.
  * Selection and transient drag previews are UI state. Emit requested edits to
@@ -27,7 +29,6 @@ import {
   Handle,
   getViewportForBounds,
   Position,
-  ViewportPortal,
   ReactFlow,
   SelectionMode,
   useReactFlow,
@@ -71,7 +72,6 @@ import {
   sortedCycleEdges,
   stageLabel,
   circuitFrameGeometry,
-  CIRCUIT_FRAME_HEADER_HEIGHT,
   type CircuitContainerPresentation,
 } from "@spec2gds/circuit-core";
 import { layoutCircuitDocument } from "@spec2gds/circuit-layout";
@@ -937,12 +937,8 @@ function CircuitDesignerCanvasInner({ graph, layout, boundaryGeometry: suppliedB
       }
       return;
     }
-    if (!event.key.startsWith("Arrow") || !editable || !onNodeGeometryChanges) return;
-    const delta = gridSize * (event.shiftKey ? 10 : 1);
-    const offset = event.key === "ArrowLeft" ? { x: -delta, y: 0 }
-      : event.key === "ArrowRight" ? { x: delta, y: 0 }
-        : event.key === "ArrowUp" ? { x: 0, y: -delta }
-          : { x: 0, y: delta };
+    const offset = canvasArrowOffset(event.key, gridSize, event.shiftKey);
+    if (!offset || !editable || !onNodeGeometryChanges) return;
     const changes = Object.fromEntries(selection.flatMap((item) => {
       if (item.kind !== "node") return [];
       const geometry = nodeGeometry[item.id];
@@ -1073,18 +1069,12 @@ function CircuitDesignerCanvasInner({ graph, layout, boundaryGeometry: suppliedB
         }}
       >
         <CanvasMeasurementStatus onReady={setNodesInitialized} />
-        {containerPresentation && <ViewportPortal>
-          <div className="cd-design-frame" data-testid="circuit-design-frame" style={{ left: containerGeometry.x, top: containerGeometry.y, width: containerGeometry.width, height: containerGeometry.height }}>
-            <div className="cd-design-frame__header nopan nodrag" style={{ height: CIRCUIT_FRAME_HEADER_HEIGHT }}
-              onContextMenu={(event) => {
-                event.preventDefault(); event.stopPropagation();
-                emitContextMenu({ kind: "canvas" }, { clientPoint: { x: event.clientX, y: event.clientY }, focusTarget: event.currentTarget, keyboard: false });
-              }}>
-              <div className="cd-design-frame__heading"><strong title={containerPresentation.label}>{containerPresentation.label}</strong><span>{containerPresentation.description}</span></div>
-              {onAddBoundaryPort && <button type="button" className="nodrag nopan" disabled={!canAddBoundaryPort} title={!canAddBoundaryPort ? addBoundaryPortDisabledReason : undefined} onClick={onAddBoundaryPort}>Add port</button>}
-            </div>
-          </div>
-        </ViewportPortal>}
+        {containerPresentation && <CircuitFrame geometry={containerGeometry} presentation={containerPresentation}
+          onAddPort={onAddBoundaryPort} canAddPort={canAddBoundaryPort} disabledReason={addBoundaryPortDisabledReason}
+          onContextMenu={event => {
+            event.preventDefault(); event.stopPropagation();
+            emitContextMenu({ kind: "canvas" }, { clientPoint: { x: event.clientX, y: event.clientY }, focusTarget: event.currentTarget, keyboard: false });
+          }} />}
         <Background variant={BackgroundVariant.Dots} gap={20} size={1} />
         {showInlineViewportControls && <Controls showInteractive={false} />}
       </ReactFlow>

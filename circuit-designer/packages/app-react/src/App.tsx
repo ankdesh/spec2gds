@@ -271,8 +271,9 @@ export function App({
   const canEditFsm = Boolean(lease && !sourceBusy && !sourceSaveRef.current &&
     sourceBinding?.capabilities.some(item => item === "fsm" || item === "create-fsm"));
   const mayCreateFsm = Boolean(sourceBinding?.capabilities.includes("create-fsm") &&
-    document?.fsm_interface && !document.fsm_interface.errors.length &&
-    document.fsm_interface.ports.filter(port => port.direction === "in" && port.width === 1).length >= 2);
+    document?.fsm_interface);
+  const fsmPorts = [...(document?.fsm_interface?.ports ?? []), ...(document?.fsm?.new_ports ?? [])];
+  const canAddFsmPort = canEditFsm && Boolean(document?.fsm);
   const canEditCircuit = Boolean(!editingFsm && lease && (!sourceBinding || sourceBinding.writable) && !sourceBusy && !sourceSaveRef.current);
   const boundaryPortsAvailable = !sourceBinding || sourceBinding.capabilities.includes("boundary-ports");
   const canAddBoundaryPort = canEditCircuit && boundaryPortsAvailable;
@@ -355,7 +356,7 @@ export function App({
           setSourceBinding(binding);
           setSourceConflict(false);
           const previewHint = binding?.capabilities.includes("create-internal-design")
-            ? "This Component has no internal Design. Select Create circuit topology to start." : undefined;
+            ? "Select Create FSM or Create circuit topology to start." : undefined;
           setSourceDescription(previewHint ?? (binding?.writable
             ? binding.message ?? `Bound to ${binding.label}. Save commits topology and layout back to its authoritative source.`
             : binding?.message ?? (binding ? `Read-only projection managed by ${binding.label}.` : "Independent circuit document. Begin editing to change its topology and ports.")));
@@ -776,7 +777,9 @@ export function App({
       setRemoteLease(nextLease);
       setLeaseLost(false);
       setDocument(draftRef.current.document);
-      setMessage(sourceBinding?.capabilities.includes("create-internal-design") ? "Editing permission acquired. Select Edit → Create circuit topology." : "Private draft opened. Save commits atomically; Cancel discards it.");
+      setMessage(sourceBinding?.capabilities.includes("create-fsm") ? "Select Create FSM or Create circuit topology to start."
+        : sourceBinding?.capabilities.includes("create-internal-design") ? "Select Create circuit topology to start."
+          : "Private draft opened. Save commits atomically; Cancel discards it.");
     } catch (reason) {
       setMessage(reason instanceof Error ? reason.message : String(reason));
       await inspectLease(snapshot.document.document_id).catch(() => undefined);
@@ -1262,6 +1265,23 @@ export function App({
       setSelection([{ kind: "boundary", id }]);
       return undefined;
     } catch (error) { return error instanceof Error ? error.message : String(error); }
+  }
+
+  function addFsmPort(name: string, direction: "input" | "output" | "inout", rawWidth: string): string | undefined {
+    if (!canAddFsmPort) return "Begin editing before adding a port.";
+    const id = name.trim();
+    if (!/^[A-Za-z_][A-Za-z0-9_.-]*$/.test(id)) return "Enter a valid port ID.";
+    if (fsmPorts.some(port => port.id === id)) return "A port with this ID already exists.";
+    if (direction === "inout") return "Select Input or Output for an FSM port.";
+    const width = Number(rawWidth);
+    if (!/^\d+$/.test(rawWidth.trim()) || !Number.isSafeInteger(width) || width < 1) return "Enter a positive whole number for the width.";
+    const port = { id, width, direction: direction === "input" ? "in" : "out" } as const;
+    if (!changeFsm(value => { value.new_ports = [...(value.new_ports ?? []), port]; })) return "The port could not be added.";
+    return undefined;
+  }
+
+  function openAddPort(): void {
+    executeCircuitAction({ commandId: "add-boundary-port", source: "toolbar" });
   }
 
   function editablePort(key: string): { terminal: TerminalDefinition; component?: ComponentDefinition } | undefined {
@@ -2017,6 +2037,7 @@ export function App({
   function isCommandEnabled(invocation: CircuitActionInvocation): boolean {
     if (recovering || transitioningRef.current) return false;
     const actionId = invocation.commandId;
+    if (actionId === "add-boundary-port") return editingFsm ? canAddFsmPort : canAddBoundaryPort;
     if (actionId === "create-fsm") return mayCreateFsm && !editingFsm && !sourceBusy && !editingBusy && Boolean(lease || (!remoteLease && !draftRef.current));
     if (editingFsm && !["save-document", "cancel-changes", "begin-edit", "undo", "redo",
       "new-document", "open-document", "open-preferences", "getting-started", "about"].includes(actionId)) {
@@ -2093,7 +2114,6 @@ export function App({
       }
       case "select-connected-net": return Boolean(contextualNetId);
       case "disconnect-port": return Boolean(canEditCircuit && contextualNetId && terminal);
-      case "add-boundary-port": return canAddBoundaryPort;
       case "delete-boundary-terminal": return Boolean(canEditCircuit && invocation.target && selectionItemForTarget(invocation.target)?.kind === "boundary");
       case "terminal-side-north":
       case "terminal-side-east":
@@ -2427,9 +2447,10 @@ export function App({
           {!editingFsm && lease && !sourceBinding?.interfacePreview && <>
             <button type="button" disabled={!canEditCircuit} onClick={() => executeCircuitAction({ commandId: "create-local-component", source: "toolbar" })}>Create Component</button>
             <button className="primary" type="button" disabled={!isCommandEnabled({ commandId: "place-instance", source: "toolbar" })} onClick={() => executeCircuitAction({ commandId: "place-instance", source: "toolbar" })}>Place Instance</button>
-            {boundaryPortsAvailable && <button type="button" aria-label="Add port to Design" disabled={!canAddBoundaryPort} onClick={() => setPortDialogOpen(true)}>Add port</button>}
+            {boundaryPortsAvailable && <button type="button" aria-label="Add port to Design" disabled={!canAddBoundaryPort} onClick={openAddPort}>Add port</button>}
             <button type="button" disabled={!canEditCircuit || terminals.length < 2} onClick={() => executeCircuitAction({ commandId: "open-connect", source: "menubar" })}>Connect ports</button>
           </>}
+          {editingFsm && document?.fsm && lease && <button type="button" aria-label="Add port to FSM" disabled={!canAddFsmPort} onClick={openAddPort}>Add port</button>}
           <div className="canvas-actions__draft" role="group" aria-label="Draft controls">
             {lease && (editingFsm || !sourceBinding?.interfacePreview) && <button type="button" disabled={sourceBusy}
               onClick={() => executeCircuitAction({ commandId: "cancel-changes", source: "toolbar" })}>Cancel changes</button>}
@@ -2455,6 +2476,13 @@ export function App({
         </div>
         {editingFsm ? document?.fsm
           ? <FsmEditor ref={fsmCanvasRef} key={document.document_id} value={document.fsm} editable={canEditFsm} wheelBindings={wheelBindings}
+              componentName={document.components[0]?.label ?? document.design.label} ports={fsmPorts}
+              canAddPort={canAddFsmPort} onAddPort={openAddPort}
+              panMouseButtons={panMouseButtons(actionBindings["pan-canvas"].mouse)}
+              panActivationKeyCode={reactFlowKeyCode(actionBindings["pan-canvas"].keyboard)}
+              onCanvasClick={event => { if (event.detail === 1 && emptyCanvasPointer(event)) runCanvasMouseShortcut("primary-click", event); }}
+              onCanvasDoubleClick={event => { if (emptyCanvasPointer(event)) runCanvasMouseShortcut("primary-double-click", event); }}
+              onCanvasAuxClick={event => { if (event.button === 1 && emptyCanvasPointer(event)) runCanvasMouseShortcut("middle-click", event); }}
               selection={fsmSelection} onSelect={setFsmSelection}
               onMove={(id: string, point: FsmPoint) => changeFsm(value => {
                 if (value.graph.states[id]) value.points[id] = point;
@@ -2483,7 +2511,7 @@ export function App({
             boundaryGeometry={layout.boundary_geometry}
             containerGeometry={layout.container_geometry}
             container={containerPresentation}
-            onAddBoundaryPort={() => setPortDialogOpen(true)}
+            onAddBoundaryPort={openAddPort}
             canAddBoundaryPort={canAddBoundaryPort}
             addBoundaryPortDisabledReason={addPortDisabledReason}
             editable={canEditCircuit}
@@ -2536,7 +2564,9 @@ export function App({
         active={activePanel === "settings" ? "settings" : "inspector"} onSelect={setActivePanel} onClose={closeSidebar}
         inspector={<FsmInspector value={document.fsm} interfaceInfo={document.fsm_interface}
           editable={canEditFsm} onChange={saveFsmDraft} selection={fsmSelection} onSelect={setFsmSelection} />}
-        settings={<FsmSettings value={document.fsm} interfaceInfo={document.fsm_interface} editable={canEditFsm} onChange={saveFsmDraft} />}
+        settings={<FsmSettings value={document.fsm} interfaceInfo={document.fsm_interface} editable={canEditFsm}
+          onAddPort={openAddPort}
+          onChange={saveFsmDraft} />}
       /> : <CircuitSidebar open={inspectorOpen} active={activePanel} onSelect={setActivePanel} onClose={closeSidebar}
         inspector={<section className="inspector" aria-label="Inspector">
         {selection.length === 0 && <div className="empty-inspector"><span>⌁</span><p>Select an instance, boundary terminal, or net to inspect its properties.</p></div>}
@@ -2654,10 +2684,11 @@ export function App({
         : undefined}
     />}
     {portDialogOpen && <CircuitBoundaryPortDialog
-      defaultName={uniqueSlug("port", document?.design.boundary_terminals.flatMap(item => [item.id, item.label]) ?? [])}
+      fsm={editingFsm}
+      defaultName={uniqueSlug("port", editingFsm ? fsmPorts.map(port => port.id) : document?.design.boundary_terminals.flatMap(item => [item.id, item.label]) ?? [])}
       identifierPattern={sourceIdentifierPattern}
       onCancel={() => setPortDialogOpen(false)}
-      onCreate={addBoundaryPort}
+      onCreate={editingFsm ? addFsmPort : addBoundaryPort}
     />}
     {svChoice && <CircuitSvDispositionDialog onCancel={() => setSvChoice(undefined)} onSave={(choice) => void save(choice, svChoice.openInstanceName)} />}
     {confirmation && <CircuitConfirmationDialog

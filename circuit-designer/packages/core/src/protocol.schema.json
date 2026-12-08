@@ -2681,6 +2681,37 @@
           "additionalProperties": {
             "$ref": "#/$defs/FsmPoint"
           }
+        },
+        "new_ports": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FsmDraftPort"
+          }
+        }
+      }
+    },
+    "FsmDraftPort": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "direction",
+        "width"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "direction": {
+          "enum": [
+            "in",
+            "out"
+          ]
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
         }
       }
     },

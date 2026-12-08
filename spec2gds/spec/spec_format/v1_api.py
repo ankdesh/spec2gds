@@ -1251,7 +1251,7 @@ def create_app(require_designer_approval: bool | None = None, *, require_human_a
                 ] if writable and not has_fsm else ["fsm"] if writable else ["create-internal-design", "create-fsm"] if can_create else []),
                 "omitted_bus_items": list(projection.omitted_bus_items),
                 "omitted_ports": list(projection.omitted_ports),
-                **({"message": "This Component has no internal Design. Select Create circuit topology to start." if can_create else
+                **({"message": "Select Create FSM or Create circuit topology to start." if can_create else
                     "This Component has no internal Design. Its interface preview is read-only." if projection.editable_design_id is None else
                     "The Spec is read-only. Acquire Spec edit access before editing this Design."} if not writable else {}),
             }
@@ -1300,7 +1300,7 @@ def create_app(require_designer_approval: bool | None = None, *, require_human_a
             return {"writable": editable, "capabilities": ["fsm"] if editable else [],
                     "message": "FSM implementation. Use Save to Spec to commit changes."}
         return {"writable": False, "capabilities": ["create-internal-design", "create-fsm"] if editable else [],
-                "message": "Component interface preview."}
+                "message": "Select Create FSM or Create circuit topology to start." if editable else "Component interface preview."}
 
     def circuit_container_metadata(revision: SpecRevision, projection: typing.Any) -> dict[str, typing.Any]:
         component = next((item for item in revision.components if item.ref.entity_id == projection.parent_component_id), None)
@@ -1500,13 +1500,34 @@ def create_app(require_designer_approval: bool | None = None, *, require_human_a
                 if before is None and after is None:
                     raise ValueError("Create an FSM or an internal Design before saving.")
                 component = EntityRef(**record["binding"]["source_entity"])
+                port_operations = ()
                 if after is not None:
-                    from .fsm import save_diagnostics
+                    from .fsm import DraftPort, save_diagnostics
+                    if not isinstance(after, dict):
+                        raise ValueError("Supply a valid FSM draft.")
+                    if "new_ports" in after:
+                        def port_failure(message: str):
+                            return record, {**fail("fsm_field_invalid", "Correct the FSM fields before saving."),
+                                            "diagnostics": [{"severity": "error", "code": "fsm_field_invalid",
+                                                             "path": "/new_ports", "message": message}]}, None
+
+                        try:
+                            ports = pydantic.TypeAdapter(list[DraftPort]).validate_python(after["new_ports"])
+                        except pydantic.ValidationError:
+                            return port_failure("Enter a valid ID, direction, and width for each draft port.")
+                        if ports:
+                            port_operations = tuple(AddComponentPort(component, port.id, WirePortInput(
+                                direction=port.direction, range=f"{port.width - 1}:0" if port.width > 1 else None,
+                            )) for port in ports)
+                            staged_ports = SpecEditTransaction(staging.source_revision_hash, port_operations, "authoring").apply(staging)
+                            if not staged_ports.succeeded or staged_ports.revision is None:
+                                return port_failure(" · ".join(staged_ports.diagnostics))
+                            staging = staged_ports.revision
                     issues = save_diagnostics(staging.resolve(component), after.get("graph"))
                     if issues:
                         return record, {**fail("fsm_field_invalid", "Correct the FSM fields before saving."),
                                         "diagnostics": issues}, None
-                operations = (SetFsm(component, after["graph"] if after else None, after["points"] if after else {},
+                operations = (*port_operations, SetFsm(component, after["graph"] if after else None, after["points"] if after else {},
                                      request.sv_disposition == "retain_reference"),)
             else:
                 if "fsm" in request.candidate_document:

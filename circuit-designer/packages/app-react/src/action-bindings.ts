@@ -40,6 +40,7 @@ export const circuitActionDefinitions: CircuitActionDefinition[] = [
   command("create-internal-design", "Edit", "Create circuit topology", "Prepare a private topology for this Component. Requires Spec edit access. Save to Spec commits the topology."),
   command("create-fsm", "Edit", "Create FSM", "Create a private FSM draft for this Component."),
   command("add-fsm-state", "Edit", "Add state", "Add a state to the FSM."),
+  command("add-boundary-port", "Edit", "Add port…", "Add a wire port to the open Design or FSM."),
   command("set-fsm-reset", "Edit", "Set as reset state", "Use the selected state when reset is asserted."),
   command("remove-fsm", "Edit", "Remove FSM", "Stage removal of the saved FSM."),
   command("undo", "Edit", "Undo", "Undo the most recent private draft operation."),

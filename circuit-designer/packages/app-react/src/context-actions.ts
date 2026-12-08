@@ -4,7 +4,6 @@ import type { CircuitActionId } from "./action-bindings";
 import type { CircuitMenuEntry } from "./CircuitActionMenu";
 
 export type CircuitContextCommandId =
-  | "add-boundary-port"
   | "add-bend-here"
   | "remove-bend"
   | "select-connected-net"
@@ -32,7 +31,6 @@ export interface CircuitActionInvocation {
 }
 
 const labels: Record<CircuitContextCommandId, string> = {
-  "add-boundary-port": "Add port…",
   "add-bend-here": "Add bend here",
   "remove-bend": "Remove bend",
   "select-connected-net": "Select connected net",
@@ -112,14 +110,17 @@ export function buildCircuitContextMenu(options: CircuitContextMenuOptions): Cir
       action("raise-fsm-priority", "Raise priority"), action("lower-fsm-priority", "Lower priority"),
       action("center-selection", "Center selection"), action("delete-selection", "Delete transition"),
     ];
-    return [action("add-fsm-state", "Add state"), action("add-fsm-transition", "Add transition…"),
-      action("arrange-all", "Arrange all"), action("fit-circuit", "Fit FSM")];
+    return [action("begin-edit", "Begin editing"), separator,
+      action("add-boundary-port", "Add port…"), action("add-fsm-state", "Add state"), action("add-fsm-transition", "Add transition…"),
+      separator, action("arrange-all", "Arrange all"),
+      { ...action("toggle-inspector", "Show sidebar"), checked: options.inspectorOpen, checkType: "checkbox" },
+      action("fit-circuit", "Fit FSM")];
   }
   if (options.selectionWide && ["node", "boundary", "net", "canvas"].includes(target.kind)) return selectionCommands();
   if (target.kind === "canvas") return [
     action("begin-edit", "Begin editing"),
     separator,
-    contextAction("add-boundary-port"),
+    action("add-boundary-port", "Add port…"),
     action("create-local-component", "Create Component…"),
     action("place-instance", "Place Instance here…"),
     action("open-connect", "New connection…"),

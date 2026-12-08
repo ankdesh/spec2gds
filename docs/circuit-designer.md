@@ -216,16 +216,25 @@ an internal Design supplies the implementation.
 
 ## Edit a Component FSM
 
-Open a Component from Spec Editor. Select **Create FSM** in Circuit Designer.
+Open a Component without an internal Design from Spec Editor. Select **Create
+FSM** on the toolbar or in the **Edit** menu. You can start the draft before
+the Component has any ports.
 Use **Add state** to add states. Drag between state handles to add a transition,
 or use **Add transition** on the toolbar. Set a
 target, guard, and any output overrides. Use **Raise priority** and **Lower
 priority** to change the order of a state's outgoing transitions.
 
-Select the clock input, reset input, reset polarity, reset timing, and reset
-state. Enter a default for every output. Select **Save to Spec** to commit the
-graph and its layout together. If the Component has an active SystemVerilog
-section, confirm that it becomes reference text. Select **Cancel changes** to
+The FSM frame shows the Component name, with inputs on the left and outputs on
+the right. While editing, right-click the frame header or empty canvas and
+select **Add port…**. You can also use **Add port** in the toolbar, frame header,
+or **Settings → Ports**. Enter a port ID, direction, and width. New ports stay
+in the private draft until you save.
+
+Before you save, select two distinct one-bit inputs for clock and reset. Set
+the reset polarity and timing, select a reset state, and enter a default for
+each output. One state with no transitions is valid. Select **Save to Spec**
+to commit the new ports, graph, and layout together. If the Component has an
+active SystemVerilog section, confirm that it becomes reference text. Select **Cancel changes** to
 discard the private draft. Reopen the Component to view the saved graph.
 
 The FSM toolbar provides **Add state**, **Add transition**, **Arrange**,
@@ -233,6 +242,9 @@ The FSM toolbar provides **Add state**, **Add transition**, **Arrange**,
 for transition creation and priority. Right-click the canvas, a state, or
 a transition for its available commands. Use **Inspector** for the selected
 state or transition. Use **Settings** for clock, reset, and output defaults.
+The FSM uses the same shortcuts for saving, undo, redo, deleting the selection,
+and moving the viewport. Use **Edit → Preferences → Actions and shortcuts** to
+assign a shortcut for **Add port…** or change the mouse bindings.
 
 **Arrange** places states from left to right, starting with the reset state.
 States appear as circles. Transitions use circular arcs, with rounded routes

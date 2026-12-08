@@ -30,3 +30,13 @@ it("keeps viewing actions available and guards edits and Else priority", () => {
   expect(fsmCommandEnabled("lower-fsm-priority", graph, selection, true, true)).toBe(false);
   expect(fsmCommandEnabled("remove-fsm", graph, selection, true, false)).toBe(false);
 });
+
+it("shares the port action and canvas controls with circuit topology", () => {
+  for (const fsmMode of [false, true]) {
+    const entries = buildCircuitContextMenu({ target: { kind: "canvas" }, inspectorOpen: true, fsmMode });
+    expect(entries).toContainEqual({ kind: "action", commandId: "add-boundary-port", label: "Add port…" });
+    expect(entries).toContainEqual(expect.objectContaining({ commandId: "toggle-inspector", checked: true }));
+  }
+  expect(circuitActionDefinitions).toContainEqual(expect.objectContaining({ id: "add-boundary-port" }));
+  expect(fsmCommandEnabled("fit-circuit", { ...graph, states: {} }, undefined, true, false)).toBe(true);
+});
