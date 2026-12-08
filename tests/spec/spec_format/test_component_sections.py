@@ -7,11 +7,18 @@ from pathlib import Path
 
 import pytest
 
+from spec2gds.spec.spec_format import fsm
 from spec2gds.spec.spec_format.archive import SpecPackage, SpecValidationError
 from spec2gds.spec.spec_format.assistant import (
     SpecChangeProposal,
     build_assistant_context,
     preview_assistant_proposal,
+)
+from spec2gds.spec.spec_format.channels import (
+    CHANNEL_NAMESPACE,
+    ComponentChannelsV1,
+    channel_path,
+    upsert_component_channels,
 )
 from spec2gds.spec.spec_format.ir import SpecRevision
 from spec2gds.spec.spec_format.sections import (
@@ -144,11 +151,26 @@ def test_transactions_preserve_ids_validate_and_cascade_entity_deletion() -> Non
     assert updated.succeeded and updated.revision is not None
     assert updated.revision.entity_sections_for(parent_entity, "sv")[0].section_id == first.section_id
 
+    package = updated.revision.to_package()
+    upsert_component_channels(package, ComponentChannelsV1(component=parent_entity))
+    set_section_usage(package, parent_entity, first.section_id, "reference")
+    graph = fsm.Fsm(
+        version=1, reset_state="idle", clock="clk", reset="", reset_active=1, reset_mode="sync",
+        defaults={}, states={"idle": {"name": "Idle", "transitions": []}},
+    )
+    fsm.write(package, parent_entity, graph, {"idle": {"x": 10, "y": 20}})
+    annotated = SpecRevision.from_package(package)
     deleted = SpecEditTransaction(
-        updated.revision.source_revision_hash, (DeleteDocument(parent_entity),)
-    ).apply(updated.revision)
+        annotated.source_revision_hash, (DeleteDocument(parent_entity),)
+    ).apply(annotated)
     assert deleted.succeeded and deleted.revision is not None
     assert deleted.revision.entity_sections == ()
+    final = deleted.revision.to_package()
+    assert {channel_path(parent_entity.entity_id), fsm.path(parent_entity.entity_id),
+            fsm.layout_path(parent_entity.entity_id)}.isdisjoint(final.files)
+    assert {CHANNEL_NAMESPACE, fsm.REGISTRATION.namespace}.isdisjoint(
+        schema.namespace for schema in final.manifest.annotation_schemas
+    )
 
 
 def test_generic_registry_operations_adapt_text_and_ports_to_ipxact() -> None:

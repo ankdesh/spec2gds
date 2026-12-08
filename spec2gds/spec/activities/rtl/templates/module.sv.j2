@@ -1,6 +1,11 @@
 `default_nettype none
 
-// Generated from IP-XACT structure and stored SystemVerilog module-body semantics.
-{{ module_declaration }}{{ "\n\n" if sections else "\n" }}{{ sections | join("\n\n") }}{{ "\n" if sections else "" }}endmodule
+{{ module_declaration }}
+{% if sections %}
+
+{{ sections | join("\n\n") }}
+
+{% endif %}
+endmodule
 
 `default_nettype wire

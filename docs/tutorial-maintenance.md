@@ -17,6 +17,11 @@ separately from software tests. Record skipped work for a later update.
 | Capture | Prepare starts and run only the selected screenshot groups. |
 | Publish | Publish reviewed captures after explicit selection and the complete-set checks. |
 
+Deferred update for the Spec Editor lessons. Validate the written lessons and
+review the Spec Editor captures after the Design interface and boundary-port
+actions move into Options menus. Review whether to illustrate Component deletion
+and instance rename during that update.
+
 Deferred update for Lesson 07. Teach the **Download RTL project** action in
 Activity and lint from the extracted ZIP. Validate the revised lesson and
 review its Activity illustration when that update is scheduled.

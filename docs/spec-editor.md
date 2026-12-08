@@ -141,15 +141,19 @@ flowchart LR
 
 Internal Designs appear under their Components. **Top-level Designs** contains standalone Designs. Entry status selects build roots among top-level Designs; an internal Design cannot also be an entry Design.
 
+To edit ports shared with an internal Design, open the Component’s **Options for Ports** menu and select **Edit boundary ports in Circuit Designer**.
+
 Retained SV is labelled **SystemVerilog reference — excluded from implementation**. It remains readable and editable. Hardware generation and hardware lint exclude it. Editing reference SV or removing its Design assignment does not activate it.
 
 The alternate Circuit Designer route remains available: open a blank Component, select **Begin editing → Create internal Design**, and use **Save to Spec** for its first save. Its preparation and cancellation leave saved source unchanged. Creation from a placed instance or child-Design navigation is outside this flow.
 
 ### Top-level Design interfaces
 
-Each top-level Design has **Ports** and **Parameters**. Select **Edit Design interface…** to save them together. Ports support input, output, and bidirectional wires. Leave Range blank for a scalar or enter a numeric or parameter-based range such as `DATA_WIDTH-1:0`.
+Each top-level Design has **Ports** and **Parameters**. In the Design heading, select **Options → Edit Design interface…** to save them together. Ports support input, output, and bidirectional wires. Leave Range blank for a scalar or enter a numeric or parameter-based range such as `DATA_WIDTH-1:0`.
 
 Use an instance’s **Options → Edit parameters…** to map a child parameter to a Design parameter or constant expression. A blank value uses the Component default. Matching names do not create a mapping. For example, save `WIDTH = DATA_WIDTH` explicitly.
+
+To change an Instance ID, select **Options → Rename instance…** in the instance row. Enter an ID that is unique in the Design, then select **Save to Spec**. The instance keeps its connections, parameter mappings, Circuit layout, and timing.
 
 Circuit Designer displays the Design ports as boundary terminals. Its boundary edits update the same interface. Port expressions and instance parameter mappings survive circuit saves. Generated RTL declares the saved top-level interface and explicit instance overrides. Symbolic ranges require Verilator for resolution; unavailable tools and invalid expressions produce diagnostics.
 
@@ -160,6 +164,8 @@ Top-level interfaces use registered, versioned Spec metadata. No hidden Componen
 ## 3. Component and Design Sections
 
 Components and Designs organize structured hardware content through a central section registry.
+
+To delete an unused Component, select **Options → Delete Component** in its heading and confirm. This removes the Component and its Sections, FSM data, and channel annotations. If a Design instance, internal Design assignment, or Spec narrative refers to the Component, Spec Editor identifies the reference. Clear it before retrying deletion.
 
 ### Section Types
 

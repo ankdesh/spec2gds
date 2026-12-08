@@ -1115,12 +1115,7 @@ def _render_module(module: _RtlModule) -> str:
         for net in module.nets
     )
     instance_blocks = tuple(
-        f"    {instance.module_name}{instance.parameter_string} {instance.name} (\n"
-        + ",\n".join(
-            f"        .{connection.port_name}({connection.expression})"
-            for connection in instance.connections
-        )
-        + "\n    );"
+        _render_instance(instance)
         for instance in module.instances
     )
     default_assignments = tuple(
@@ -1149,7 +1144,6 @@ def _render_module(module: _RtlModule) -> str:
         sections.append("\n\n".join(instance_blocks))
     for item in body_sections:
         sections.append(
-            f"    // {item.title} section: {item.section_id}\n"
             f"`line 1 \"{item.source_path}\" 0\n"
             f"{item.content.rstrip()}\n"
             f"`line 1 \"{module.file_path}\" 0"
@@ -1170,6 +1164,17 @@ def _render_module(module: _RtlModule) -> str:
         module_declaration=module_declaration,
         sections=tuple(sections),
     )
+
+
+def _render_instance(instance: _RtlInstance) -> str:
+    header = f"    {instance.module_name}{instance.parameter_string} {instance.name}"
+    if not instance.connections:
+        return f"{header} ();"
+    connections = ",\n".join(
+        f"        .{connection.port_name}({connection.expression})"
+        for connection in instance.connections
+    )
+    return f"{header} (\n{connections}\n    );"
 
 
 def _render_template(name: str, **context: object) -> str:

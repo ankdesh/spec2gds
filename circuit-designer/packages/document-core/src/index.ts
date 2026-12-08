@@ -259,6 +259,7 @@ export type EditorTransactionOperation =
   | { type: "delete_narrative_block"; block_id: string }
   | ({ type: "set_entity_metadata"; entity: EntityRef } & EntityMetadataInput)
   | { type: "delete_instance"; design: EntityRef; instance_name: string }
+  | { type: "rename_instance"; design: EntityRef; old_name: string; new_name: string }
   | { type: "upsert_instance"; design: EntityRef; instance: ComponentInstanceInput }
   | { type: "add_component_port"; component: EntityRef; port: ComponentPortInput }
   | {

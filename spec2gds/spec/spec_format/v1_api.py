@@ -124,6 +124,7 @@ from spec2gds.spec.spec_format.transactions import (
     DeleteSection,
     RemoveAsset,
     RemoveEntryDesign,
+    RenameInstance,
     ReorderConnections,
     ReorderInstances,
     ReorderNarrativeBlocks,
@@ -763,7 +764,11 @@ def create_app(require_designer_approval: bool | None = None, *, require_human_a
                 "snapshot": _snapshot(session),
                 "section_validation": [item.as_json() for item in result.section_validation],
             }
-        status = 409 if any("Stale" in item or "stale" in item for item in result.diagnostics) else 422
+        stale = any(
+            item.startswith("Stale base revision:") or item == "Proposal base source revision is stale."
+            for item in result.diagnostics
+        )
+        status = 409 if stale else 422
         raise fastapi.HTTPException(status_code=status, detail={
             "diagnostics": list(result.diagnostics),
             "section_validation": [item.as_json() for item in result.section_validation],
@@ -2456,6 +2461,11 @@ def _decode_transaction_operations(document_id: str, raw_operations: list[dict[s
             operations.extend((*pending.creation_operations(), *pending.sv_operations(raw.get("sv_disposition"))))
         elif kind == "delete_instance":
             operations.append(DeleteInstance(entity(raw["design"]), str(raw["instance_name"])))
+        elif kind == "rename_instance":
+            old_name, new_name = raw["old_name"], raw["new_name"]
+            if not isinstance(old_name, str) or not isinstance(new_name, str):
+                raise ValueError("Instance IDs must be text.")
+            operations.append(RenameInstance(entity(raw["design"]), old_name, new_name))
         elif kind == "reorder_instances":
             operations.append(ReorderInstances(entity(raw["design"]), tuple(raw["instance_names"])))
         elif kind == "upsert_connection":

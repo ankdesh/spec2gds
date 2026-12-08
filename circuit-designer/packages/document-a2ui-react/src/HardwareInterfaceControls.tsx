@@ -82,6 +82,44 @@ export function DesignInterfaceControls({ state }: { state: SectionEditState }) 
   </form></HardwareModal>;
 }
 
+export function InstanceRenameForm({ state, name, cancel }: { state: SectionEditState; name: string; cancel(): void }) {
+  const [instanceId, setInstanceId] = useState(name);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const save = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const newName = instanceId.trim();
+    if (newName === name) {
+      cancel();
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      await state.controller!.applyOperations!([
+        { type: "rename_instance", design: state.section.entity_ref!, old_name: name, new_name: newName },
+      ]);
+      cancel();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return <form className="spec-inline-editor spec-instance-editor" aria-label={`Rename instance ${name}`} onSubmit={save} onKeyDown={event => {
+    if (event.key === "Escape" && !busy) cancel();
+  }}>
+    <label className="spec-edit-field-wide">Instance ID<input autoFocus required disabled={busy} value={instanceId} onChange={event => setInstanceId(event.target.value)} /></label>
+    {error && <p className="spec-edit-error spec-edit-field-wide" role="alert">{error}</p>}
+    <div className="spec-edit-actions">
+      <button disabled={busy} type="submit">Save to Spec</button>
+      <button disabled={busy} type="button" onClick={cancel}>Cancel</button>
+    </div>
+  </form>;
+}
+
 export function InstanceParameterForm({ state, name, cancel }: { state: SectionEditState; name: string; cancel(): void }) {
   const source = state.controller!.source!;
   const instance = source.designs.find(d => d.ref.entity_id === state.section.entity_ref!.entity_id)?.instances?.find(i => i.name === name);

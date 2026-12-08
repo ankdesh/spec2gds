@@ -40,6 +40,100 @@ def _endpoints() -> dict[str, object]:
     return direct_api_endpoints(app)
 
 
+def test_component_deletion_reports_remaining_dependencies(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("SPEC_EDITOR_STATE_ROOT", str(tmp_path / "state"))
+    api = direct_api_endpoints(create_app(spec_root=tmp_path))
+    path = tmp_path / "deletion.spec"
+    snapshot = api["create_document"](CreateDocumentRequest(path=str(path)))
+
+    def edit(base, *operations):
+        return api["transaction"](TransactionRequest(
+            expected_source_revision_hash=base["source_revision_hash"], operations=list(operations),
+        ))["snapshot"]
+
+    created = edit(snapshot, {"type": "create_entity", "kind": "component", "name": "Buffer"},
+                   {"type": "create_entity", "kind": "design", "name": "Stale System"})
+    component, design = created["components"][0], created["designs"][0]["ref"]
+    ref = component["ref"]
+    linked = edit(created,
+                  {"type": "upsert_instance", "design": design, "instance": {"name": "u0", "component_vlnv": component["vlnv"]}},
+                  {"type": "create_internal_design", "component": ref, "design_id": "impl", "name": "Implementation"},
+                  {"type": "upsert_narrative_block", "block": {"block_id": "integration_note", "type": "paragraph",
+                      "text": "Integration note", "inlines": [{"type": "link", "text": "Buffer", "entity_ref": ref}]}})
+    delete = {"type": "delete_document", "ref": ref}
+    before = path.read_bytes()
+    with pytest.raises(fastapi.HTTPException) as blocked:
+        edit(linked, delete)
+    assert blocked.value.status_code == 422
+    assert blocked.value.detail["diagnostics"] == [
+        'Cannot delete Component. Instance "u0" in Design "Stale System" uses it.',
+        'Cannot delete Component. Internal Design "Implementation" is assigned to it.',
+        'Cannot delete Component. Spec narrative block "Integration note" (integration_note) refers to it.',
+    ]
+    assert path.read_bytes() == before
+
+    deleted = edit(linked, delete,
+                   {"type": "delete_instance", "design": design, "instance_name": "u0"},
+                   {"type": "clear_internal_design", "component": ref},
+                   {"type": "delete_narrative_block", "block_id": "integration_note"})
+    assert deleted["components"] == []
+    assert len(deleted["designs"]) == 2
+
+
+def test_rename_instance_validates_id_and_revision_and_preserves_circuit_metadata(tmp_path, monkeypatch) -> None:
+    from spec2gds.spec.spec_format.circuit_layouts import DesignCircuitLayoutV1, load_design_layout, upsert_design_layout
+    from spec2gds.spec.spec_format.circuit_timings import DesignCircuitTimingV1, load_design_timing, upsert_design_timing
+
+    monkeypatch.setenv("SPEC_EDITOR_STATE_ROOT", str(tmp_path / "state"))
+    api = direct_api_endpoints(create_app(spec_root=tmp_path))
+    path = tmp_path / "rename.spec"
+    snapshot = api["create_document"](CreateDocumentRequest(path=str(path)))
+
+    def edit(base, *operations):
+        return api["transaction"](TransactionRequest(
+            expected_source_revision_hash=base["source_revision_hash"], operations=list(operations),
+        ))["snapshot"]
+
+    created = edit(snapshot, {"type": "create_entity", "kind": "component", "name": "Buffer"},
+                   {"type": "create_entity", "kind": "design", "name": "System"})
+    component, design = created["components"][0], created["designs"][0]["ref"]
+    edit(created, *({"type": "upsert_instance", "design": design,
+                    "instance": {"name": name, "component_vlnv": component["vlnv"]}} for name in ("u0", "u1")))
+
+    package = SpecRevision.load(path).to_package()
+    design_ref = EntityRef.model_validate(design)
+    geometry = {"x": 40, "y": 60, "width": 180, "height": 100, "pinned": True}
+    upsert_design_layout(package, DesignCircuitLayoutV1(design=design_ref, instance_geometry={"u0": geometry}))
+    upsert_design_timing(package, DesignCircuitTimingV1(design=design_ref, subject_domain_overrides={"instance:u0": "default"}))
+    package.save(path)
+    seeded = api["open_document"](OpenDocumentRequest(path=str(path)))
+
+    rename = {"type": "rename_instance", "design": design, "old_name": "u0", "new_name": "rx"}
+    before = path.read_bytes()
+    with pytest.raises(fastapi.HTTPException) as malformed:
+        edit(seeded, {**rename, "new_name": None})
+    assert malformed.value.status_code == 422
+    assert malformed.value.detail == "Instance IDs must be text."
+    assert path.read_bytes() == before
+
+    for base, new_op, status, message in (
+        (seeded, {**rename, "new_name": "bad id"}, 422, "XML-compatible identifier"),
+        (seeded, {**rename, "new_name": "u1"}, 422, "already has an instance named u1"),
+        (created, rename, 409, "Stale base revision"),
+    ):
+        with pytest.raises(fastapi.HTTPException) as caught:
+            edit(base, new_op)
+        assert caught.value.status_code == status
+        assert message in caught.value.detail["diagnostics"][0]
+        assert path.read_bytes() == before
+
+    saved = edit(seeded, rename)
+    assert [item["name"] for item in saved["designs"][0]["instances"]] == ["rx", "u1"]
+    reopened = SpecRevision.load(path)
+    assert load_design_layout(reopened, design_ref).instance_geometry == {"rx": geometry}
+    assert load_design_timing(reopened, design_ref).subject_domain_overrides == {"instance:rx": "default"}
+
+
 def test_open_reports_saved_name_normalization_and_reopen_does_not_write(tmp_path, monkeypatch) -> None:
     from spec2gds.spec.spec_format.archive import SpecPackage
     monkeypatch.setenv("SPEC_EDITOR_STATE_ROOT", str(tmp_path / "state"))

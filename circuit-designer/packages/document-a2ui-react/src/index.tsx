@@ -11,7 +11,7 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { InternalDesignForm, DesignInterfaceControls, InstanceParameterForm } from "./HardwareInterfaceControls";
+import { InternalDesignForm, DesignInterfaceControls, InstanceParameterForm, InstanceRenameForm } from "./HardwareInterfaceControls";
 import { OptionsMenu } from "./OptionsMenu";
 export { OptionsMenu } from "./OptionsMenu";
 import { A2uiSurface, createComponentImplementation } from "@a2ui/react/v0_9";
@@ -444,6 +444,11 @@ function SectionOptionsMenu({
   const pending = useRef(false);
   const coordinator = useContext(EditCoordinatorContext);
   const editState = useContext(SectionEditContext);
+  const canEditDesignInterface = section.entity_ref?.entity_kind === "design"
+    && editState?.controller?.applyOperations && editState.controller.source
+    && !editState.controller.source.component_compositions.some(
+      composition => composition.internal_design.entity_id === section.entity_ref!.entity_id,
+    );
   const circuitRef = section.entity_ref
     && (section.entity_ref.entity_kind === "design" || section.entity_ref.entity_kind === "component")
     ? section.entity_ref
@@ -514,6 +519,14 @@ function SectionOptionsMenu({
           {section.section_id === "components" && coordinator.controller?.browseCatalog && <button role="menuitem" type="button" disabled={!!coordinator.activeEditorId} onClick={() => { close(); coordinator.controller!.browseCatalog!(); }}>Import from catalog…</button>}
           {section.entity_ref && coordinator.controller?.verify && ["component", "design"].includes(section.entity_ref.entity_kind) && <button role="menuitem" type="button" disabled={busy || !!coordinator.activeEditorId} onClick={() => void runHardware()}>Verify {section.entity_ref.entity_kind === "component" ? "Component" : "Design"}</button>}
           {section.entity_ref?.entity_kind === "component" && coordinator.controller && !coordinator.controller.source?.component_compositions.some(c => c.component.entity_id === section.entity_ref!.entity_id) && <button role="menuitem" type="button" disabled={!!coordinator.activeEditorId} onClick={() => { close(); editState?.begin?.("create-internal-design"); }}>Create internal Design…</button>}
+          {canEditDesignInterface && (
+            <button role="menuitem" type="button" disabled={!!coordinator.activeEditorId} onClick={() => {
+              close(true);
+              editState?.begin?.("design-interface");
+            }}>
+              Edit Design interface…
+            </button>
+          )}
 
           {onRename && (
             <button
@@ -616,7 +629,7 @@ function SectionOptionsMenu({
             </button>
           ))}
           {section.entity_ref && editState?.controller?.applyOperations && ["component", "design"].includes(section.entity_ref.entity_kind) && <><hr role="separator" /><button className="spec-delete-button" role="menuitem" type="button" disabled={busy || !!coordinator.activeEditorId} onClick={() => {
-            if (!window.confirm(`Delete ${section.title}? Referenced hardware cannot be deleted.`)) return;
+            if (!window.confirm(`Delete ${section.title} from the Spec?`)) return;
             const ref = section.entity_ref!;
             void runHardware([...(ref.entity_kind === "design" && coordinator.controller?.source?.entry_designs.some(e => e.ref.entity_id === ref.entity_id) ? [{ type: "remove_entry_design" as const, design: ref }] : []), { type: "delete_document", ref }]);
           }}>Delete {section.entity_ref.entity_kind === "component" ? "Component" : "Design"}</button></>}
@@ -1118,7 +1131,7 @@ function HardwareControls({ state }: { state: SectionEditState }) {
       {component && <p>Internal Design: {internal ? <button type="button" onClick={() => dispatchOpenCircuit(ref)}>Open in Circuit Designer</button> : <button type="button" onClick={() => state.begin?.("create-internal-design")}>Create internal Design…</button>}</p>}
 
     </details>
-    {!component && !source?.component_compositions.some(c => c.internal_design.entity_id === ref.entity_id) && <section><h4>Ports</h4>{source?.designs.find(d => d.ref.entity_id === ref.entity_id)?.ports?.map(p => <p key={p.name}><code>{p.name}</code> · {p.direction} · {p.range || "scalar"}</p>)}<h4>Parameters</h4>{source?.designs.find(d => d.ref.entity_id === ref.entity_id)?.parameters?.map(p => <p key={p.name}><code>{p.name} = {p.value}</code></p>)}<button type="button" onClick={() => state.begin?.("design-interface")}>Edit Design interface…</button></section>}
+    {!component && !source?.component_compositions.some(c => c.internal_design.entity_id === ref.entity_id) && <section><h4>Ports</h4>{source?.designs.find(d => d.ref.entity_id === ref.entity_id)?.ports?.map(p => <p key={p.name}><code>{p.name}</code> · {p.direction} · {p.range || "scalar"}</p>)}<h4>Parameters</h4>{source?.designs.find(d => d.ref.entity_id === ref.entity_id)?.parameters?.map(p => <p key={p.name}><code>{p.name} = {p.value}</code></p>)}</section>}
     {component && <details><summary>Parameters</summary>
       {(source?.components.find(item => item.ref.entity_id === ref.entity_id)?.parameters ?? []).map(item => <div className="spec-edit-actions" key={item.name}><code>{item.name}: {item.rtl_type || "untyped"} = {item.value}</code><OptionsMenu compact label={`parameter ${item.name}`} triggerLabel={`Options for parameter ${item.name}`}><button role="menuitem" type="button" disabled={busy} onClick={() => { if (coordinator.requestEditor(id)) { setOriginalParameter(item.name); setParameter({ ...item, rtl_type: item.rtl_type || "", description: item.description || "" }); } }}>Edit</button><hr role="separator" /><button role="menuitem" className="spec-delete-button" type="button" disabled={busy} onClick={() => { if (window.confirm(`Delete parameter ${item.name}?`)) void run(() => apply([{ type: "delete_parameter", component: ref, name: item.name }])); }}>Delete</button></OptionsMenu></div>)}
       {!parameter && <OptionsMenu compact label="Parameters" triggerLabel="Options for Parameters"><button role="menuitem" type="button" disabled={busy} onClick={() => { if (coordinator.requestEditor(id)) { setOriginalParameter(""); setParameter({ name: "", rtl_type: "int unsigned", value: "1", description: "" }); } }}>Add parameter</button></OptionsMenu>}
@@ -1462,16 +1475,34 @@ function InstanceActions({ row, state }: { row: DocumentTable["rows"][number]; s
   const coordinator = useContext(EditCoordinatorContext);
   const [error, setError] = useState("");
   const name = rowText(row, "name");
-  const [parametersOpen, setParametersOpen] = useState(false);
+  const [editor, setEditor] = useState<"parameters" | "rename" | null>(null);
+  const optionsRef = useRef<HTMLButtonElement>(null);
   const id = `${state.section.section_id}-instance-${name}`;
-  return <>{parametersOpen && <InstanceParameterForm state={state} name={name} cancel={() => { setParametersOpen(false); coordinator.finishEditor(id); }} />}<OptionsMenu compact label={`instance ${name}`} triggerLabel={`Options for instance ${name}`}>
-    <button role="menuitem" type="button" onClick={() => { if (coordinator.requestEditor(id)) setParametersOpen(true); }}>Edit parameters…</button>
-    <button role="menuitem" type="button" onClick={() => { const anchor = row.cells.component?.reference_anchor; if (anchor) document.getElementById(anchor)?.scrollIntoView({ block: "start" }); }}>View Component definition</button>
-    <hr role="separator" /><button role="menuitem" className="spec-delete-button" type="button" onClick={() => {
-      if (!window.confirm(`Delete instance ${name}? Connected instances cannot be deleted.`) || !coordinator.requestEditor(id)) return;
-      void state.controller!.applyOperations!([{ type: "delete_instance", design: state.section.entity_ref!, instance_name: name }]).catch(caught => setError(caught.message)).finally(() => coordinator.finishEditor(id));
-    }}>Delete instance</button>
-  </OptionsMenu>{error && <p role="alert">{error}</p>}</>;
+  const openEditor = (mode: "parameters" | "rename") => {
+    if (coordinator.requestEditor(id)) setEditor(mode);
+  };
+  const closeEditor = () => {
+    setEditor(null);
+    coordinator.finishEditor(id);
+    optionsRef.current?.focus();
+  };
+  return (
+    <>
+      {editor === "parameters" && <InstanceParameterForm state={state} name={name} cancel={closeEditor} />}
+      {editor === "rename" && <InstanceRenameForm state={state} name={name} cancel={closeEditor} />}
+      <OptionsMenu compact label={`instance ${name}`} triggerLabel={`Options for instance ${name}`} triggerRef={optionsRef}>
+        <button role="menuitem" type="button" disabled={!!coordinator.activeEditorId} onClick={() => openEditor("rename")}>Rename instance…</button>
+        <button role="menuitem" type="button" onClick={() => openEditor("parameters")}>Edit parameters…</button>
+        <button role="menuitem" type="button" onClick={() => { const anchor = row.cells.component?.reference_anchor; if (anchor) document.getElementById(anchor)?.scrollIntoView({ block: "start" }); }}>View Component definition</button>
+        <hr role="separator" />
+        <button role="menuitem" className="spec-delete-button" type="button" onClick={() => {
+          if (!window.confirm(`Delete instance ${name}? Connected instances cannot be deleted.`) || !coordinator.requestEditor(id)) return;
+          void state.controller!.applyOperations!([{ type: "delete_instance", design: state.section.entity_ref!, instance_name: name }]).catch(caught => setError(caught.message)).finally(() => coordinator.finishEditor(id));
+        }}>Delete instance</button>
+      </OptionsMenu>
+      {error && <p role="alert">{error}</p>}
+    </>
+  );
 }
 
 type PortFamily = ComponentPortInput["family"];
@@ -1518,12 +1549,17 @@ function ComponentPortsTable({
       <div className="spec-table-block__heading">
         <h4 id={`${table.table_id}-title`}>Ports</h4>
         <span>{table.rows.length} {table.rows.length === 1 ? "port" : "ports"}</span>
-        {sectionEdit?.portAvailability.enabled && sectionEdit.controller && <OptionsMenu compact label="Ports" triggerLabel="Options for Ports"><button role="menuitem" type="button" onClick={() => sectionEdit.begin?.("add-wire-port")}>Add port</button>
-        </OptionsMenu>}
+        {(internalDesign || (sectionEdit?.portAvailability.enabled && sectionEdit.controller)) && (
+          <OptionsMenu compact label="Ports" triggerLabel="Options for Ports">
+            {internalDesign ? (
+              <button role="menuitem" type="button" onClick={() => dispatchOpenCircuit(internalDesign)}>Edit boundary ports in Circuit Designer</button>
+            ) : (
+              <button role="menuitem" type="button" onClick={() => sectionEdit?.begin?.("add-wire-port")}>Add port</button>
+            )}
+          </OptionsMenu>
+        )}
       </div>
-      {!sectionEdit?.portAvailability.enabled && internalDesign && <p className="spec-boundary-port-help">
-        These ports are shared with the assigned Design. <button type="button" onClick={() => dispatchOpenCircuit(internalDesign)}>Edit boundary ports in Circuit Designer</button>
-      </p>}
+      {internalDesign && <p className="spec-boundary-port-help">These ports are shared with the assigned Design.</p>}
       <div className="spec-table-scroll" role="group" aria-labelledby={`${table.table_id}-title`} tabIndex={0}>
         <table>
           <thead>

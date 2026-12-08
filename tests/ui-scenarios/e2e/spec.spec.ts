@@ -1003,7 +1003,7 @@ for (const theme of ["clean", "obsidian"] as const) test(`direct internal Design
   expect((await stack.snapshot()).component_compositions).toHaveLength(1);
 });
 
-test("top-level interface and instance parameter mappings survive circuit saves", async ({ page, stack }) => {
+test("top-level interface and instance parameter mappings survive circuit saves @spec-editor-actions", async ({ page, stack }) => {
   await stack.start("circuit"); await stack.start("circuit-ui");
   await newSpec(page, stack);
   await stack.commit([{ type: "create_entity", kind: "design", name: "System" }, { type: "create_entity", kind: "component", name: "Buffer" }]);
@@ -1013,7 +1013,9 @@ test("top-level interface and instance parameter mappings survive circuit saves"
     { type: "add_component_port", component: component.ref, port: { name: "a", family: "wire", direction: "in", range: "WIDTH-1:0" } }]);
   await openSpec(page, stack);
   const section = page.locator(`#design-${design.entity_id.replaceAll("_", "-")}`);
-  await section.getByRole("button", { name: "Edit Design interface…", exact: true }).click();
+  await expect(section.getByRole("button", { name: "Edit Design interface…", exact: true })).toHaveCount(0);
+  await section.locator(":scope > .spec-section__header").getByRole("button", { name: /^Options for / }).click();
+  await page.getByRole("menuitem", { name: "Edit Design interface…", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Edit Design interface", exact: true });
   await dialog.getByRole("button", { name: "Add parameter", exact: true }).click();
   const parameter = dialog.getByRole("group", { name: "Parameter 1", exact: true });
@@ -1051,6 +1053,107 @@ test("top-level interface and instance parameter mappings survive circuit saves"
   await circuit.close();
   await openSpec(page, stack);
   await expect(section).toContainText("DATA_WIDTH-1:0");
+});
+
+test("component boundary ports open the assigned Design from Options @spec-editor-actions", async ({ page, stack }) => {
+  await stack.start("circuit"); await stack.start("circuit-ui");
+  await newSpec(page, stack);
+  const section = await addComponent(page, stack);
+  const ref = (await stack.snapshot()).components[0].ref;
+  const internalId = "design_boundary_impl";
+  await stack.commit([{ type: "create_internal_design", component: ref, design_id: internalId, name: "Boundary implementation" }]);
+  await expect(section.getByText("These ports are shared with the assigned Design.")).toBeVisible();
+  await expect(section.getByRole("button", { name: "Edit boundary ports in Circuit Designer", exact: true })).toHaveCount(0);
+  const internal = page.locator(`[data-source-target-id="${internalId}"]`);
+  await internal.locator(":scope > .spec-section__header").getByRole("button", { name: /^Options for / }).click();
+  await expect(page.getByRole("menuitem", { name: "Edit Design interface…", exact: true })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+
+  await section.getByRole("button", { name: "Options for Ports", exact: true }).click();
+  await expect(page.getByRole("menuitem", { name: "Add port", exact: true })).toHaveCount(0);
+  const launch = page.waitForRequest(request => request.url().includes("/circuit-designer/launch") && request.method() === "POST");
+  const opened = page.waitForEvent("popup");
+  await page.getByRole("menuitem", { name: "Edit boundary ports in Circuit Designer", exact: true }).click();
+  expect((await launch).postDataJSON()).toMatchObject({ entity_kind: "design", entity_id: internalId });
+  const circuit = await opened;
+  await expect(circuit.getByTestId("circuit-canvas")).toBeVisible();
+  await circuit.close();
+});
+
+test("deletes an unused Component and identifies a used Component's dependency @spec-editor-actions", async ({ page, stack }) => {
+  await newSpec(page, stack);
+  const unused = await addComponent(page, stack);
+  await stack.commit([{ type: "create_entity", kind: "component", name: "Buffer" }, { type: "create_entity", kind: "design", name: "System" }]);
+  const saved = await stack.snapshot();
+  const buffer = saved.components.find((item: any) => item.display_name === "Buffer");
+  await stack.commit([{ type: "upsert_instance", design: saved.designs[0].ref, instance: { name: "u0", component_vlnv: buffer.vlnv } }]);
+  const used = page.locator(`[data-source-target-id="${buffer.ref.entity_id}"]`);
+  const options = (section: Locator) => section.locator(":scope > .spec-section__header").getByRole("button", { name: /^Options for / });
+  const deleteComponent = async (section: Locator, confirmed: boolean) => {
+    await options(section).press("Enter");
+    page.once("dialog", dialog => confirmed ? dialog.accept() : dialog.dismiss());
+    await page.getByRole("menuitem", { name: "Delete Component", exact: true }).click();
+  };
+  await deleteComponent(used, true);
+  await expect(page.getByRole("menu").getByRole("alert")).toContainText('Instance "u0" in Design "System"');
+  await expect(used).toBeVisible();
+  await options(used).press("Escape");
+  await expect(page.getByRole("menu", { name: "Options for Buffer", exact: true })).toBeHidden();
+  await deleteComponent(unused, false);
+  await expect(unused).toBeVisible();
+  await options(unused).press("Escape");
+  await deleteComponent(unused, true);
+  await expect(unused).toHaveCount(0);
+  await openSpec(page, stack);
+  await expect(unused).toHaveCount(0);
+  await expect(used).toBeVisible();
+});
+
+test("renames a connected instance and preserves a stale draft @spec-editor-actions", async ({ page, stack }) => {
+  await newSpec(page, stack);
+  await stack.commit([{ type: "create_entity", kind: "design", name: "System" }, { type: "create_entity", kind: "component", name: "Buffer" }]);
+  const saved = await stack.snapshot();
+  const design = saved.designs[0].ref;
+  const component = saved.components[0];
+  await stack.commit([
+    { type: "update_parameter", component: component.ref, parameter: { name: "WIDTH", rtl_type: "int unsigned", value: "1" } },
+    { type: "add_component_port", component: component.ref, port: { name: "a", family: "wire", direction: "in", range: "WIDTH-1:0" } },
+    { type: "set_design_interface", design, parameters: [], ports: [{ name: "a", direction: "in", range: "3:0", description: "" }] },
+    { type: "upsert_instance", design, instance: { name: "u0", component_vlnv: component.vlnv, parameter_values: { WIDTH: "4" } } },
+    { type: "upsert_connection", design, connection: { name: "input", kind: "ad_hoc", port_endpoints: [{ instance_name: "u0", port_name: "a" }], external_ports: [{ port_name: "a" }] } },
+  ]);
+  const options = page.getByRole("button", { name: "Options for instance u0", exact: true });
+  const form = page.getByRole("form", { name: "Rename instance u0", exact: true });
+  const id = form.getByLabel("Instance ID", { exact: true });
+  const save = form.getByRole("button", { name: "Save to Spec", exact: true });
+  const startRename = async () => {
+    await options.click();
+    await page.getByRole("menuitem", { name: "Rename instance…", exact: true }).click();
+    await expect(id).toHaveValue("u0");
+  };
+  const before = (await stack.snapshot()).source_revision_hash;
+  await startRename();
+  await save.click();
+  await expect(form).toHaveCount(0);
+  expect((await stack.snapshot()).source_revision_hash).toBe(before);
+
+  await startRename();
+  await id.fill("bad id");
+  await save.click();
+  await expect(form.getByRole("alert")).toContainText("XML-compatible identifier");
+  await id.fill("rx");
+  await stack.commit([{ type: "set_entity_metadata", entity: design, description: "Saved during rename" }]);
+  await save.click();
+  await expect(form.getByRole("alert")).toContainText("preserved draft");
+  await expect(id).toHaveValue("rx");
+  await page.getByRole("button", { name: "Use reviewed revision for next save", exact: true }).click();
+  await save.click();
+  await expect(page.getByRole("button", { name: "Options for instance rx", exact: true })).toBeVisible();
+  await openSpec(page, stack);
+  await expect(page.getByRole("button", { name: "Options for instance rx", exact: true })).toBeVisible();
+  const [reopened] = (await stack.snapshot()).designs;
+  expect(reopened.instances[0].parameter_values).toEqual([["WIDTH", "4"]]);
+  expect(reopened.connections[0].port_endpoints[0]).toMatchObject({ instance_name: "rx", port_name: "a" });
 });
 
 for (const theme of ["clean", "obsidian"] as const) test(`Close Spec releases linked editing and banners remain readable (${theme})`, async ({ page, browser, stack }) => {

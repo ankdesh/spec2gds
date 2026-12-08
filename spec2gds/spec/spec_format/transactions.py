@@ -10,7 +10,7 @@ from dataclasses import dataclass
 import lxml.etree as etree
 
 from spec2gds.spec.spec_format import ipxact
-from spec2gds.spec.spec_format.archive import SpecPackage, SpecValidationError
+from spec2gds.spec.spec_format.archive import SpecPackage, SpecValidationError, _walk_blocks
 from spec2gds.spec.spec_format.circuit_layouts import (
     DesignCircuitLayoutV1,
     delete_design_layout,
@@ -26,6 +26,7 @@ from spec2gds.spec.spec_format.ir import (
     ExternalPortEndpointIR,
     InstanceIR,
     SpecRevision,
+    _design_ir,
 )
 from spec2gds.spec.spec_format.models import (
     ID_PATTERN,
@@ -468,11 +469,17 @@ class SpecEditTransaction:
         # leaving the immutable input usable by readers and other guarded transactions.
         package = revision.to_package()
         created_sv_owners: set[EntityRef] = set()
+        deleted_components: dict[EntityRef, str] = {}
         try:
             for operation in self.operations:
+                if isinstance(operation, DeleteDocument) and operation.ref.entity_kind == "component":
+                    _assert_local(package, operation.ref)
+                    deleted_components[operation.ref] = _component_vlnv(package, operation.ref)
                 created = _apply_operation(package, operation)
                 if isinstance(operation, CreateHardware) and operation.systemverilog is not None and created is not None:
                     created_sv_owners.add(created)
+            if deleted_components:
+                _check_component_deletions(package, deleted_components)
             validate_package_names(package)
             next_revision = SpecRevision.from_package(package)
         except (KeyError, ValueError, SpecValidationError, etree.LxmlError) as exc:
@@ -787,12 +794,47 @@ def _delete_document(package: SpecPackage, ref: EntityRef) -> None:
         raise KeyError(f"Unknown document entity: {ref.entity_id}")
     delete_sections_for_parent(package, ref)
     if ref.entity_kind == "component":
+        from .channels import delete_component_channels
         from .fsm import write
+
         write(package, ref, None, {})
+        delete_component_channels(package, ref)
     package.files.pop(entry.path, None)
     package.manifest = package.manifest.model_copy(
         update={"documents": [item for item in package.manifest.documents if item.entity_id != ref.entity_id]}
     )
+
+
+def _check_component_deletions(package: SpecPackage, deleted: dict[EntityRef, str]) -> None:
+    """Identify dependencies that still exist after all edits in the transaction."""
+    entries = package.manifest.documents
+    component_ids = {entry.entity_id for entry in entries if entry.kind == "component"}
+    component_vlnvs = {entry.vlnv for entry in entries if entry.kind == "component"}
+    removed = {ref for ref in deleted if ref.entity_id not in component_ids}
+    removed_vlnvs = set(deleted.values()) - component_vlnvs
+    designs = {}
+    diagnostics = []
+    for entry in entries:
+        if entry.kind != "design":
+            continue
+        ref = EntityRef(document_id=package.manifest.document_id, entity_kind="design", entity_id=entry.entity_id)
+        design = _design_ir(ref, entry.vlnv, ipxact.parse_xml(package.files[entry.path]))
+        name = entity_name(design)
+        designs[ref] = name
+        for instance in design.instances:
+            if instance.component_vlnv in removed_vlnvs:
+                diagnostics.append(f'Cannot delete Component. Instance "{instance.name}" in Design "{name}" uses it.')
+    for assignment in package.manifest.component_compositions:
+        if assignment.component in removed:
+            name = designs.get(assignment.internal_design, assignment.internal_design.entity_id)
+            diagnostics.append(f'Cannot delete Component. Internal Design "{name}" is assigned to it.')
+    for block in _walk_blocks(package.narrative.blocks):
+        if removed.intersection(block.entity_refs) or any(inline.entity_ref in removed for inline in block.inlines):
+            label = next(iter(block.text.strip().splitlines()), "")[:80]
+            name = f'"{label}" ({block.block_id})' if label else f'"{block.block_id}"'
+            diagnostics.append(f'Cannot delete Component. Spec narrative block {name} refers to it.')
+    if diagnostics:
+        raise SpecValidationError(diagnostics)
 
 
 def _create_entity(package: SpecPackage, operation: CreateHardware) -> EntityRef:

@@ -1353,8 +1353,9 @@ test("opens the assigned Design for boundary edits and identifies launch modes",
   const state = await mockEditorApi(page);
   await openSample(page);
   const composite = page.locator("#component-component_subsystem");
-  const edit = composite.getByRole("button", { name: "Edit boundary ports in Circuit Designer", exact: true });
-  await edit.click();
+  await expect(composite.getByRole("button", { name: "Edit boundary ports in Circuit Designer", exact: true })).toHaveCount(0);
+  await composite.getByRole("button", { name: "Options for Ports", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Edit boundary ports in Circuit Designer", exact: true }).click();
   await expect.poll(() => state.circuits).toEqual([{ entity_kind: "design", entity_id: "design_internal" }]);
   expect(state.transactions).toHaveLength(0);
   await page.getByRole("menuitem", { name: "Circuit Designer", exact: true }).click();
