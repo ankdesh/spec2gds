@@ -30,6 +30,13 @@ and `circuit-edit-connected`, before the next publication. When refreshing
 video episodes V07 and V08, add the required ports before recording the
 connection and routing examples.
 
+Deferred update for the Circuit Designer hierarchy and timing lessons. Show
+instance names on blocks, double-click to enter an internal Design, and use
+**Back to parent** to return. Teach plain-wheel pan and Ctrl+wheel zoom. Show
+a path before it has a cycle edge, then show how the marker changes its analysis.
+Review the Circuit screenshots in Lesson 06 and the hierarchy, preferences,
+and timing lessons before the next publication.
+
 ## Sources and lesson structure
 
 Edit `scripts/build_tutorials.py`, then regenerate the HTML. Do not hand-edit

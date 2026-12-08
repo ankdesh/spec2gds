@@ -28,7 +28,7 @@ export interface TimingPathAnalysis {
   net_id: string;
   source: TimingSubjectKey;
   target: TimingSubjectKey;
-  status: "ready" | "cdc" | "backward" | "unavailable";
+  status: "ready" | "cdc" | "backward" | "unannotated" | "unavailable";
   cycles?: number;
   source_stage?: number;
   target_stage?: number;
@@ -158,7 +158,7 @@ export function analyzeCircuitTiming(
   boundaryGeometry: Record<string, NodeGeometry> = {},
 ): CircuitTimingAnalysis {
   const timing = effectiveCircuitTiming(document);
-  const edges = sortedCycleEdges(timing);
+  const annotated = timing.cycle_edges.length > 0;
   const diagnostics = validateCircuitTiming(document).filter((item) => item.severity !== "error");
   const subjects: TimingSubjectStage[] = [];
   const stages = new Map<TimingSubjectKey, number>();
@@ -166,7 +166,7 @@ export function analyzeCircuitTiming(
     ...document.design.instances.map((item) => `instance:${item.id}` as const),
     ...document.design.boundary_terminals.map((item) => `boundary:${item.id}` as const),
   ];
-  for (const key of keys) {
+  for (const key of annotated ? keys : []) {
     const geometry = subjectGeometry(document, key, boundaryGeometry);
     if (!geometry) continue;
     const stage = stageForHorizontalSpan(timing, geometry.x, geometry.x + geometry.width);
@@ -182,28 +182,27 @@ export function analyzeCircuitTiming(
     const sources = net.endpoints.filter((endpoint) => endpointDirection(document, endpoint) !== "sink");
     const sinks = net.endpoints.filter((endpoint) => endpointDirection(document, endpoint) !== "source");
     if (sources.length !== 1) {
-      diagnostics.push({ severity: "warning", code: "timing_ambiguous_source", message: `Net ${net.label || net.id} does not have exactly one timing source.`, element_key: net.id });
+      if (annotated) diagnostics.push({ severity: "warning", code: "timing_ambiguous_source", message: `Net ${net.label || net.id} does not have exactly one timing source.`, element_key: net.id });
       continue;
     }
     const source = subjectKey(sources[0]);
     for (const sinkEndpoint of sinks.filter((item) => subjectKey(item) !== source)) {
       const target = subjectKey(sinkEndpoint);
-      const sourceGeometry = subjectGeometry(document, source, boundaryGeometry);
-      const targetGeometry = subjectGeometry(document, target, boundaryGeometry);
       const sourceStage = stages.get(source);
       const targetStage = stages.get(target);
       const sourceDomainId = timingSubjectDomain(timing, source);
       const targetDomainId = timingSubjectDomain(timing, target);
       const base = { net_id: net.id, source, target, source_domain_id: sourceDomainId, target_domain_id: targetDomainId, source_stage: sourceStage, target_stage: targetStage };
-      if (!sourceGeometry || !targetGeometry || sourceStage === undefined || targetStage === undefined) {
-        paths.push({ ...base, status: "unavailable", message: "Endpoint geometry is unavailable." });
-      } else if (sourceDomainId !== targetDomainId) {
-        paths.push({ ...base, status: "cdc", message: "Clock-domain crossing; latency is unresolved." });
-      } else if (targetGeometry.x < sourceGeometry.x) {
-        paths.push({ ...base, status: "backward", message: "The path travels backward across the timing stages." });
+      if (sourceDomainId !== targetDomainId) {
+        paths.push({ ...base, status: "cdc", message: "Clock-domain crossing. Latency is unresolved." });
+      } else if (!annotated) {
+        paths.push({ ...base, status: "unannotated" });
+      } else if (sourceStage === undefined || targetStage === undefined) {
+        paths.push({ ...base, status: "unavailable", message: "Endpoint geometry or stage is unavailable." });
+      } else if (targetStage < sourceStage) {
+        paths.push({ ...base, status: "backward", message: "The destination is in an earlier annotated stage." });
       } else {
-        const cycles = edges.filter((edge) => edge.x > sourceGeometry.x + sourceGeometry.width && edge.x <= targetGeometry.x).length;
-        paths.push({ ...base, status: "ready", cycles });
+        paths.push({ ...base, status: "ready", cycles: targetStage - sourceStage });
       }
     }
   }

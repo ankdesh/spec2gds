@@ -39,6 +39,97 @@ async function addLocalPort(page: Page, name: string, direction = "input", width
   return row;
 }
 
+async function canvasViewport(page: Page) {
+  return page.locator(".react-flow__viewport").evaluate(element => {
+    const viewport = new DOMMatrix(getComputedStyle(element).transform);
+    return { x: viewport.e, y: viewport.f, zoom: viewport.a };
+  });
+}
+
+test("child Design navigation opens the shared implementation and restores the parent", async ({ page, stack, request }) => {
+  stack.seedSample();
+  await openSpec(page, stack);
+  const source = await stack.snapshot();
+  const composition = source.component_compositions[0];
+  const composite = source.components.find((item: any) => item.ref.entity_id === composition.component.entity_id);
+  const leaf = source.components.find((item: any) => item.ref.entity_id !== composition.component.entity_id);
+  const parentId = "navigation_parent";
+  const snapshot = (await stack.commit([
+    { type: "create_entity", kind: "design", name: "Navigation parent", entity_id: parentId },
+    ...[["u_left", composite.vlnv], ["u_right", composite.vlnv], ["u_leaf", leaf.vlnv]].map(([name, vlnv]) => ({
+      type: "upsert_instance", design: `design:${parentId}`, instance: { name, component_vlnv: vlnv },
+    })),
+  ], source)).snapshot;
+  const parent = await launch(page, stack, "design", parentId);
+  const titles = page.locator(".cd-node__title");
+  await expect(titles).toHaveText(["u_left", "u_right", "u_leaf"]);
+  const title = (name: string) => titles.filter({ hasText: name });
+  await expect(title("u_left")).toHaveAttribute("title", new RegExp(composite.display_name));
+  await title("u_leaf").dblclick();
+  await expect(page.locator(".notice")).toContainText("has no internal Design");
+  await circuitButton(page, "Begin editing").click();
+  await title("u_left").dblclick();
+  await expect(page.locator(".notice")).toContainText("Save or cancel the private draft");
+  await circuitButton(page, "Cancel changes").click();
+  await title("u_left").scrollIntoViewIfNeeded();
+  const parentViewport = await canvasViewport(page);
+  await title("u_left").dblclick();
+  const back = circuitButton(page, "Back to parent");
+  await expect(back).toBeVisible();
+  await expect(circuitTerminal(page, "leaf0:irq_in")).toBeVisible();
+  const childId = new URL(page.url()).searchParams.get("document_id");
+  const binding = await request.get(`${stack.circuit}/api/circuit-designer/v1/documents/${childId}/source-binding`);
+  expect((await binding.json()).editable_design_id).toBe(composition.internal_design.entity_id);
+
+  await circuitButton(page, "Begin editing").click();
+  await back.click();
+  await expect(page.locator(".notice")).toContainText("Save or cancel the private draft");
+  await circuitButton(page, "Add port to Design").click();
+  await page.getByRole("dialog", { name: "Add port", exact: true }).getByRole("button", { name: "Add port", exact: true }).click();
+  await circuitButton(page, "Save to Spec").click();
+  await expect(page.locator(".notice")).toContainText("Changes saved to the source");
+  const saved = await stack.snapshot();
+  expect(saved.source_revision_hash).not.toBe(snapshot.source_revision_hash);
+
+  await back.click();
+  await expect(title("u_left")).toBeVisible();
+  await expect(page.locator('.react-flow__node[data-id="u_left"]')).toHaveClass(/selected/);
+  await expect.poll(() => canvasViewport(page)).toEqual(parentViewport);
+  const parentBinding = await request.get(`${stack.circuit}/api/circuit-designer/v1/documents/${parent.document_id}/source-binding`);
+  expect((await parentBinding.json()).base_source_revision_hash).toBe(saved.source_revision_hash);
+  await title("u_right").click();
+  await menu(page, "Components", "Open selected child design");
+  await expect(back).toBeVisible();
+  expect(new URL(page.url()).searchParams.get("document_id")).toBe(childId);
+});
+
+test("wheel navigation pans, zooms, and retains a customized shortcut", async ({ page, stack }) => {
+  await page.goto(stack.circuitUI);
+  const canvas = page.getByTestId("circuit-canvas");
+  await expect(canvas).toBeVisible();
+  await canvas.hover();
+  const before = await canvasViewport(page);
+  await page.mouse.wheel(0, 120);
+  await expect.poll(async () => (await canvasViewport(page)).y).toBeLessThan(before.y);
+  expect(await canvasViewport(page)).toMatchObject({ zoom: before.zoom, x: before.x });
+  await page.keyboard.down("Control");
+  await page.mouse.wheel(0, -120);
+  await page.keyboard.up("Control");
+  await expect.poll(async () => (await canvasViewport(page)).zoom).toBeGreaterThan(before.zoom);
+
+  await menu(page, "Edit", "Preferences");
+  await page.getByRole("menuitem", { name: "Actions and shortcuts", exact: true }).click();
+  await page.getByLabel("Zoom in mouse shortcut").selectOption("wheel-up");
+  await expect(page.getByLabel("Pan up mouse shortcut")).toHaveValue("none");
+  await expect(page.getByRole("status").filter({ hasText: "Zoom in now uses" })).toContainText("Saved");
+  await page.reload();
+  await expect(canvas).toBeVisible();
+  await canvas.hover();
+  const reloaded = await canvasViewport(page);
+  await page.mouse.wheel(0, -120);
+  await expect.poll(async () => (await canvasViewport(page)).zoom).toBeGreaterThan(reloaded.zoom);
+});
+
 test("port popup editing applies to the Design and all local Component instances", async ({ page, stack }) => {
   stack.seedSample();
   await openSpec(page, stack);
@@ -347,10 +438,22 @@ for (const theme of ["blueprint-slate", "obsidian"]) test(`visible Circuit actio
   await menu(page, "Timing", "Timing analysis");
   const timing = page.getByRole("region", { name: "Timing analysis", exact: true });
   await expect(timing).toContainText("Arithmetic unit.input");
+  await expect(timing).toContainText("No cycle edges");
+  await expect(page.locator(".cd-latency-label")).toHaveCount(0);
   await expect(timing.locator(".timing-path")).not.toContainText("instance:arithmetic_unit");
   await timing.getByRole("button", { name: /operand/ }).click();
   await expect(page.locator(".react-flow__edge")).toHaveClass(/selected/);
   await page.screenshot({ path: info.outputPath(`ux-timing-${theme}.png`) });
+  await page.getByRole("button", { name: "Collapse sidebar", exact: true }).click();
+  const sourcePort = (await portLabel.boundingBox())!;
+  const sinkBlock = (await page.locator('.react-flow__node[data-id="arithmetic_unit"]').boundingBox())!;
+  const canvasBox = (await page.getByTestId("circuit-canvas").boundingBox())!;
+  await menu(page, "Timing", "Add cycle edge");
+  await page.mouse.click((sourcePort.x + sourcePort.width + sinkBlock.x) / 2, canvasBox.y + 24);
+  await expect(page.locator("[data-cycle-edge-id]")).toHaveCount(1);
+  await menu(page, "Timing", "Timing analysis");
+  await expect(timing.getByRole("button", { name: /operand/ })).toContainText("1 cycle");
+  await expect(page.locator(".cd-latency-label")).toHaveText("+1 cycle");
   await page.getByRole("button", { name: "Collapse sidebar", exact: true }).click();
   await expect(page.getByRole("status", { name: "Circuit save state" })).toHaveText("Unsaved changes");
   const draftControls = page.getByRole("group", { name: "Draft controls" });
@@ -1046,6 +1149,11 @@ test("creates, reopens, and generates RTL from a saved Mealy FSM", async ({ page
   await sidebar.getByLabel("State name", { exact: true }).fill("Wait");
   const wait = editor.getByRole("group", { name: "State Wait", exact: true });
   await expect(wait).toBeVisible();
+  await editor.hover();
+  const fsmViewport = await canvasViewport(page);
+  await page.mouse.wheel(0, 120);
+  await expect.poll(async () => (await canvasViewport(page)).y).toBeLessThan(fsmViewport.y);
+  expect((await canvasViewport(page)).zoom).toBe(fsmViewport.zoom);
   await menu(page, "Edit", "Set as reset state");
   await menu(page, "Edit", "Add state");
   await sidebar.getByLabel("State name", { exact: true }).fill("Done");

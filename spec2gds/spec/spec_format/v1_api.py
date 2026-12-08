@@ -237,6 +237,11 @@ class CircuitLaunchRequest(pydantic.BaseModel):
     recovery: CircuitRecoveryRequest | None = None
 
 
+class CircuitChildDesignRequest(pydantic.BaseModel):
+    instance_id: str = pydantic.Field(min_length=1)
+    base_source_revision_hash: str
+
+
 class CircuitSourceSyncRequest(pydantic.BaseModel):
     """Candidate Circuit document submitted by the bound Circuit service."""
 
@@ -526,7 +531,10 @@ def create_app(require_designer_approval: bool | None = None, *, require_human_a
         token = _request_context.set({"key": values.get("owner_document_key"),
             "context_id": request.headers.get("x-spec-edit-context") or values.get("edit_context_id"),
             "participant_id": request.headers.get("x-spec-participant") or values.get("edit_participant_id"),
-            "write": request.method not in {"GET", "HEAD", "OPTIONS"} and not request.url.path.endswith(("/preview", "/preconditions", "/verify", "/launch", "/launch/document", "/resolve")) and not request.url.path.startswith("/documents/edit-access")})
+            "write": request.method not in {"GET", "HEAD", "OPTIONS"}
+            and request.url.path != "/circuit-designer/source/child-design"
+            and not request.url.path.endswith(("/preview", "/preconditions", "/verify", "/launch", "/launch/document", "/resolve"))
+            and not request.url.path.startswith("/documents/edit-access")})
         correlation_id = request.headers.get("x-request-id") or uuid4().hex
         started = time.perf_counter()
         try:
@@ -1171,9 +1179,14 @@ def create_app(require_designer_approval: bool | None = None, *, require_human_a
     def launch_circuit(request: CircuitLaunchRequest, owner_document_key: str | None = None) -> dict[str, typing.Any]:
         """Project one design and register its revision-guarded source binding."""
         session = bound_session(owner_document_key)
+        return launch_circuit_projection(request, session, session.revision)
+
+    def launch_circuit_projection(
+        request: CircuitLaunchRequest, session: V1Session, revision: SpecRevision,
+    ) -> dict[str, typing.Any]:
         try:
             initial_projection = project_source_to_circuit(
-                session.revision,
+                revision,
                 request.entity_kind,
                 request.entity_id,
             )
@@ -1181,12 +1194,12 @@ def create_app(require_designer_approval: bool | None = None, *, require_human_a
             source_access = access.status(session.service_document_key, request_access.get("context_id"), request_access.get("participant_id"))
             projection_context = request_access.get("context_id") if source_access["mode"] == "edit" else uuid4().hex
             session_id = source_session_document_id(
-                session.revision,
+                revision,
                 initial_projection.editable_design_id or initial_projection.source_entity_id,
                 service_document_key=session.service_document_key + ":" + projection_context,
             )
             projection = project_source_to_circuit(
-                session.revision,
+                revision,
                 request.entity_kind,
                 request.entity_id,
                 session_document_id=session_id,
@@ -1210,20 +1223,20 @@ def create_app(require_designer_approval: bool | None = None, *, require_human_a
             binding = {
                 "schema_version": 1,
                 "binding_id": binding_id,
-                "source_document_id": session.revision.document_id,
-                "source_name": session.revision.narrative.title,
-                "source_entity_name": reference_name(session.revision, EntityRef(document_id=session.revision.document_id,
+                "source_document_id": revision.document_id,
+                "source_name": revision.narrative.title,
+                "source_entity_name": reference_name(revision, EntityRef(document_id=revision.document_id,
                     entity_kind=projection.source_entity_kind, entity_id=projection.source_entity_id)),
-                **circuit_container_metadata(session.revision, projection),
+                **circuit_container_metadata(revision, projection),
                 "source_owner_document_key": session.service_document_key,
                 "source_service_url": service_urls()["spec_editor"]["service_url"],
                 "source_entity": {
-                    "document_id": session.revision.document_id,
+                    "document_id": revision.document_id,
                     "entity_id": projection.source_entity_id,
                     "entity_kind": projection.source_entity_kind,
                 },
                 **({"editable_design_id": projection.editable_design_id} if projection.editable_design_id else {}),
-                "base_source_revision_hash": session.revision.source_revision_hash,
+                "base_source_revision_hash": revision.source_revision_hash,
                 "writable": writable,
                 "capabilities": ([
                     "topology", "layout", "timing", "local-components", "numeric-part-selects",
@@ -1317,6 +1330,34 @@ def create_app(require_designer_approval: bool | None = None, *, require_human_a
         )
         projection.document["label"] = record["projection_label"]
         return projection
+
+    @app.post("/circuit-designer/source/child-design")
+    def launch_circuit_child(
+        request: CircuitChildDesignRequest, authorization: str | None = fastapi.Header(default=None),
+    ) -> dict[str, typing.Any]:
+        record = circuit_source_record(authorization)
+        session = circuit_source_session(record)
+        revision = session.revision
+        if request.base_source_revision_hash != revision.source_revision_hash:
+            raise fastapi.HTTPException(status_code=409, detail="The Spec changed. Reopen the parent Design from Spec Editor.")
+        if record.get("pending_internal_design"):
+            raise fastapi.HTTPException(status_code=409, detail="Save or cancel the pending Design first.")
+        try:
+            projection = circuit_source_projection(record, revision)
+        except CircuitAdapterError as exc:
+            raise fastapi.HTTPException(status_code=422, detail=str(exc)) from exc
+        component_id = projection.source_map.instance_component_id_by_id.get(request.instance_id)
+        entity_id = projection.source_map.component_entity_id_by_id.get(component_id) if component_id else None
+        component = next((item for item in revision.components if item.ref.entity_id == entity_id), None)
+        if component is None:
+            raise fastapi.HTTPException(status_code=404, detail="This instance is unavailable in the bound Design.")
+        child = revision.internal_design(component)
+        if child is None:
+            raise fastapi.HTTPException(status_code=404, detail=f"{reference_name(revision, component.ref)} has no internal Design.")
+        launched = launch_circuit_projection(
+            CircuitLaunchRequest(entity_kind="design", entity_id=child.ref.entity_id), session, revision,
+        )
+        return {"document_id": launched["document_id"]}
 
     @app.post("/circuit-designer/source/renew")
     def renew_circuit_source(authorization: str | None = fastapi.Header(default=None)) -> dict:

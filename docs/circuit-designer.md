@@ -83,6 +83,10 @@ If implementation SV exists, choose **Retain SV**, **Remove SV**, or **Cancel sa
 Retained SV becomes reference text and is excluded from hardware generation and lint.
 See the [Spec Editor guide](spec-editor.md#create-an-internal-design-for-a-blank-component).
 
+Double-click an instance to open its internal Design. Select **Back to parent**
+to restore the parent viewport and instance selection. Save or cancel any private
+draft before moving between Designs.
+
 The **Panels** button opens a 320 px right sidebar with **Inspector**, **Ports**,
 and **Timing** tabs. Each tab keeps its selection and scroll position. Opening
 **Timing analysis** selects Timing. Collapse the sidebar with its arrow button
@@ -90,9 +94,9 @@ or press Escape while focus is inside it. Focus returns to Panels.
 
 Circuit Designer supports standalone desktop windows of at least 1280 × 720 px.
 Controls remain compact as the window changes size. Keyboard access, browser
-zoom, trackpad zoom, and embedded desktop panes remain supported. Component
+zoom, trackpad zoom, and embedded desktop panes remain supported. Instance
 names use 12–20 screen pixels and truncate with an ellipsis. Hover or focus a
-name to read the full Component and instance names. Captions are hidden when
+name to read the full instance and Component names. Captions are hidden when
 the projected node height is below 16 px. SVG and PNG exports use intrinsic
 geometry, independent of canvas zoom.
 
@@ -111,7 +115,7 @@ flowchart LR
 ```
 
 ### Timing Stage Behavior
-- **Cycle Calculation**: A path in the same clock domain gains one clock cycle for each cycle edge crossed between source and destination.
+- Each cycle edge adds one annotated cycle to a forward path in the same clock domain. Paths within one annotated stage have zero annotated cycles. A path is backward only when its destination is in an earlier stage. With no cycle edges, same-domain paths show no cycle count or timing warning.
 - **Default Clock Domain**: Designs begin with one implicit domain named `clk`.
 - **Multiple Clock Domains**: Use **Timing → Clock settings** to configure additional clock domains. Paths crossing distinct clock domains report clock domain crossing (CDC) warnings.
 - **Placement Constraints**: Every component instance must sit fully within one pipeline stage. Placing a component across a cycle edge marker triggers a placement error.
@@ -127,6 +131,7 @@ Open **Edit → Preferences → Actions and shortcuts** to adjust keybindings:
 - The editor automatically detects and clears shortcut conflicts.
 - Preferences save in browser-local storage. The Circuit service preference file supplies initial defaults. Changes in one browser do not change another browser’s settings.
 - **Reset defaults** restores standard factory shortcuts.
+- By default, scroll over the Circuit or FSM canvas to pan vertically. Hold Ctrl while scrolling to zoom around the pointer. Use the Pan and Zoom mouse bindings to change these gestures.
 
 ### Save conflicts and desktop controls
 

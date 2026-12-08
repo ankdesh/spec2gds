@@ -183,6 +183,24 @@ describe("independent circuit core", () => {
     expect(renderCircuitSvg(document)).toContain("+1 cycle");
   });
 
+  it("uses annotated stages rather than the horizontal order of connected instances", () => {
+    const document = simpleDocumentFixture();
+    document.layout.instance_geometry.producer_0 = { x: 400, y: 80, width: 180, height: 100 };
+    document.layout.instance_geometry.consumer_0 = { x: 80, y: 80, width: 180, height: 100 };
+    expect(analyzeCircuitTiming(document).paths[0]).toMatchObject({ status: "unannotated" });
+    expect(analyzeCircuitTiming(document).paths[0]).not.toHaveProperty("cycles");
+    expect(renderCircuitSvg(document)).not.toContain("TIMING ?");
+    document.timing = effectiveCircuitTiming(document);
+    document.timing.clock_domains.push({ id: "io", label: "IO" });
+    document.timing.subject_domain_overrides["instance:consumer_0"] = "io";
+    expect(analyzeCircuitTiming(document).paths[0]).toMatchObject({ status: "cdc" });
+    delete document.timing.subject_domain_overrides["instance:consumer_0"];
+    document.timing.cycle_edges.push({ id: "edge", x: 640, locked: false });
+    expect(analyzeCircuitTiming(document).paths[0]).toMatchObject({ status: "ready", cycles: 0 });
+    document.timing.cycle_edges[0].x = 320;
+    expect(analyzeCircuitTiming(document).paths[0]).toMatchObject({ status: "backward", source_stage: 1, target_stage: 0 });
+  });
+
   it("rejects markers that bisect an instance and reports advanced-domain CDCs", () => {
     const document = simpleDocumentFixture();
     document.layout.instance_geometry.producer_0 = { x: 80, y: 80, width: 180, height: 100 };

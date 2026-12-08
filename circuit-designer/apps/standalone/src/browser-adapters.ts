@@ -91,6 +91,7 @@ export function createHttpSourceAdapter(backend: HttpCircuitDesignerBackend): Ci
   }) : undefined;
   return {
     checkAccess: documentId => backend.sourceAccess(documentId).then(access => access.mode === "edit"),
+    launchChildDesign: (documentId, instanceId) => backend.launchChildDesign(documentId, instanceId),
     async load(documentId) {
       return state(await backend.getSourceBinding(documentId));
     },

@@ -1,3 +1,5 @@
+import { useCanvasWheel } from "./canvas-wheel";
+import type { CircuitWheelBindings } from "@spec2gds/circuit-core";
 import { forwardRef, useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type MouseEvent } from "react";
 import { Background, BaseEdge, Handle, Position, ReactFlow,
   type Edge, type EdgeProps, type Node, type NodeProps, type ReactFlowInstance } from "@xyflow/react";
@@ -43,15 +45,20 @@ const pointer = (...parts: (string | number)[]) => "/" + parts.map(part => Strin
 export const FsmEditor = forwardRef<CircuitDesignerCanvasHandle, {
   value: FsmDraftValue;
   editable: boolean;
+  wheelBindings?: CircuitWheelBindings;
   selection?: FsmSelection;
   onSelect: (selection?: FsmSelection) => void;
   onMove: (id: string, point: FsmPoint) => void;
   onConnect: (source: string, target: string) => void;
   onContextMenu: (request: CircuitCanvasContextMenuRequest) => void;
-}>(function FsmEditor({ value, editable, selection, onSelect, onMove, onConnect, onContextMenu }, ref) {
+}>(function FsmEditor({ value, editable, wheelBindings, selection, onSelect, onMove, onConnect, onContextMenu }, ref) {
   const [drag, setDrag] = useState<{ id: string; point: FsmPoint }>();
   const [flow, setFlow] = useState<ReactFlowInstance<StateNode, TransitionEdge>>();
   const hasFit = useRef(false);
+  const canvasRef = useRef<HTMLElement>(null);
+  useCanvasWheel(canvasRef, wheelBindings, () => flow?.getViewport(), next => {
+    void flow?.setViewport(next);
+  }, 0.15, 1.5);
   // Inspector field changes generally leave route geometry alone, even though
   // each draft edit creates a new graph value.
   const layoutKey = JSON.stringify({
@@ -122,7 +129,7 @@ export const FsmEditor = forwardRef<CircuitDesignerCanvasHandle, {
         ? event.currentTarget : undefined });
   }
 
-  return <section className="canvas-surface fsm-canvas" aria-label="FSM editor" data-testid="fsm-canvas" tabIndex={0}
+  return <section className="canvas-surface fsm-canvas" aria-label="FSM editor" data-testid="fsm-canvas" tabIndex={0} ref={canvasRef}
     onKeyDown={event => {
       if (event.key !== "ContextMenu" && !(event.key === "F10" && event.shiftKey)) return;
       event.preventDefault();
@@ -138,7 +145,7 @@ export const FsmEditor = forwardRef<CircuitDesignerCanvasHandle, {
     }}>
     <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} onInit={setFlow}
       nodesDraggable={editable} nodesConnectable={editable} snapToGrid snapGrid={[fsmGrid, fsmGrid]}
-      deleteKeyCode={null} minZoom={0.15} maxZoom={1.5}
+      deleteKeyCode={null} minZoom={0.15} maxZoom={1.5} zoomOnScroll={false} zoomOnPinch={false} preventScrolling={false}
       onNodesChange={changes => {
         for (const change of changes) {
           if (change.type === "position" && change.position && change.dragging === undefined && editable) {

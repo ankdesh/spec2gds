@@ -16,7 +16,7 @@ export function TimingPanel({ document, timing, analysis, onSelect }: {
         onClick={() => { setSelected(index); onSelect(path.net_id); }}>
         <strong>{net?.label || "Net"}</strong>
         <span>{source ? circuitEndpointLabel(document, source) : path.source} → {target ? circuitEndpointLabel(document, target) : path.target}</span>
-        <span>{domain(path.source_domain_id)}{path.source_domain_id !== path.target_domain_id ? ` → ${domain(path.target_domain_id)}` : ""} · {path.status === "ready" ? `${path.cycles ?? 0} ${path.cycles === 1 ? "cycle" : "cycles"}` : path.status === "cdc" ? "Clock-domain crossing" : path.status === "backward" ? "Backward path" : "Timing unavailable"}</span>
+        <span>{domain(path.source_domain_id)}{path.source_domain_id !== path.target_domain_id ? ` → ${domain(path.target_domain_id)}` : ""} · {path.status === "ready" ? `${path.cycles ?? 0} ${path.cycles === 1 ? "cycle" : "cycles"}` : path.status === "cdc" ? "Clock-domain crossing" : path.status === "backward" ? "Backward path" : path.status === "unannotated" ? "No cycle edges" : "Timing unavailable"}</span>
         {path.message && <small>{path.message}</small>}
       </button>;
     })}</div>

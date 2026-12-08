@@ -251,3 +251,56 @@ def test_document_view_includes_current_jobs_for_its_bound_spec(client, tmp_path
         return message
     event = asyncio.run(first_event())
     assert json.loads(event.split("data: ", 1)[1]) == view[0]
+
+
+def test_circuit_child_design_launch_uses_bound_revision_and_access(client, tmp_path, monkeypatch):
+    launches = {}
+    monkeypatch.setattr("spec2gds.spec.spec_format.v1_api.publish_circuit_document",
+        lambda document, **_: SimpleNamespace(document_id=document["document_id"], editor_url="/", reused_session=False))
+    monkeypatch.setattr("spec2gds.spec.spec_format.v1_api.register_circuit_source_binding",
+        lambda document_id, binding, *, token, **_: launches.update({document_id: (binding, token)}))
+    initial = create(client, tmp_path)
+    created = transaction(client, initial, [
+        {"type": "create_entity", "kind": "component", "name": "Composite", "entity_id": "composite"},
+        {"type": "create_entity", "kind": "component", "name": "Leaf", "entity_id": "leaf"},
+        {"type": "create_entity", "kind": "design", "name": "Parent", "entity_id": "parent"},
+        {"type": "create_entity", "kind": "design", "name": "Child", "entity_id": "child", "entry_design": False},
+    ])
+    assert created.is_success, created.text
+    snapshot = created.json()["snapshot"]
+    components = {item["ref"]["entity_id"]: item["vlnv"] for item in snapshot["components"]}
+    composed = transaction(client, snapshot, [
+        {"type": "set_internal_design", "component": "component:composite", "internal_design": "design:child"},
+        *({"type": "upsert_instance", "design": "design:parent",
+           "instance": {"name": f"u_{key}", "component_vlnv": components[key]}} for key in ("composite", "leaf")),
+    ])
+    assert composed.is_success, composed.text
+    snapshot = composed.json()["snapshot"]
+    path = "/circuit-designer/source/child-design"
+
+    def launch(api):
+        answer = api.post("/circuit-designer/launch", params={"owner_document_key": snapshot["owner_document_key"]},
+                          json={"entity_kind": "design", "entity_id": "parent"})
+        assert answer.is_success, answer.text
+        return launches[answer.json()["document_id"]]
+
+    def open_child(token, instance_id="u_composite", revision=None):
+        return client.post(path, headers={"Authorization": f"Bearer {token}"},
+            json={"instance_id": instance_id, "base_source_revision_hash": revision or snapshot["source_revision_hash"]})
+
+    binding, token = launch(client)
+    assert binding["writable"]
+    assert open_child(token, revision="stale").status_code == 409
+    assert open_child(token, "u_leaf").status_code == 404
+    assert open_child(token, "unknown").status_code == 404
+    assert open_child("invalid").status_code == 403
+    child = open_child(token)
+    assert child.is_success, child.text
+    child_binding, _ = launches[child.json()["document_id"]]
+    assert child_binding["editable_design_id"] == "child"
+    assert child_binding["writable"]
+
+    _, read_only_token = launch(TestClient(client.app))
+    read_only = open_child(read_only_token)
+    assert read_only.is_success, read_only.text
+    assert not launches[read_only.json()["document_id"]][0]["writable"]

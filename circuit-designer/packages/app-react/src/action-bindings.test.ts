@@ -10,10 +10,9 @@ import {
   loadCachedPreferences,
   normalizeContextMenuMouseBindings,
   panMouseButtons,
-  standardWheelZoomEnabled,
   circuitActionDefinitions,
 } from "./action-bindings";
-import { createDefaultCircuitDesignerPreferences } from "@spec2gds/circuit-core";
+import { circuitWheelBindings, createDefaultCircuitDesignerPreferences } from "@spec2gds/circuit-core";
 
 function keyEvent(key: string, modifiers: Partial<Pick<KeyboardEvent, "ctrlKey" | "metaKey" | "altKey" | "shiftKey">> = {}) {
   return { key, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...modifiers };
@@ -37,7 +36,13 @@ describe("Circuit Designer action bindings", () => {
     expect(bindings["clear-selection"].keyboard).toBe("Escape");
     expect(bindings["pan-canvas"]).toEqual({ keyboard: "Space", mouse: "primary-drag" });
     expect(panMouseButtons(bindings["pan-canvas"].mouse)).toEqual([0]);
-    expect(standardWheelZoomEnabled(bindings)).toBe(true);
+    expect(circuitWheelBindings(bindings)).toEqual({
+      "wheel-up": "pan-up", "wheel-down": "pan-down",
+      "ctrl-wheel-up": "zoom-in", "ctrl-wheel-down": "zoom-out",
+    });
+    const custom = assignMouseShortcut(bindings, "zoom-in", "wheel-up");
+    expect(custom["pan-up"].mouse).toBe("none");
+    expect(circuitWheelBindings(custom)["wheel-up"]).toBe("zoom-in");
   });
 
   test("moves a keyboard or mouse shortcut instead of creating a conflict", () => {

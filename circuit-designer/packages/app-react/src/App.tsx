@@ -3,10 +3,11 @@
  * have separate lifecycles. Follow draftRef for in-flight gesture state and the
  * source adapter for durable package writes; React rendering owns neither. */
 /* Reusable Circuit Designer application shell. */
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type WheelEvent as ReactWheelEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent } from "react";
 import {
   CircuitDraft,
   analyzeCircuitTiming,
+  circuitWheelBindings,
   createDefaultCircuitDesignerPreferences,
   createEmptyCircuitDocument,
   exportCircuitJson,
@@ -95,7 +96,6 @@ import {
   normalizeContextMenuMouseBindings,
   panMouseButtons,
   reactFlowKeyCode,
-  standardWheelZoomEnabled,
   type CircuitActionId,
   type MouseShortcut,
 } from "./action-bindings";
@@ -220,6 +220,13 @@ export function App({
   const [menubarDismissVersion, setMenubarDismissVersion] = useState(0);
   const [placingCycleEdge, setPlacingCycleEdge] = useState(false);
   const [viewport, setViewport] = useState({ x: 20, y: 20, zoom: 1 });
+  const [parents, setParents] = useState<Array<{
+    documentId: string;
+    instanceId: string;
+    viewport: typeof viewport;
+    linked: boolean;
+  }>>([]);
+
   const draftRef = useRef<CircuitDraft>();
   const appRef = useRef<HTMLElement>(null);
   const canvasRef = useRef<CircuitDesignerCanvasHandle>(null);
@@ -401,6 +408,7 @@ export function App({
   }, [backend, initial, linkedDocumentId, source, telemetry]);
 
   function newDocument(): void {
+    setParents([]);
     setSnapshot(undefined);
     setDocument(undefined);
     setLayout(undefined);
@@ -415,15 +423,20 @@ export function App({
     setInitial(emptyDocument());
   }
 
+  const wheelBindings = useMemo(() => circuitWheelBindings(actionBindings), [actionBindings]);
   const graph = useMemo(
     () => document ? projectDocument(document, lease ? "draft" : snapshot?.revision ?? "loading") : undefined,
     [document, lease, snapshot?.revision],
   );
   const timing = useMemo(() => document ? effectiveCircuitTiming(document) : effectiveCircuitTiming({}), [document]);
-  const timingAnalysis = useMemo(
-    () => document ? analyzeCircuitTiming(document, layout?.boundary_geometry) : { subjects: [], paths: [], diagnostics: [] },
-    [document, layout?.boundary_geometry],
-  );
+  const timingAnalysis = useMemo(() => {
+    if (!document) return { subjects: [], paths: [], diagnostics: [] };
+    if (!layout || layoutGraphRef.current !== graph) return analyzeCircuitTiming(document);
+    return analyzeCircuitTiming({
+      ...document,
+      layout: { ...document.layout, instance_geometry: layout.layout.node_geometry },
+    }, layout.boundary_geometry);
+  }, [document, graph, layout]);
 
   useEffect(() => {
     if (!graph) return;
@@ -1567,6 +1580,7 @@ export function App({
       setLayout(undefined);
       setProposals(await backend.listProposals(next.document.document_id));
       setLinkedDocumentId(undefined);
+      setParents([]);
       onLaunchChange?.({ kind: "new", document: next.document });
       setSourceDescription(`Opened from ${displayName}; permanent changes are saved by downloading a new file.`);
       const warnings = parsed.diagnostics.filter((item) => item.severity === "warning");
@@ -1581,16 +1595,91 @@ export function App({
     }
   }
 
-  async function openHierarchy(componentId: string): Promise<void> {
-    if (!document || !backend || draftRef.current?.dirty) {
-      setMessage("Save or Cancel the current draft before navigating into a child design.");
+  function showHierarchyDocument(next: CircuitDocument, accepted?: CircuitSnapshot, binding?: CircuitSourceState): void {
+    setDocument(next);
+    setSnapshot(accepted);
+    setSourceBinding(binding);
+    setLayout(undefined);
+    setSelection([]);
+    setFsmSelection(undefined);
+    setProposals([]);
+    setContextRequest(undefined);
+    setSourceConflict(false);
+    setSaveError("");
+    setSaved(false);
+    setPortEditor(undefined);
+    setCanvasConnectionError("");
+    setPlacingCycleEdge(false);
+    fittedDocumentRef.current = undefined;
+    setMessage(`Opened ${next.design.label}.`);
+    setSourceDescription(binding?.label ?? (accepted ? "Independent Circuit" : "Read-only child Design from a provider."));
+    if (accepted) onLaunchChange?.({ kind: "document", documentId: next.document_id });
+  }
+
+  async function openHierarchy(instanceId: string): Promise<void> {
+    if (!snapshot || !document || transitioningRef.current || sourceBusy || editingBusy || recovering) return;
+    if (draftRef.current || lease) {
+      setMessage("Save or cancel the private draft before opening a child Design.");
       return;
     }
+    const instance = document.design.instances.find(item => item.id === instanceId);
+    if (!instance) return;
+    transitioningRef.current = true;
+    setSourceBusy(true);
     try {
-      const result = await backend.resolveComponentDesign(document.document_id, componentId);
-      setMessage(result.status === "available" ? `Resolved child design ${result.document?.label}.` : result.message ?? "No child design is available.");
+      const parent = { documentId: document.document_id, instanceId, viewport, linked: Boolean(sourceBinding) };
+      if (sourceBinding) {
+        if (!source?.launchChildDesign) throw new Error("This host cannot open a linked child Design.");
+        const childId = await source.launchChildDesign(document.document_id, instanceId);
+        if (childId === parent.documentId || parents.some(item => item.documentId === childId)) {
+          throw new Error("This internal Design is already open in the current hierarchy.");
+        }
+        const [child, binding] = await Promise.all([backend.get(childId), source.load(childId)]);
+        if (!binding) throw new Error("The child Design is unavailable from the Spec.");
+        showHierarchyDocument(child.document, child, binding);
+      } else {
+        const result = await backend.resolveComponentDesign(document.document_id, instance.component_id);
+        if (result.status !== "available" || !result.document) {
+          throw new Error(result.message ?? "This Component has no internal Design.");
+        }
+        showHierarchyDocument(result.document);
+      }
+      setParents([...parents, parent]);
     } catch (reason) {
       setMessage(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      transitioningRef.current = false;
+      setSourceBusy(false);
+    }
+  }
+
+  async function returnToParent(): Promise<void> {
+    const parent = parents.at(-1);
+    if (!parent || transitioningRef.current || sourceBusy || editingBusy || recovering) return;
+    if (draftRef.current || lease) {
+      setMessage("Save or cancel the private draft before returning to the parent Design.");
+      return;
+    }
+    transitioningRef.current = true;
+    setSourceBusy(true);
+    try {
+      const refreshed = parent.linked ? await source?.reload(parent.documentId) : undefined;
+      if (parent.linked && (!refreshed?.accepted || !refreshed.snapshot || !refreshed.state)) {
+        throw new Error(refreshed?.diagnostics.map(issue => issue.message).join(" ") || "Could not refresh the parent Design.");
+      }
+      const accepted = refreshed?.snapshot ?? await backend.get(parent.documentId);
+      showHierarchyDocument(accepted.document, accepted, refreshed?.state);
+      fittedDocumentRef.current = `${accepted.document.document_id}:${accepted.document.design.id}`;
+      setViewport(parent.viewport);
+      if (accepted.document.design.instances.some(item => item.id === parent.instanceId)) {
+        setSelection([{ kind: "node", id: parent.instanceId }]);
+      }
+      setParents(parents.slice(0, -1));
+    } catch (reason) {
+      setMessage(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      transitioningRef.current = false;
+      setSourceBusy(false);
     }
   }
 
@@ -1898,7 +1987,7 @@ export function App({
   }
 
   function isCommandEnabled(invocation: CircuitActionInvocation): boolean {
-    if (recovering) return false;
+    if (recovering || transitioningRef.current) return false;
     const actionId = invocation.commandId;
     if (actionId === "create-fsm") return mayCreateFsm && !editingFsm && !sourceBusy && !editingBusy && Boolean(lease || (!remoteLease && !draftRef.current));
     if (editingFsm && !["save-document", "cancel-changes", "begin-edit", "undo", "redo",
@@ -1933,7 +2022,8 @@ export function App({
       case "open-component-catalog": return Boolean(document);
       case "create-local-component": return Boolean(canEditCircuit && document);
       case "review-proposals": return proposals.length > 0;
-      case "open-child-design": return Boolean(contextualInstance && !draftRef.current?.dirty && !sourceBinding?.pendingInternalDesign && !sourceBinding?.interfacePreview);
+      case "open-child-design": return Boolean(snapshot && contextualInstance && !draftRef.current && !lease
+        && !sourceBusy && !editingBusy && !sourceBinding?.pendingInternalDesign && !sourceBinding?.interfacePreview);
       case "select-all": return Boolean(graph);
       case "clear-selection": return Boolean(graph);
       case "center-selection": return Boolean(selection.length || (invocation.target && invocation.target.kind !== "canvas"));
@@ -2029,7 +2119,7 @@ export function App({
       case "review-proposals": setDialog("proposals"); return true;
       case "open-child-design":
         if (!contextualInstance) return false;
-        void openHierarchy(contextualInstance.component_id);
+        void openHierarchy(contextualInstance.id);
         return true;
       case "select-all": selectAllCanvas(); return true;
       case "clear-selection":
@@ -2150,7 +2240,7 @@ export function App({
     return circuitActionDefinitions.find((action) => actionBindings[action.id].mouse === mouse)?.id;
   }
 
-  function runCanvasMouseShortcut(mouse: MouseShortcut, event: ReactMouseEvent | ReactWheelEvent): void {
+  function runCanvasMouseShortcut(mouse: MouseShortcut, event: ReactMouseEvent): void {
     const actionId = actionForMouseShortcut(mouse);
     if (!actionId || !executeCircuitAction({ commandId: actionId, source: "mouse-binding" })) return;
     event.preventDefault();
@@ -2247,7 +2337,7 @@ export function App({
     <div className="circuit-feedback">
     <div className="notice">
       <span className="local-dot" />
-      {activePage === "actions" ? "Actions & shortcuts" : sourceBinding?.writable ? sourceBinding.label : sourceBinding ? "Source projection" : "Independent document"}
+      {activePage === "actions" ? "Actions & shortcuts" : sourceBinding?.writable ? sourceBinding.label : sourceBinding ? "Source projection" : !snapshot && parents.length ? "Read-only child Design" : "Independent document"}
       <span>{activePage === "actions"
         ? `Shared preference file · ${preferenceStatus === "loading" ? "loading…" : preferenceStatus === "saving" ? "saving…" : preferenceStatus === "saved" ? "saved" : "save failed"}`
         : sourceConflict ? "Review the save conflict below before saving." : layoutProgress || readableMessage}</span>
@@ -2287,8 +2377,10 @@ export function App({
       <div className="stage">
         <div className="stage-tools">
         <div className="canvas-actions" aria-label="Circuit view controls">
+          {parents.length > 0 && <button type="button" disabled={sourceBusy || editingBusy || recovering}
+            onClick={() => void returnToParent()}>Back to parent</button>}
           {canCreateInternalDesign ? <button className="primary" type="button" disabled={!!startDisabledReason} aria-describedby="editing-guidance" onClick={() => void createInternalDesign(true)}>{sourceBusy ? "Preparing…" : "Create internal Design"}</button>
-            : !lease && <button className="primary" type="button" disabled={!!startDisabledReason} aria-describedby="editing-guidance" onClick={() => void unlock()}>{editingBusy ? "Starting…" : "Begin editing"}</button>}
+            : snapshot && !lease && <button className="primary" type="button" disabled={!!startDisabledReason} aria-describedby="editing-guidance" onClick={() => void unlock()}>{editingBusy ? "Starting…" : "Begin editing"}</button>}
           {mayCreateFsm && !editingFsm && <button type="button"
             disabled={!isCommandEnabled({ commandId: "create-fsm", source: "toolbar" })}
             onClick={() => executeCircuitAction({ commandId: "create-fsm", source: "toolbar" })}>Create FSM</button>}
@@ -2330,7 +2422,7 @@ export function App({
 
         </div>
         {editingFsm ? document?.fsm
-          ? <FsmEditor ref={fsmCanvasRef} key={document.document_id} value={document.fsm} editable={canEditFsm}
+          ? <FsmEditor ref={fsmCanvasRef} key={document.document_id} value={document.fsm} editable={canEditFsm} wheelBindings={wheelBindings}
               selection={fsmSelection} onSelect={setFsmSelection}
               onMove={(id: string, point: FsmPoint) => changeFsm(value => {
                 if (value.graph.states[id]) value.points[id] = point;
@@ -2348,10 +2440,7 @@ export function App({
           onAuxClick={(event) => {
             if (event.button === 1 && emptyCanvasPointer(event)) runCanvasMouseShortcut("middle-click", event);
           }}
-          onWheelCapture={(event) => {
-            if (standardWheelZoomEnabled(actionBindings)) return;
-            runCanvasMouseShortcut(event.deltaY < 0 ? "wheel-up" : "wheel-down", event);
-          }}
+
         >
           {!layout && <div className="loading">Computing flattened canvas projection…</div>}
           {graph && layout && <CircuitDesignerCanvas
@@ -2368,6 +2457,13 @@ export function App({
             editable={canEditCircuit}
             selection={selection}
             onSelectionChange={setSelection}
+            onOpenInstance={id => {
+              if (draftRef.current || lease) {
+                setMessage("Save or cancel the private draft before opening a child Design.");
+                return;
+              }
+              executeCircuitAction({ commandId: "open-child-design", source: "mouse-binding", target: { kind: "node", nodeId: id } });
+            }}
             onNodeGeometryChanges={moveNodes}
             onConnectTerminals={(source, target) => { setCanvasConnectionError(""); createNet(source, target, "", 0, 0); }}
             onConnectionRejected={reportConnectionRejection}
@@ -2384,7 +2480,7 @@ export function App({
             showInlineViewportControls={false}
             viewportPanMouseButtons={panMouseButtons(actionBindings["pan-canvas"].mouse)}
             viewportPanActivationKeyCode={reactFlowKeyCode(actionBindings["pan-canvas"].keyboard)}
-            wheelZoomEnabled={standardWheelZoomEnabled(actionBindings)}
+            wheelBindings={wheelBindings}
             useDefaultEscapeBinding={false}
             timing={timing}
             timingAnalysis={timingAnalysis}

@@ -88,7 +88,7 @@ describe("Circuit Designer visual export", () => {
     expect(Number(view[1]) + Number(view[3])).toBeGreaterThan(frame.container_geometry.x + frame.container_geometry.width);
   });
 
-  it("renders human-readable component labels in SVG title and preserves internal ID in diagnostics (UI-CIRCUIT-007)", () => {
+  it("renders visible instance captions and keeps Component details in the SVG title (UI-CIRCUIT-007)", () => {
     const document = simpleDocumentFixture();
     document.layout.instance_geometry = {
       producer_0: { x: 20, y: 40, width: 140, height: 100, pinned: true },
@@ -100,8 +100,7 @@ describe("Circuit Designer visual export", () => {
       document.design.instances[0].component_id = comp.id;
     }
     const svg = renderCircuitSvg(document);
-    // Use the Component display name for the visible title.
-    expect(svg).toContain("Sensor Stream");
+    expect(svg).toMatch(/class="component-label"[^>]*>producer_0<\/text>/);
     expect(svg).not.toMatch(/class="component-eyebrow"[^>]*>long_internal_uuid/);
     // Preserve the Component ID in metadata and the instance name in the tooltip.
     expect(svg).toContain('data-component-id="long_internal_uuid_producer_hw_block_1234567890"');

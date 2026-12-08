@@ -340,6 +340,26 @@ export class CircuitDesignerService {
           return this.jsonResponse(response, 200, body.binding);
         }
       }
+      if (method === "POST" && tail[0] === "source" && tail[1] === "child-design") {
+        const { instance_id: instanceId } = await this.json(request) as { instance_id?: unknown };
+        const parent = await this.backend.get(documentId);
+        if (typeof instanceId !== "string" || !parent.document.design.instances.some(item => item.id === instanceId)) {
+          return this.error(response, 404, "not_found", "This instance is unavailable in the bound Design.");
+        }
+        const stored = this.sourceBinding(documentId);
+        const launched = await stored.provider.launchChildDesign(stored.binding, instanceId);
+        const result = await launched.json().catch(() => undefined);
+        if (!launched.ok) {
+          const detail = typeof result?.detail === "string" ? result.detail
+            : result?.detail?.message ?? "Could not open the internal Design.";
+          return this.error(response, launched.status, "provider_failed", detail);
+        }
+        if (typeof result?.document_id !== "string" || !this.sourceBindings.has(result.document_id)
+          || this.sourceBindings.get(result.document_id)?.binding.source_owner_document_key !== stored.binding.source_owner_document_key) {
+          throw new CircuitBackendError("provider_failed", "The Spec service did not return a linked child Design.");
+        }
+        return this.jsonResponse(response, 200, { document_id: result.document_id });
+      }
       if (method === "POST" && tail[0] === "source" && tail[1] === "renew") {
         const stored = this.sourceBindings.get(documentId);
         if (!stored) return this.jsonResponse(response, 200, { mode: "read_only" });

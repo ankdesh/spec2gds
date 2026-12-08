@@ -298,6 +298,14 @@ export class HttpCircuitDesignerBackend implements CircuitDesignerBackend {
     return value ? this.change(value) : undefined;
   }
 
+  async launchChildDesign(documentId: string, instanceId: string): Promise<string> {
+    const result = await this.sendJson(`${this.documentUrl(documentId)}/source/child-design`, "POST", { instance_id: instanceId });
+    if (!result || typeof result !== "object" || !("document_id" in result) || typeof result.document_id !== "string") {
+      throw new Error("The Circuit service did not return a child Design.");
+    }
+    return result.document_id;
+  }
+
   async resolveComponentDesign(documentId: string, componentId: string): Promise<ResolvedComponentDesign> {
     return this.validated("ResolvedComponentDesign", await this.sendJson(
       `${this.documentUrl(documentId)}/components/${encodeURIComponent(componentId)}/resolve`,

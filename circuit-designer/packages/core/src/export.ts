@@ -45,7 +45,7 @@ const genericSvgRenderer: SvgComponentRenderer = ({ geometry, label, component }
   const displayName = component.label || component.id;
   const title = componentTitlePresentation(geometry.width, geometry.height);
   const maxChars = Math.max(1, Math.floor((geometry.width - 24) / (title.fontSize * .58)));
-  const caption = displayName.length > maxChars ? `${displayName.slice(0, Math.max(0, maxChars - 1))}…` : displayName;
+  const caption = compactCircuitInstanceLabel(label, maxChars);
   return [
     `<rect x="${geometry.x}" y="${geometry.y}" width="${geometry.width}" height="${geometry.height}" rx="5" class="component" data-component-id="${escapeXml(component.id)}"/>`,
     `<title>${escapeXml(displayName)} · Instance ${escapeXml(label)}</title>`,
@@ -287,6 +287,7 @@ export function renderCircuitSvg(document: CircuitDocument, options: SvgExportOp
   const timingAnalysis = analyzeCircuitTiming(document, boundaryGeometry);
   const pathLabels = new Map<string, { text: string; status: TimingPathAnalysis["status"] }>();
   for (const path of timingAnalysis.paths) {
+    if (path.status === "unannotated") continue;
     const current = pathLabels.get(path.net_id);
     if (path.status === "cdc") {
       pathLabels.set(path.net_id, { text: "CDC", status: path.status });

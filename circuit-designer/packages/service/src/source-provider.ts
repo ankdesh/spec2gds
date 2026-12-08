@@ -41,6 +41,14 @@ export class HttpSourceDesignProvider {
     return await response.json() as Record<string, unknown>;
   }
 
+  async launchChildDesign(binding: CircuitSourceBindingV1, instanceId: string): Promise<Response> {
+    return this.fetchImpl(new URL("child-design", `${this.callback.toString().replace(/\/?$/, "/")}`), {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${this.token}` },
+      body: JSON.stringify({ instance_id: instanceId, base_source_revision_hash: binding.base_source_revision_hash }),
+    });
+  }
+
   resolve(binding: CircuitSourceBindingV1): Promise<CircuitSourceSyncResult> {
     return this.call("resolve", {
       request_id: `resolve:${Date.now()}`,

@@ -39,6 +39,29 @@ describe("Circuit Designer preferences", () => {
     expect(checked.preferences.action_bindings["run-primary-tool"].keyboard).toBe("Mod+J");
   });
 
+  test("migrates legacy wheel bindings once and preserves saved overrides", () => {
+    const defaults = createDefaultCircuitDesignerPreferences();
+    const checked = validateCircuitDesignerPreferences({
+      ...defaults, wheel_bindings_version: undefined,
+      action_bindings: {
+        ...defaults.action_bindings,
+        "pan-up": { keyboard: "I", mouse: "none" },
+        "pan-down": { keyboard: "", mouse: "middle-click" },
+        "zoom-in": { keyboard: "", mouse: "wheel-up" },
+        "zoom-out": { keyboard: "O", mouse: "none" },
+      },
+    });
+    if (!checked.valid) throw new Error(checked.message);
+    const { preferences } = checked;
+    expect(preferences.action_bindings["pan-up"]).toEqual({ keyboard: "I", mouse: "wheel-up" });
+    expect(preferences.action_bindings["pan-down"].mouse).toBe("middle-click");
+    expect(preferences.action_bindings["zoom-in"].mouse).toBe("ctrl-wheel-up");
+    expect(preferences.action_bindings["zoom-out"]).toEqual({ keyboard: "O", mouse: "none" });
+    preferences.action_bindings["pan-up"].mouse = "none";
+    preferences.action_bindings["zoom-in"].mouse = "wheel-up";
+    expect(validateCircuitDesignerPreferences(preferences)).toEqual({ valid: true, preferences });
+  });
+
   test("rejects unknown actions, invalid mouse inputs, and oversized keys", () => {
     const defaults = createDefaultCircuitDesignerPreferences();
     expect(validateCircuitDesignerPreferences({

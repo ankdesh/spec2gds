@@ -4,6 +4,7 @@ import {
   createDefaultCircuitDesignerPreferences,
   validateCircuitDesignerPreferences,
   type CircuitActionBindings,
+  circuitWheelGestures,
   type CircuitActionId,
   type CircuitDesignerPreferencesV1,
   type CircuitMouseShortcut,
@@ -70,12 +71,12 @@ export const circuitActionDefinitions: CircuitActionDefinition[] = [
   command("toggle-inspector", "View", "Show sidebar", "Show or hide the circuit panels sidebar."),
   command("toggle-timing-overlay", "View", "Show timing overlay", "Show or hide cycle edges and latency labels on the interactive canvas."),
   { id: "pan-canvas", group: "View", label: "Drag canvas", description: "Pan by dragging empty canvas.", mouseOptions: ["none", "primary-drag", "middle-drag", "secondary-drag"] },
-  command("pan-up", "View", "Pan up", "Move the viewport upward by one step."),
+  { ...command("pan-up", "View", "Pan up", "Move the viewport upward by one step."), mouseOptions: [...commandMouseOptions, ...circuitWheelGestures] },
   command("pan-left", "View", "Pan left", "Move the viewport left by one step."),
-  command("pan-down", "View", "Pan down", "Move the viewport downward by one step."),
+  { ...command("pan-down", "View", "Pan down", "Move the viewport downward by one step."), mouseOptions: [...commandMouseOptions, ...circuitWheelGestures] },
   command("pan-right", "View", "Pan right", "Move the viewport right by one step."),
-  { id: "zoom-in", group: "View", label: "Zoom in", description: "Increase the canvas zoom level.", mouseOptions: ["none", "wheel-up", ...commandMouseOptions.slice(1)] },
-  { id: "zoom-out", group: "View", label: "Zoom out", description: "Decrease the canvas zoom level.", mouseOptions: ["none", "wheel-down", ...commandMouseOptions.slice(1)] },
+  { id: "zoom-in", group: "View", label: "Zoom in", description: "Increase the canvas zoom level.", mouseOptions: [...commandMouseOptions, ...circuitWheelGestures] },
+  { id: "zoom-out", group: "View", label: "Zoom out", description: "Decrease the canvas zoom level.", mouseOptions: [...commandMouseOptions, ...circuitWheelGestures] },
   command("fit-circuit", "View", "Fit circuit", "Fit the complete circuit in the viewport."),
   command("run-primary-tool", "Tools", "Run host tool", "Run the primary tool contributed by this host application."),
   command("getting-started", "Help", "Getting started", "Show a concise Circuit Designer flow guide."),
@@ -95,6 +96,8 @@ export const mouseShortcutLabels: Record<MouseShortcut, string> = {
   "secondary-drag": "Right drag",
   "wheel-up": "Wheel up",
   "wheel-down": "Wheel down",
+  "ctrl-wheel-up": "Ctrl + wheel up",
+  "ctrl-wheel-down": "Ctrl + wheel down",
 };
 
 const legacyStorageKey = "spec2gds.circuit-designer.action-bindings.v1";
@@ -123,7 +126,8 @@ export function loadCachedPreferences(storage: BindingStorage): CircuitDesignerP
         preferences.action_bindings[action.id].mouse = saved.mouse as MouseShortcut;
       }
     }
-    return preferences;
+    const checkedLegacy = validateCircuitDesignerPreferences({ ...preferences, wheel_bindings_version: undefined });
+    return checkedLegacy.valid ? checkedLegacy.preferences : undefined;
   } catch {
     return undefined;
   }
@@ -228,8 +232,4 @@ export function reactFlowKeyCode(shortcut: string): string | string[] | null {
   if (!shortcut) return null;
   if (!shortcut.includes("Mod")) return shortcut;
   return [shortcut.replace("Mod", "Control"), shortcut.replace("Mod", "Meta")];
-}
-
-export function standardWheelZoomEnabled(bindings: ActionBindings): boolean {
-  return bindings["zoom-in"].mouse === "wheel-up" && bindings["zoom-out"].mouse === "wheel-down";
 }

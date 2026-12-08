@@ -1,3 +1,5 @@
+import { useCanvasWheel } from "./canvas-wheel";
+import type { CircuitWheelBindings } from "@spec2gds/circuit-core";
 /** Circuit canvas presentation and input gestures over public document/layout types.
  * Selection and transient drag previews are UI state. Emit requested edits to
  * the host instead of treating screen coordinates as authoritative connectivity.
@@ -130,6 +132,7 @@ export interface CircuitDesignerCanvasProps {
   componentLabels?: Record<string, string>;
   selection?: CircuitCanvasSelection;
   onSelectionChange?: (selection: CircuitCanvasSelection) => void;
+  onOpenInstance?: (id: string) => void;
   editable?: boolean;
   onNodeGeometryChanges?: (changes: Record<string, NodeGeometry>) => void;
   onConnectTerminals?: (sourceTerminalId: string, targetTerminalId: string) => void;
@@ -150,7 +153,7 @@ export interface CircuitDesignerCanvasProps {
   showInlineViewportControls?: boolean;
   viewportPanMouseButtons?: Array<0 | 1 | 2>;
   viewportPanActivationKeyCode?: string | string[] | null;
-  wheelZoomEnabled?: boolean;
+  wheelBindings?: CircuitWheelBindings;
   useDefaultEscapeBinding?: boolean;
   onContextMenuRequest?: (request: CircuitCanvasContextMenuRequest) => void;
   timing?: CircuitTimingV1;
@@ -239,7 +242,7 @@ function CircuitNodeView({ data, id, selected }: NodeProps<CircuitFlowNode>) {
       {data.contextTarget.kind !== "boundary" && <>
         <div className="cd-node__title" tabIndex={0} aria-label={description} title={description}
           data-caption-visible={title.visible} style={{ fontSize: title.fontSize, visibility: title.visible ? "visible" : "hidden" }}>
-          {!customRenderer && symbolRenderer?.({ node: data.circuitNode })}<span className="cd-node__component-name">{fullTitle}</span>
+          {!customRenderer && symbolRenderer?.({ node: data.circuitNode })}<span className="cd-node__component-name">{data.circuitNode.label}</span>
         </div>
         <span className="cd-node__name-tooltip" aria-hidden="true" style={{ fontSize: title.fontSize, maxWidth: 320 / zoom }}>{description}</span>
         {customRenderer?.({ node: data.circuitNode })}
@@ -556,6 +559,7 @@ function CycleEdgeOverlay({ timing, viewport, editable, selectedId, gridSize, ca
   };
   const pathLabels = new Map<string, CircuitTimingAnalysis["paths"][number]>();
   for (const path of analysis?.paths ?? []) {
+    if (path.status === "unannotated") continue;
     const current = pathLabels.get(path.net_id);
     if (!current || path.status !== "ready" || (path.cycles ?? 0) > (current.cycles ?? 0)) pathLabels.set(path.net_id, path);
   }
@@ -631,11 +635,15 @@ function CanvasMeasurementStatus({ onReady }: { onReady: (ready: boolean) => voi
   return null;
 }
 
-function CircuitDesignerCanvasInner({ graph, layout, boundaryGeometry: suppliedBoundaryGeometry, containerGeometry: suppliedContainerGeometry, container, onAddBoundaryPort, canAddBoundaryPort = false, addBoundaryPortDisabledReason, componentLabels = {}, selection = [], onSelectionChange, editable = false, onNodeGeometryChanges, onConnectTerminals, onConnectionRejected, canEditPort, onEditPort, gridSize = 20, allowViewportNavigation = true, fitViewOnInit = true, onNetRouteChange, rendererRegistry, elementStatus, viewport, onViewportChange, showInlineViewportControls = true, viewportPanMouseButtons = [0], viewportPanActivationKeyCode = "Space", wheelZoomEnabled = true, useDefaultEscapeBinding = true, onContextMenuRequest, timing, showTimingOverlay = true, onCycleEdgeChange, onCanvasPointClick, timingAnalysis }: CircuitDesignerCanvasProps, forwardedRef: ForwardedRef<CircuitDesignerCanvasHandle>) {
+function CircuitDesignerCanvasInner({ graph, layout, boundaryGeometry: suppliedBoundaryGeometry, containerGeometry: suppliedContainerGeometry, container, onAddBoundaryPort, canAddBoundaryPort = false, addBoundaryPortDisabledReason, componentLabels = {}, selection = [], onSelectionChange, onOpenInstance, editable = false, onNodeGeometryChanges, onConnectTerminals, onConnectionRejected, canEditPort, onEditPort, gridSize = 20, allowViewportNavigation = true, fitViewOnInit = true, onNetRouteChange, rendererRegistry, elementStatus, viewport, onViewportChange, showInlineViewportControls = true, viewportPanMouseButtons = [0], viewportPanActivationKeyCode = "Space", wheelBindings, useDefaultEscapeBinding = true, onContextMenuRequest, timing, showTimingOverlay = true, onCycleEdgeChange, onCanvasPointClick, timingAnalysis }: CircuitDesignerCanvasProps, forwardedRef: ForwardedRef<CircuitDesignerCanvasHandle>) {
   const canvasRef = useRef<HTMLDivElement>(null);
   const connectionDragged = useRef(false);
   const instanceRef = useRef<ReactFlowInstance<CircuitFlowNode, CircuitFlowEdge>>();
   const [fitRequest, setFitRequest] = useState(fitViewOnInit ? 1 : 0);
+  useCanvasWheel(canvasRef, wheelBindings, () => instanceRef.current?.getViewport(), next => {
+    void instanceRef.current?.setViewport(next);
+    onViewportChange?.(next);
+  }, 0.08, 2.5, allowViewportNavigation);
   const completedFit = useRef(0);
   const [canvasReady, setCanvasReady] = useState(false);
   const [nodesInitialized, setNodesInitialized] = useState(false);
@@ -986,8 +994,9 @@ function CircuitDesignerCanvasInner({ graph, layout, boundaryGeometry: suppliedB
         snapGrid={[gridSize, gridSize]}
         panOnDrag={allowViewportNavigation && viewportPanMouseButtons.length ? viewportPanMouseButtons : false}
         panActivationKeyCode={allowViewportNavigation ? viewportPanActivationKeyCode : null}
-        zoomOnScroll={allowViewportNavigation && wheelZoomEnabled}
-        zoomOnPinch={allowViewportNavigation}
+        zoomOnScroll={false}
+        zoomOnPinch={false}
+        preventScrolling={false}
         zoomOnDoubleClick={false}
         selectionKeyCode="Shift"
         selectionOnDrag={false}
@@ -1007,6 +1016,11 @@ function CircuitDesignerCanvasInner({ graph, layout, boundaryGeometry: suppliedB
             focusTarget: event.currentTarget instanceof HTMLElement || event.currentTarget instanceof SVGElement ? event.currentTarget : undefined,
             keyboard: false,
           });
+        }}
+        onNodeDoubleClick={(event, node) => {
+          if (node.data.contextTarget.kind !== "node" || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+          if (event.target instanceof Element && event.target.closest(".react-flow__handle, .cd-node__port-label, button, input, select, textarea")) return;
+          onOpenInstance?.(node.id);
         }}
         onNodeContextMenu={(event, node) => {
           event.preventDefault();

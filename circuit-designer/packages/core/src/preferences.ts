@@ -66,9 +66,26 @@ export const circuitMouseShortcuts = [
   "secondary-drag",
   "wheel-up",
   "wheel-down",
+  "ctrl-wheel-up",
+  "ctrl-wheel-down",
 ] as const;
 
 export type CircuitMouseShortcut = typeof circuitMouseShortcuts[number];
+
+export const circuitWheelGestures = ["wheel-up", "wheel-down", "ctrl-wheel-up", "ctrl-wheel-down"] as const;
+export const circuitWheelActions = ["pan-up", "pan-down", "zoom-in", "zoom-out"] as const;
+export type CircuitWheelGesture = typeof circuitWheelGestures[number];
+export type CircuitWheelAction = typeof circuitWheelActions[number];
+export type CircuitWheelBindings = Partial<Record<CircuitWheelGesture, CircuitWheelAction>>;
+
+export function circuitWheelBindings(bindings: CircuitActionBindings): CircuitWheelBindings {
+  const wheel: CircuitWheelBindings = {};
+  for (const gesture of circuitWheelGestures) {
+    const action = circuitWheelActions.find(id => bindings[id].mouse === gesture);
+    if (action) wheel[gesture] = action;
+  }
+  return wheel;
+}
 
 export interface CircuitActionBinding {
   keyboard: string;
@@ -79,6 +96,7 @@ export type CircuitActionBindings = Record<CircuitActionId, CircuitActionBinding
 
 export interface CircuitDesignerPreferencesV1 {
   schema_version: 1;
+  wheel_bindings_version?: 1;
   ui: {
     inspector_open: boolean;
     timing_overlay_visible: boolean;
@@ -101,8 +119,10 @@ const keyboardDefaults: Partial<Record<CircuitActionId, string>> = {
 
 const mouseDefaults: Partial<Record<CircuitActionId, CircuitMouseShortcut>> = {
   "pan-canvas": "primary-drag",
-  "zoom-in": "wheel-up",
-  "zoom-out": "wheel-down",
+  "pan-up": "wheel-up",
+  "pan-down": "wheel-down",
+  "zoom-in": "ctrl-wheel-up",
+  "zoom-out": "ctrl-wheel-down",
 };
 
 export function createDefaultCircuitActionBindings(): CircuitActionBindings {
@@ -115,6 +135,7 @@ export function createDefaultCircuitActionBindings(): CircuitActionBindings {
 export function createDefaultCircuitDesignerPreferences(): CircuitDesignerPreferencesV1 {
   return {
     schema_version: 1,
+    wheel_bindings_version: 1,
     ui: { inspector_open: false, timing_overlay_visible: true, theme_id: "blueprint-slate" },
     action_bindings: createDefaultCircuitActionBindings(),
   };
@@ -164,6 +185,18 @@ export function validateCircuitDesignerPreferences(value: unknown): CircuitPrefe
       keyboard: binding.keyboard as string,
       mouse: binding.mouse as CircuitMouseShortcut,
     };
+  }
+  if (value.wheel_bindings_version !== 1) {
+    const bindings = preferences.action_bindings;
+    for (const [zoom, pan, wheel, ctrlWheel] of [
+      ["zoom-in", "pan-up", "wheel-up", "ctrl-wheel-up"],
+      ["zoom-out", "pan-down", "wheel-down", "ctrl-wheel-down"],
+    ] as const) {
+      if (bindings[zoom].mouse === wheel) bindings[zoom].mouse = ctrlWheel;
+      if (bindings[pan].mouse === "none" && !Object.values(bindings).some(binding => binding.mouse === wheel)) {
+        bindings[pan].mouse = wheel;
+      }
+    }
   }
   return { valid: true, preferences };
 }
