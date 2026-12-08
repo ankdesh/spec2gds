@@ -72,6 +72,16 @@ def write_interface(package, value):
     package.manifest = package.manifest.model_copy(update={"annotation_schemas": schemas, "required_features": features})
 
 
+def delete_design_interface(package, design_id):
+    """Remove the Design interface and clear its registration if unused."""
+    package.files.pop(interface_path(design_id), None)
+    if not any(path.startswith(f"{ROOT}/") for path in package.files):
+        package.manifest = package.manifest.model_copy(update={
+            "annotation_schemas": [s for s in package.manifest.annotation_schemas if s.namespace != NAMESPACE],
+            "required_features": [feature for feature in package.manifest.required_features if feature != FEATURE],
+        })
+
+
 def validate_interfaces(manifest, files):
     paths = [p for p in files if p.startswith(ROOT + "/")]
     if paths and (FEATURE not in manifest.required_features or not any(s.namespace == NAMESPACE and s.version == 1 for s in manifest.annotation_schemas)):

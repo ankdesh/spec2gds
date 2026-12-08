@@ -1099,16 +1099,6 @@ def build_document_projection(
         content_sections, available_section_types = _content_sections(
             revision, component.ref, root, port_count=len(component.ports), validate=not source_only
         )
-        facts = _identity_facts(root, component.vlnv)
-        if component.ref.entity_id in composition:
-            design_id = composition[component.ref.entity_id]
-            design = design_by_id[design_id]
-            facts.append(DocumentFact(
-                label="Internal design",
-                value=design.vlnv,
-                display_text=entity_name(design),
-                reference_anchor=_anchor("design", design_id),
-            ))
         narrative = _topology_live_views(
             revision,
             component.ref,
@@ -1124,7 +1114,7 @@ def build_document_projection(
             implementation_kind="fsm" if revision.fsm(component.ref.entity_id) is not None else "internal_design" if component.ref.entity_id in composition else
                 "sv" if any(item.section_type == "sv" and item.payload.get("usage", "implementation") == "implementation" and item.payload.get("content", "").strip() for item in content_sections) else "missing",
             preview_mode="design" if component.ref.entity_id in composition else "interface",
-            facts=facts,
+            facts=_identity_facts(root, component.vlnv),
             tables=_component_tables(component, root, anchors_by_vlnv),
             narrative=[named_block(block) for block in narrative],
             content_sections=content_sections,

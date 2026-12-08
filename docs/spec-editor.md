@@ -141,7 +141,9 @@ flowchart LR
 
 Internal Designs appear under their Components. **Top-level Designs** contains standalone Designs. Entry status selects build roots among top-level Designs; an internal Design cannot also be an entry Design.
 
-To edit ports shared with an internal Design, open the Component’s **Options for Ports** menu and select **Edit boundary ports in Circuit Designer**.
+The Component’s Ports table shows the wire ports shared with its internal Design. Use **Options for Ports → Add port** or the Options menu in a port row to edit or delete a wire port. To change the boundary on the canvas, select **Options for Ports → Edit boundary ports in Circuit Designer**.
+
+To remove an internal Design, select **Delete Design** in its Options menu. This removes its assignment and keeps the Component and its ports.
 
 Retained SV is labelled **SystemVerilog reference — excluded from implementation**. It remains readable and editable. Hardware generation and hardware lint exclude it. Editing reference SV or removing its Design assignment does not activate it.
 

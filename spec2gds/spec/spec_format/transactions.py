@@ -19,6 +19,7 @@ from spec2gds.spec.spec_format.circuit_layouts import (
 from spec2gds.spec.spec_format.circuit_timings import (
     DesignCircuitTimingV1,
     DesignClockSignalV1,
+    delete_design_timing,
     upsert_design_timing,
 )
 from spec2gds.spec.spec_format.ir import (
@@ -162,7 +163,7 @@ class CreateHardware:
 
 @dataclass(frozen=True)
 class AddComponentPort:
-    """Add one profiled physical port to a leaf component."""
+    """Add one profiled physical port to a Component."""
 
     component: EntityRef
     name: str
@@ -597,10 +598,6 @@ def _apply_operation(package: SpecPackage, operation: EditOperation) -> EntityRe
     if isinstance(operation, UpsertDocumentXml):
         package.add_document(operation.kind, operation.xml)
     elif isinstance(operation, DeleteDocument):
-        if operation.ref.entity_kind == "design":
-            delete_design_layout(package, operation.ref.entity_id)
-            from .design_interfaces import interface_path
-            package.files.pop(interface_path(operation.ref.entity_id), None)
         _delete_document(package, operation.ref)
     elif isinstance(operation, CreateHardware):
         return _create_entity(package, operation)
@@ -793,16 +790,25 @@ def _delete_document(package: SpecPackage, ref: EntityRef) -> None:
     if entry is None:
         raise KeyError(f"Unknown document entity: {ref.entity_id}")
     delete_sections_for_parent(package, ref)
+    updates = {"documents": [item for item in package.manifest.documents if item.entity_id != ref.entity_id]}
     if ref.entity_kind == "component":
         from .channels import delete_component_channels
         from .fsm import write
 
         write(package, ref, None, {})
         delete_component_channels(package, ref)
+    elif ref.entity_kind == "design":
+        from .design_interfaces import delete_design_interface
+
+        delete_design_layout(package, ref.entity_id)
+        delete_design_timing(package, ref.entity_id)
+        delete_design_interface(package, ref.entity_id)
+        updates["entry_designs"] = [design for design in package.manifest.entry_designs if design != ref]
+        updates["component_compositions"] = [
+            assignment for assignment in package.manifest.component_compositions if assignment.internal_design != ref
+        ]
     package.files.pop(entry.path, None)
-    package.manifest = package.manifest.model_copy(
-        update={"documents": [item for item in package.manifest.documents if item.entity_id != ref.entity_id]}
-    )
+    package.manifest = package.manifest.model_copy(update=updates)
 
 
 def _check_component_deletions(package: SpecPackage, deleted: dict[EntityRef, str]) -> None:

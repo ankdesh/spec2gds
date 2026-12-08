@@ -1055,7 +1055,7 @@ test("top-level interface and instance parameter mappings survive circuit saves 
   await expect(section).toContainText("DATA_WIDTH-1:0");
 });
 
-test("component boundary ports open the assigned Design from Options @spec-editor-actions", async ({ page, stack }) => {
+test("edits Component ports shared with Circuit Designer @spec-editor-actions", async ({ page, stack }) => {
   await stack.start("circuit"); await stack.start("circuit-ui");
   await newSpec(page, stack);
   const section = await addComponent(page, stack);
@@ -1063,6 +1063,7 @@ test("component boundary ports open the assigned Design from Options @spec-edito
   const internalId = "design_boundary_impl";
   await stack.commit([{ type: "create_internal_design", component: ref, design_id: internalId, name: "Boundary implementation" }]);
   await expect(section.getByText("These ports are shared with the assigned Design.")).toBeVisible();
+  await expect(section.getByRole("link", { name: "Boundary implementation", exact: true })).toHaveCount(0);
   await expect(section.getByRole("button", { name: "Edit boundary ports in Circuit Designer", exact: true })).toHaveCount(0);
   const internal = page.locator(`[data-source-target-id="${internalId}"]`);
   await internal.locator(":scope > .spec-section__header").getByRole("button", { name: /^Options for / }).click();
@@ -1070,14 +1071,86 @@ test("component boundary ports open the assigned Design from Options @spec-edito
   await page.keyboard.press("Escape");
 
   await section.getByRole("button", { name: "Options for Ports", exact: true }).click();
-  await expect(page.getByRole("menuitem", { name: "Add port", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("menuitem", { name: "Add port", exact: true })).toBeEnabled();
   const launch = page.waitForRequest(request => request.url().includes("/circuit-designer/launch") && request.method() === "POST");
   const opened = page.waitForEvent("popup");
   await page.getByRole("menuitem", { name: "Edit boundary ports in Circuit Designer", exact: true }).click();
   expect((await launch).postDataJSON()).toMatchObject({ entity_kind: "design", entity_id: internalId });
   const circuit = await opened;
   await expect(circuit.getByTestId("circuit-canvas")).toBeVisible();
+  await circuit.getByRole("button", { name: "Begin editing", exact: true }).click();
+  if (await circuit.getByRole("button", { name: "Panels", exact: true }).getAttribute("aria-expanded") === "false") await circuit.getByRole("button", { name: "Panels", exact: true }).click();
+  await circuit.getByRole("button", { name: "Add port to Design", exact: true }).click();
+  const dialog = circuit.getByRole("dialog", { name: "Add port", exact: true });
+  await dialog.getByLabel("Name", { exact: true }).fill("from_circuit");
+  await dialog.getByRole("button", { name: "Add port", exact: true }).click();
+  await circuit.getByRole("button", { name: "Save to Spec", exact: true }).click();
+  await expect(circuit.locator(".notice")).toContainText(/saved/i);
   await circuit.close();
+
+  await openSpec(page, stack);
+  const portOption = section.getByRole("button", { name: "Options for port from_circuit", exact: true });
+  await portOption.press("Enter");
+  await page.getByRole("menu", { name: "Options for port from_circuit", exact: true }).getByRole("menuitem", { name: "Edit", exact: true }).click();
+  const editor = section.locator(".spec-port-editor");
+  await editor.getByLabel("Range", { exact: true }).fill("7:0");
+  await editor.getByLabel("Description", { exact: true }).fill("Edited in Spec Editor");
+  const save = editor.getByRole("button", { name: "Save to Spec", exact: true });
+  await save.click();
+  const row = section.getByRole("row").filter({ has: page.getByRole("rowheader", { name: "from_circuit", exact: true }) });
+  await expect(row).toContainText("7:0");
+
+  await section.getByRole("button", { name: "Options for Ports", exact: true }).press("Enter");
+  await page.getByRole("menuitem", { name: "Add port", exact: true }).click();
+  await editor.getByLabel("Port ID", { exact: true }).fill("from_spec");
+  await save.click();
+  await expect(section.getByRole("rowheader", { name: "from_spec", exact: true })).toBeVisible();
+
+  await portOption.press("Enter");
+  page.once("dialog", confirmation => confirmation.accept());
+  await page.getByRole("menuitem", { name: "Delete port", exact: true }).click();
+  await expect(portOption).toHaveCount(0);
+  await openSpec(page, stack);
+  expect((await stack.snapshot()).components[0].ports.map((port: any) => port.name)).toEqual(["from_spec"]);
+});
+
+test("deletes the internal Design of a Component with ad-hoc wires @spec-editor-actions", async ({ page, stack }) => {
+  await newSpec(page, stack);
+  const section = await addComponent(page, stack);
+  const component = (await stack.snapshot()).components[0];
+  const wire = { name: "enable", family: "wire", direction: "in" };
+  await stack.commit([
+    { type: "create_entity", kind: "component", name: "Child" },
+    { type: "add_component_port", component: component.ref, port: wire },
+    { type: "create_internal_design", component: component.ref, design_id: "design_wired_impl", name: "Wired implementation" },
+  ]);
+  const seeded = await stack.snapshot();
+  const child = seeded.components.find((item: any) => item.display_name === "Child");
+  const design = seeded.designs[0].ref;
+  await stack.commit([
+    { type: "add_component_port", component: child.ref, port: wire },
+    { type: "upsert_instance", design, instance: { name: "u0", component_vlnv: child.vlnv } },
+    { type: "upsert_connection", design, connection: { name: "net_enable", kind: "ad_hoc", port_endpoints: [{ instance_name: "u0", port_name: "enable" }], external_ports: [{ port_name: "enable" }] } },
+  ]);
+  const internal = page.locator(`[data-source-target-id="${design.entity_id}"]`);
+  await internal.locator(":scope > .spec-section__header").getByRole("button", { name: /^Options for / }).press("Enter");
+  const menu = page.getByRole("menu");
+  const activity = menu.getByRole("menuitem", { name: "Generate SystemC AT skeleton", exact: true });
+  await expect(activity).toBeDisabled();
+  await expect(activity).toHaveAttribute("title", /net_enable is ad-hoc; only TLM interfaces are supported/);
+  await expect(menu).not.toContainText("only TLM interfaces are supported");
+  page.once("dialog", async confirmation => {
+    expect(confirmation.message()).toContain("Component and ports are kept");
+    await confirmation.accept();
+  });
+  await menu.getByRole("menuitem", { name: "Delete Design", exact: true }).click();
+  await expect(internal).toHaveCount(0);
+  await expect(section.getByRole("rowheader", { name: "enable", exact: true })).toBeVisible();
+  await openSpec(page, stack);
+  const saved = await stack.snapshot();
+  expect(saved.designs).toEqual([]);
+  expect(saved.component_compositions).toEqual([]);
+  expect(saved.components).toHaveLength(2);
 });
 
 test("deletes an unused Component and identifies a used Component's dependency @spec-editor-actions", async ({ page, stack }) => {

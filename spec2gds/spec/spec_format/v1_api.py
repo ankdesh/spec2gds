@@ -2431,10 +2431,12 @@ def _decode_transaction_operations(document_id: str, raw_operations: list[dict[s
                 raise ValueError("Port names cannot be changed by update_component_port.")
             port_name = str(value.get("name", "")) if kind == "add_component_port" else str(raw.get("name", ""))
             operation_type = AddComponentPort if kind == "add_component_port" else UpdateComponentPort
+            port = _decode_component_port_input(value, include_name=kind == "add_component_port")
             operations.append(operation_type(
                 entity(raw["component"]),
                 port_name,
-                _decode_component_port_input(value, include_name=kind == "add_component_port"),
+                port,
+                allow_composite=isinstance(port, WirePortInput),
             ))
         elif kind == "delete_component_port":
             operations.append(DeleteComponentPort(entity(raw["component"]), str(raw["name"])))

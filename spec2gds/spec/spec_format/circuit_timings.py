@@ -96,6 +96,15 @@ def upsert_design_timing(package: typing.Any, timing: DesignCircuitTimingV1) -> 
     package.manifest = package.manifest.model_copy(update={"annotation_schemas": schemas})
 
 
+def delete_design_timing(package: typing.Any, design_id: str) -> None:
+    """Remove timing data and unregister its schema when no Designs use it."""
+    package.files.pop(timing_path(design_id), None)
+    if not any(path.startswith(f"{TIMING_ROOT}/") for path in package.files):
+        package.manifest = package.manifest.model_copy(update={
+            "annotation_schemas": [s for s in package.manifest.annotation_schemas if s.namespace != TIMING_NAMESPACE],
+        })
+
+
 def validate_timing_annotations(manifest: typing.Any, files: typing.Mapping[str, bytes]) -> None:
     """Validate registered timing files against actual design, net and clock references.
 

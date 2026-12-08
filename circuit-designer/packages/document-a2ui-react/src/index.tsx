@@ -580,7 +580,6 @@ function SectionOptionsMenu({
               type="button"
             >
               <span>Add {family} port…</span>
-              {!portAvailability?.enabled && <small>Composite</small>}
             </button>
           ))}
           {onAddSystemVerilog && (
@@ -625,13 +624,16 @@ function SectionOptionsMenu({
               title={[item.definition.description, ...item.availability.diagnostics].join("\n")}
               onClick={() => void invoke(() => controller!.launchActivity(section.entity_ref!, item))}>
               <span>{item.definition.title}</span>
-              {!!item.availability.diagnostics.length && <small>{item.availability.diagnostics.join("; ")}</small>}
             </button>
           ))}
           {section.entity_ref && editState?.controller?.applyOperations && ["component", "design"].includes(section.entity_ref.entity_kind) && <><hr role="separator" /><button className="spec-delete-button" role="menuitem" type="button" disabled={busy || !!coordinator.activeEditorId} onClick={() => {
-            if (!window.confirm(`Delete ${section.title} from the Spec?`)) return;
             const ref = section.entity_ref!;
-            void runHardware([...(ref.entity_kind === "design" && coordinator.controller?.source?.entry_designs.some(e => e.ref.entity_id === ref.entity_id) ? [{ type: "remove_entry_design" as const, design: ref }] : []), { type: "delete_document", ref }]);
+            const isInternalDesign = coordinator.controller?.source?.component_compositions.some(
+              assignment => assignment.internal_design.entity_id === ref.entity_id,
+            );
+            const detail = isInternalDesign ? " This removes the internal Design assignment. Its Component and ports are kept." : "";
+            if (!window.confirm(`Delete ${section.title} from the Spec?${detail}`)) return;
+            void runHardware([{ type: "delete_document", ref }]);
           }}>Delete {section.entity_ref.entity_kind === "component" ? "Component" : "Design"}</button></>}
           {loading && <button role="menuitem" type="button" disabled>Checking available commands…</button>}
           {error && <p className="spec-edit-error" role="alert">{error}</p>}
@@ -1551,10 +1553,11 @@ function ComponentPortsTable({
         <span>{table.rows.length} {table.rows.length === 1 ? "port" : "ports"}</span>
         {(internalDesign || (sectionEdit?.portAvailability.enabled && sectionEdit.controller)) && (
           <OptionsMenu compact label="Ports" triggerLabel="Options for Ports">
-            {internalDesign ? (
-              <button role="menuitem" type="button" onClick={() => dispatchOpenCircuit(internalDesign)}>Edit boundary ports in Circuit Designer</button>
-            ) : (
+            {sectionEdit?.portAvailability.enabled && sectionEdit.controller && (
               <button role="menuitem" type="button" onClick={() => sectionEdit?.begin?.("add-wire-port")}>Add port</button>
+            )}
+            {internalDesign && (
+              <button role="menuitem" type="button" onClick={() => dispatchOpenCircuit(internalDesign)}>Edit boundary ports in Circuit Designer</button>
             )}
           </OptionsMenu>
         )}

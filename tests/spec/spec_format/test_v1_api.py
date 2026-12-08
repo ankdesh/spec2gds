@@ -80,6 +80,49 @@ def test_component_deletion_reports_remaining_dependencies(tmp_path, monkeypatch
     assert len(deleted["designs"]) == 2
 
 
+@pytest.mark.parametrize("internal", [True, False], ids=["internal", "entry"])
+def test_delete_design_clears_manifest_links_and_design_annotations(tmp_path, monkeypatch, internal) -> None:
+    from spec2gds.spec.spec_format.circuit_layouts import DesignCircuitLayoutV1, layout_path, upsert_design_layout
+    from spec2gds.spec.spec_format.circuit_timings import DesignCircuitTimingV1, timing_path, upsert_design_timing
+    from spec2gds.spec.spec_format.design_interfaces import FEATURE, interface_path
+
+    monkeypatch.setenv("SPEC_EDITOR_STATE_ROOT", str(tmp_path / "state"))
+    api = direct_api_endpoints(create_app(spec_root=tmp_path))
+    path = tmp_path / "delete-design.spec"
+    snapshot = api["create_document"](CreateDocumentRequest(path=str(path)))
+
+    def edit(base, *operations):
+        return api["transaction"](TransactionRequest(
+            expected_source_revision_hash=base["source_revision_hash"], operations=list(operations),
+        ))["snapshot"]
+
+    wire = {"name": "clk", "family": "wire", "direction": "in"}
+    saved = edit(snapshot, {"type": "create_entity", "kind": "component", "name": "Containing Component"})
+    component = saved["components"][0]["ref"]
+    saved = edit(saved, {"type": "add_component_port", "component": component, "port": wire},
+                 {"type": "create_internal_design", "component": component, "name": "Implementation"} if internal
+                 else {"type": "create_entity", "kind": "design", "name": "System"})
+    design = saved["designs"][0]["ref"]
+    if not internal:
+        edit(saved, {"type": "set_design_interface", "design": design, "ports": [{"name": "clk", "direction": "in"}], "parameters": []})
+
+    design_ref = EntityRef.model_validate(design)
+    package = SpecRevision.load(path).to_package()
+    upsert_design_layout(package, DesignCircuitLayoutV1(design=design_ref))
+    upsert_design_timing(package, DesignCircuitTimingV1(design=design_ref))
+    package.save(path)
+    seeded = api["open_document"](OpenDocumentRequest(path=str(path)))
+    saved = edit(seeded, {"type": "delete_document", "ref": design})
+
+    assert saved["designs"] == saved["component_compositions"] == saved["entry_designs"] == []
+    assert saved["components"][0]["ref"] == component
+    assert [port["name"] for port in saved["components"][0]["ports"]] == ["clk"]
+    reopened = SpecRevision.load(path).to_package()
+    assert {layout_path(design_ref.entity_id), timing_path(design_ref.entity_id),
+            interface_path(design_ref.entity_id)}.isdisjoint(reopened.files)
+    assert FEATURE not in reopened.manifest.required_features
+
+
 def test_rename_instance_validates_id_and_revision_and_preserves_circuit_metadata(tmp_path, monkeypatch) -> None:
     from spec2gds.spec.spec_format.circuit_layouts import DesignCircuitLayoutV1, load_design_layout, upsert_design_layout
     from spec2gds.spec.spec_format.circuit_timings import DesignCircuitTimingV1, load_design_timing, upsert_design_timing

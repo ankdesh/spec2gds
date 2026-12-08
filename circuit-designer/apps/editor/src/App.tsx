@@ -833,16 +833,8 @@ export default function App() {
           "SystemVerilog section deleted and saved automatically.",
         );
       },
-      portEditingAvailability(ref: EntityRef) {
-        const composite = snapshot.component_compositions.some(
-          (composition) => composition.component.entity_id === ref.entity_id,
-        );
-        return composite
-          ? {
-            enabled: false,
-            reason: "Edit composite boundary ports in the source-bound Circuit Designer.",
-          }
-          : { enabled: true, reason: "" };
+      portEditingAvailability() {
+        return { enabled: true, reason: "" };
       },
     };
   }, [commitEditorOperations, snapshot, client, loadView]);
