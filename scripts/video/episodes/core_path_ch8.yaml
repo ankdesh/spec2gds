@@ -1,0 +1,86 @@
+id: "core_path_ch8"
+title: "Chapter 8: Export and Reopen Your Work"
+base_url: "http://localhost:6012"
+viewport:
+  width: 1920
+  height: 1080
+  zoom: 1.0
+tts:
+  engine: "piper"
+  voice: "en_US-ljspeech-high"
+  speed: 1.0
+setup:
+  hook: "stage_08"
+  start_path: "/"
+
+scenes:
+  - id: "ch8_01_intro"
+    chapter: "Chapter 8: Export and reopen your work"
+    narration: "In Chapter 8, you will export portable circuit diagrams and netlists, and confirm complete round-trip integrity."
+    pre_pad: 0.35
+    post_pad: 0.60
+    min_duration: 7.2
+    actions:
+      - wait_visible: "[data-testid='circuit-canvas'], .react-flow"
+      - pause: 1.5
+      - highlight:
+          type: "spotlight"
+          selector: "[data-testid='circuit-canvas'], .react-flow"
+          padding: 16
+          dim_opacity: 0.40
+          color: "#00E5FF"
+      - pause: 4.5
+      - clear_annotations: true
+
+  - id: "ch8_02_export_assets"
+    chapter: "Chapter 8: Export and reopen your work"
+    narration: "Circuit Designer supports standalone exports including portable JSON netlists and high resolution vector SVG diagrams."
+    pre_pad: 0.35
+    post_pad: 0.60
+    min_duration: 7.5
+    actions:
+      - wait_visible: ".react-flow"
+      - pause: 1.0
+      - highlight:
+          type: "rect"
+          selector: ".cd-app header, header"
+          color: "#00E5FF"
+          label: "Export Formats"
+      - pause: 4.8
+      - clear_annotations: true
+
+  - id: "ch8_03_reopen_spec"
+    chapter: "Chapter 8: Export and reopen your work"
+    narration: "Reopen your saved spec file. Every component, port range, internal net, and explanation restores identically."
+    pre_pad: 0.35
+    post_pad: 0.60
+    min_duration: 7.5
+    actions:
+      - wait_visible: ".react-flow, body"
+      - pause: 1.0
+      - highlight:
+          type: "spotlight"
+          selector: "[data-testid='circuit-canvas'], .react-flow"
+          padding: 16
+          dim_opacity: 0.40
+          color: "#22C55E"
+      - pause: 5.0
+      - clear_annotations: true
+
+  - id: "ch8_04_integrity_confirmed"
+    chapter: "Chapter 8: Export and reopen your work"
+    narration: "Lossless round-trip ensures that the specification remains the authoritative single source of truth for your hardware."
+    pre_pad: 0.35
+    post_pad: 0.80
+    min_duration: 7.5
+    actions:
+      - wait_visible: "body"
+      - pause: 1.0
+      - highlight:
+          type: "spotlight"
+          selector: "body"
+          padding: 16
+          dim_opacity: 0.35
+          color: "#22C55E"
+      - pause: 4.8
+      - clear_annotations: true

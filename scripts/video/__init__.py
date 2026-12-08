@@ -1,25 +1,31 @@
-"""spec2hw Video Production Pipeline Package."""
+"""spec2hw video tutorial production package."""
 
+from scripts.video.assembler import VideoAssembler
 from scripts.video.config import (
-    DEFAULT_VOICE_MODEL,
-    MODEL_CARD_SHA256,
-    MODEL_JSON_SHA256,
-    MODEL_ONNX_SHA256,
+    DEFAULT_TEMP_DIR,
+    REPO_ROOT,
     TARGET_FPS,
     TARGET_HEIGHT,
-    TARGET_LUFS,
-    TARGET_PEAK_DBTP,
     TARGET_WIDTH,
 )
+from scripts.video.qa import QualityAuditor
+from scripts.video.recorder import VideoRecorder
+from scripts.video.schema import Action, Annotation, Episode, Scene, load_episode_yaml
+from scripts.video.tts import AudioEngine
 
 __all__ = [
-    "MODEL_ONNX_SHA256",
-    "MODEL_JSON_SHA256",
-    "MODEL_CARD_SHA256",
-    "DEFAULT_VOICE_MODEL",
-    "TARGET_WIDTH",
-    "TARGET_HEIGHT",
+    "Action",
+    "Annotation",
+    "AudioEngine",
+    "DEFAULT_TEMP_DIR",
+    "Episode",
+    "QualityAuditor",
+    "REPO_ROOT",
+    "Scene",
     "TARGET_FPS",
-    "TARGET_LUFS",
-    "TARGET_PEAK_DBTP",
+    "TARGET_HEIGHT",
+    "TARGET_WIDTH",
+    "VideoAssembler",
+    "VideoRecorder",
+    "load_episode_yaml",
 ]

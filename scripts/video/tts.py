@@ -1,27 +1,29 @@
-"""TTS audio generation, phonetic dictionary, and EBU R128 LUFS normalization."""
+"""TTS audio synthesis, phonetic dictionary, and EBU R128 loudness normalization."""
 
 import hashlib
-import json
+import math
 import os
 import re
 import shutil
 import subprocess
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 from scripts.video.config import (
     AUDIO_SAMPLE_RATE,
-    DEFAULT_MEDIA_ENV_DIR,
     DEFAULT_MODELS_DIR,
     DEFAULT_VOICE_MODEL,
     MODEL_JSON_FILENAME,
     MODEL_ONNX_FILENAME,
+    REPO_ROOT,
+    TARGET_FPS,
     TARGET_LRA,
     TARGET_LUFS,
     TARGET_PEAK_DBTP,
 )
+from scripts.video.schema import Episode, Scene
 
-# Canonical phonetic pronunciation substitutions
+# Canonical phonetic pronunciation substitutions for spec2hw
 PRONUNCIATION_SUBSTITUTIONS: dict[str, str] = {
     "spec2hw": "spec to hardware",
     "spec2gds": "spec to G D S",
@@ -38,6 +40,7 @@ PRONUNCIATION_SUBSTITUTIONS: dict[str, str] = {
     "reset_n": "reset N",
     "ALU": "A L U",
     "JSON": "Jason",
+    "YAML": "yammel",
     "SVG": "S V G",
     "PNG": "P N G",
     "API": "A P I",
@@ -58,52 +61,54 @@ def normalize_narration_text(text: str) -> str:
     """Substitutes technical terms and acronyms with phonetic pronunciations for speech synthesis."""
     normalized = text
     for term, replacement in PRONUNCIATION_SUBSTITUTIONS.items():
-        pattern = r"\b" + re.escape(term) + r"\b"
-        normalized = re.sub(pattern, replacement, normalized)
+        pattern = re.compile(rf"\b{re.escape(term)}\b", flags=re.IGNORECASE)
+        normalized = pattern.sub(replacement, normalized)
     return normalized
 
 
 class AudioEngine:
-    """Synthesizes voice cues using Piper and normalizes loudness with FFmpeg."""
+    """Synthesizes per-scene narration audio and applies EBU R128 loudness normalization."""
 
     def __init__(
         self,
-        media_env_dir: Path = DEFAULT_MEDIA_ENV_DIR,
-        models_dir: Path = DEFAULT_MODELS_DIR,
-        model_name: str = DEFAULT_VOICE_MODEL,
+        models_dir: Optional[Path] = None,
         cache_dir: Optional[Path] = None,
-    ):
-        self.media_env_dir = media_env_dir
-        self.models_dir = models_dir
-        self.model_name = model_name
-        self.model_onnx = models_dir / MODEL_ONNX_FILENAME
-        self.model_json = models_dir / MODEL_JSON_FILENAME
-        self.cache_dir = cache_dir or (models_dir.parent / "audio_cache")
+    ) -> None:
+        self.models_dir = models_dir or DEFAULT_MODELS_DIR
+        self.model_onnx = self.models_dir / MODEL_ONNX_FILENAME
+        self.model_json = self.models_dir / MODEL_JSON_FILENAME
+        self.cache_dir = cache_dir or (self.models_dir.parent / "audio_cache")
         self.cache_dir.mkdir(parents=True, exist_ok=True)
 
+        self.ffmpeg_bin = shutil.which("ffmpeg")
+        self.ffprobe_bin = shutil.which("ffprobe")
+        if not self.ffmpeg_bin or not self.ffprobe_bin:
+            raise FileNotFoundError("FFmpeg and FFprobe are required for AudioEngine.")
+
     def get_piper_executable(self) -> Path:
-        local_bin = self.media_env_dir / "bin" / "piper"
-        if local_bin.exists() and os.access(local_bin, os.X_OK):
-            return local_bin
+        """Finds the local or virtualenv piper binary."""
+        venv_piper = REPO_ROOT / ".venv" / "bin" / "piper"
+        if venv_piper.exists() and os.access(venv_piper, os.X_OK):
+            return venv_piper
         system_bin = shutil.which("piper")
         if system_bin:
             return Path(system_bin)
-        raise FileNotFoundError(f"Piper executable not found at {local_bin} or in PATH.")
+        raise FileNotFoundError("Piper executable not found in .venv/bin/piper or PATH.")
 
-    def synthesize_cue(
+    def synthesize_scene(
         self,
-        text: str,
+        scene: Scene,
         output_wav: Path,
-        use_cache: bool = True,
         speed: float = 1.0,
+        use_cache: bool = True,
     ) -> Path:
-        """Synthesizes text cue to a WAV file using Piper TTS."""
+        """Synthesizes, trims, and normalizes a single scene's narration."""
         output_wav.parent.mkdir(parents=True, exist_ok=True)
-        spoken_text = normalize_narration_text(text)
+        spoken_text = normalize_narration_text(scene.narration)
 
-        # Cache key based on normalized text and model settings
+        # Cache key based on normalized text and speed
         cache_key = hashlib.sha256(
-            f"{spoken_text}:{self.model_name}:{speed}".encode("utf-8")
+            f"{spoken_text}:{DEFAULT_VOICE_MODEL}:{speed}".encode("utf-8")
         ).hexdigest()
         cached_wav = self.cache_dir / f"{cache_key}.wav"
 
@@ -112,8 +117,9 @@ class AudioEngine:
             return output_wav
 
         if not self.model_onnx.exists():
-            raise FileNotFoundError(f"Model file missing: {self.model_onnx}")
+            raise FileNotFoundError(f"Model ONNX missing at {self.model_onnx}")
 
+        raw_wav = output_wav.with_name(f"{output_wav.stem}_raw.wav")
         piper_bin = self.get_piper_executable()
         cmd = [
             str(piper_bin),
@@ -122,10 +128,9 @@ class AudioEngine:
             "-c",
             str(self.model_json),
             "-f",
-            str(output_wav),
+            str(raw_wav),
         ]
         if speed != 1.0:
-            # Piper uses length-scale: 1.0 / speed
             cmd.extend(["--length-scale", str(1.0 / speed)])
 
         proc = subprocess.run(
@@ -138,78 +143,102 @@ class AudioEngine:
         if proc.returncode != 0:
             raise RuntimeError(f"Piper TTS synthesis failed: {proc.stderr or proc.stdout}")
 
-        if not output_wav.exists() or output_wav.stat().st_size == 0:
-            raise RuntimeError(f"Piper produced empty WAV file at {output_wav}")
-
-        # Save to cache
-        shutil.copy2(output_wav, cached_wav)
-        return output_wav
-
-    def normalize_loudness(
-        self,
-        input_wav: Path,
-        output_wav: Path,
-        target_lufs: float = TARGET_LUFS,
-        true_peak: float = TARGET_PEAK_DBTP,
-        lra: float = TARGET_LRA,
-        sample_rate: int = AUDIO_SAMPLE_RATE,
-    ) -> dict:
-        """Normalizes audio to EBU R128 loudness standard (-16 LUFS, <= -1 dBTP)."""
-        output_wav.parent.mkdir(parents=True, exist_ok=True)
-        ffmpeg_bin = shutil.which("ffmpeg")
-        if not ffmpeg_bin:
-            raise FileNotFoundError("ffmpeg binary not found in PATH")
-
-        filter_str = f"loudnorm=I={target_lufs}:TP={true_peak}:LRA={lra}:print_format=json"
-
-        cmd = [
-            ffmpeg_bin,
+        # Silence trimming and EBU R128 loudness normalization (-16.0 LUFS, -1.5 dBTP)
+        filter_str = (
+            "silenceremove=start_periods=1:start_silence=0.05:start_threshold=-45dB,"
+            "areverse,"
+            "silenceremove=start_periods=1:start_silence=0.05:start_threshold=-45dB,"
+            "areverse,"
+            f"loudnorm=I={TARGET_LUFS}:TP={TARGET_PEAK_DBTP}:LRA={TARGET_LRA}"
+        )
+        norm_cmd = [
+            self.ffmpeg_bin,
             "-y",
             "-i",
-            str(input_wav),
+            str(raw_wav),
             "-af",
             filter_str,
             "-ar",
-            str(sample_rate),
+            str(AUDIO_SAMPLE_RATE),
+            "-ac",
+            "2",
+            "-c:a",
+            "pcm_s16le",
             str(output_wav),
         ]
+        proc_norm = subprocess.run(norm_cmd, capture_output=True, text=True, check=False)
+        if proc_norm.returncode != 0:
+            raise RuntimeError(f"FFmpeg audio normalization failed: {proc_norm.stderr}")
 
-        proc = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if proc.returncode != 0:
-            raise RuntimeError(f"FFmpeg loudnorm failed: {proc.stderr}")
+        # Clean up intermediate raw wav
+        if raw_wav.exists():
+            raw_wav.unlink()
 
-        # Parse JSON loudnorm output from stderr if available
-        stats = {}
-        try:
-            stderr = proc.stderr
-            match = re.search(r"\{[^{}]*\"input_i\"[^{}]*\}", stderr, re.DOTALL)
-            if match:
-                stats = json.loads(match.group(0))
-        except Exception:
-            pass
+        # Cache normalized result
+        shutil.copy2(output_wav, cached_wav)
+        return output_wav
 
-        return stats
-
-    @staticmethod
-    def get_audio_duration(path: Path) -> float:
-        """Uses ffprobe to obtain duration of audio file in seconds."""
-        ffprobe_bin = shutil.which("ffprobe")
-        if not ffprobe_bin:
-            raise FileNotFoundError("ffprobe binary not found in PATH")
+    def measure_duration(self, wav_path: Path) -> float:
+        """Measures exact audio duration in seconds using ffprobe."""
         cmd = [
-            ffprobe_bin,
+            self.ffprobe_bin,
             "-v",
             "error",
             "-show_entries",
             "format=duration",
             "-of",
             "default=noprint_wrappers=1:nokey=1",
-            str(path),
+            str(wav_path),
         ]
-        out = subprocess.check_output(cmd, text=True).strip()
-        return float(out)
+        res = subprocess.run(cmd, capture_output=True, text=True, check=True)
+        return float(res.stdout.strip())
+
+    def build_timing_manifest(
+        self,
+        episode: Episode,
+        audio_dir: Path,
+    ) -> dict[str, Any]:
+        """Measures all synthesized scene audio cues and returns the timing manifest."""
+        manifest: dict[str, Any] = {
+            "episode_id": episode.id,
+            "title": episode.title,
+            "scenes": [],
+            "total_audio_duration": 0.0,
+            "total_target_duration": 0.0,
+        }
+
+        total_audio = 0.0
+        total_target = 0.0
+
+        for scene in episode.scenes:
+            wav_path = audio_dir / f"{scene.id}.wav"
+            if not wav_path.exists():
+                raise FileNotFoundError(f"Missing audio file for scene {scene.id}: {wav_path}")
+
+            audio_dur = self.measure_duration(wav_path)
+            raw_target = max(
+                scene.pre_pad + audio_dur + scene.post_pad,
+                getattr(scene, "min_duration", 0.0) or 0.0,
+            )
+            # Round up to frame boundary (1/30th sec)
+            locked_dur = math.ceil(raw_target * TARGET_FPS) / TARGET_FPS
+
+            total_audio += audio_dur
+            total_target += locked_dur
+
+            manifest["scenes"].append(
+                {
+                    "scene_id": scene.id,
+                    "chapter": scene.chapter,
+                    "narration": scene.narration,
+                    "audio_path": str(wav_path),
+                    "audio_duration": round(audio_dur, 4),
+                    "pre_pad": scene.pre_pad,
+                    "post_pad": scene.post_pad,
+                    "target_duration": round(locked_dur, 4),
+                }
+            )
+
+        manifest["total_audio_duration"] = round(total_audio, 4)
+        manifest["total_target_duration"] = round(total_target, 4)
+        return manifest

@@ -1,0 +1,98 @@
+id: "core_path_ch5"
+title: "Chapter 5: Compose a Design from Components"
+base_url: "http://localhost:6010"
+viewport:
+  width: 1920
+  height: 1080
+  zoom: 1.0
+tts:
+  engine: "piper"
+  voice: "en_US-ljspeech-high"
+  speed: 1.0
+setup:
+  hook: "stage_05"
+  start_path: "/editor"
+
+scenes:
+  - id: "ch5_01_intro"
+    chapter: "Chapter 5: Compose a Design from Components"
+    narration: "In Chapter 5, you will compose a hierarchical Design, instantiating your adder and register as reusable child modules."
+    pre_pad: 0.35
+    post_pad: 0.60
+    min_duration: 7.2
+    actions:
+      - wait_visible: ".spec-paper"
+      - pause: 1.5
+      - highlight:
+          type: "spotlight"
+          selector: "#designs, .spec-paper"
+          padding: 12
+          dim_opacity: 0.45
+          color: "#00E5FF"
+      - pause: 4.5
+      - clear_annotations: true
+
+  - id: "ch5_02_add_design"
+    chapter: "Chapter 5: Compose a Design from Components"
+    narration: "In the Designs section, open Options and select Add Design to create registered adder implementation."
+    pre_pad: 0.30
+    post_pad: 0.60
+    min_duration: 7.2
+    actions:
+      - wait_visible: "#designs"
+      - pause: 1.0
+      - highlight:
+          type: "rect"
+          selector: "#designs .spec-section__header button"
+          color: "#00E5FF"
+          label: "Options for Designs"
+      - pause: 0.8
+      - move_and_click: "#designs .spec-section__header button"
+      - wait_visible: "[role='menuitem']:has-text('Add design')"
+      - pause: 1.0
+      - clear_annotations: true
+      - highlight:
+          type: "rect"
+          selector: "[role='menuitem']:has-text('Add design')"
+          color: "#00E5FF"
+          label: "Add Design"
+      - pause: 0.8
+      - move_and_click: "[role='menuitem']:has-text('Add design')"
+      - clear_annotations: true
+      - pause: 1.2
+
+  - id: "ch5_03_instantiate_children"
+    chapter: "Chapter 5: Compose a Design from Components"
+    narration: "Instantiate u_add referencing the 16-bit adder, and u_reg referencing the enabled register."
+    pre_pad: 0.35
+    post_pad: 0.60
+    min_duration: 7.5
+    actions:
+      - wait_visible: ".spec-paper"
+      - pause: 1.0
+      - highlight:
+          type: "spotlight"
+          selector: ".spec-paper"
+          padding: 12
+          dim_opacity: 0.40
+          color: "#FF5722"
+      - pause: 5.0
+      - clear_annotations: true
+
+  - id: "ch5_04_inspect_hierarchy"
+    chapter: "Chapter 5: Compose a Design from Components"
+    narration: "The Design is saved to the Spec with two bound child instances, establishing your structural hierarchy."
+    pre_pad: 0.35
+    post_pad: 0.80
+    min_duration: 7.2
+    actions:
+      - wait_visible: ".spec-paper"
+      - pause: 1.0
+      - highlight:
+          type: "spotlight"
+          selector: ".spec-paper"
+          padding: 12
+          dim_opacity: 0.40
+          color: "#22C55E"
+      - pause: 4.8
+      - clear_annotations: true

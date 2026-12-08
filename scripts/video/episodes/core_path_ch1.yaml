@@ -1,0 +1,112 @@
+id: "core_path_ch1"
+title: "Chapter 1: Create Your First Spec"
+base_url: "http://localhost:6010"
+viewport:
+  width: 1920
+  height: 1080
+  zoom: 1.0
+tts:
+  engine: "piper"
+  voice: "en_US-ljspeech-high"
+  speed: 1.0
+setup:
+  hook: "clean_start"
+  start_path: "/editor"
+
+scenes:
+  - id: "ch1_01_welcome"
+    chapter: "Chapter 1: Create your first Spec"
+    narration: "Welcome to spec to hardware. In this tutorial, you will create a new specification in the Spec Editor."
+    pre_pad: 0.35
+    post_pad: 0.60
+    min_duration: 6.5
+    actions:
+      - wait_visible: "header"
+      - pause: 1.8
+      - highlight:
+          type: "spotlight"
+          selector: "header"
+          padding: 8
+          dim_opacity: 0.50
+          color: "#00E5FF"
+      - pause: 3.8
+      - clear_annotations: true
+
+  - id: "ch1_02_new_spec_menu"
+    chapter: "Chapter 1: Create your first Spec"
+    narration: "To start your project, open the File menu in the top navigation bar, then select New Spec to open the creation dialog."
+    pre_pad: 0.30
+    post_pad: 0.60
+    min_duration: 8.5
+    actions:
+      - wait_visible: "button:has-text('File')"
+      - pause: 1.2
+      - highlight:
+          type: "rect"
+          selector: "button:has-text('File')"
+          color: "#00E5FF"
+          label: "File Menu"
+      - pause: 0.8
+      - move_and_click: "button:has-text('File')"
+      - wait_visible: "[role='menuitem']:has-text('New Spec')"
+      - pause: 1.5
+      - clear_annotations: true
+      - highlight:
+          type: "rect"
+          selector: "[role='menuitem']:has-text('New Spec')"
+          color: "#00E5FF"
+          label: "New Spec"
+      - pause: 0.8
+      - move_and_click: "[role='menuitem']:has-text('New Spec')"
+      - clear_annotations: true
+      - wait_visible: "#specification-name"
+      - pause: 1.5
+
+  - id: "ch1_03_name_and_create"
+    chapter: "Chapter 1: Create your first Spec"
+    narration: "Enter My registered adder as the specification name, then select Create Spec to generate your document."
+    pre_pad: 0.30
+    post_pad: 0.60
+    min_duration: 7.2
+    actions:
+      - wait_visible: "#specification-name"
+      - highlight:
+          type: "rect"
+          selector: "#specification-name"
+          color: "#00E5FF"
+          label: "Spec Name"
+      - pause: 0.3
+      - type_slow:
+          selector: "#specification-name"
+          value: "My registered adder"
+          delay: 45
+      - pause: 1.4
+      - clear_annotations: true
+      - highlight:
+          type: "circle"
+          selector: "button:has-text('Create Spec')"
+          color: "#22C55E"
+          padding: 8
+      - pause: 1.0
+      - move_and_click: "button:has-text('Create Spec')"
+      - clear_annotations: true
+      - wait_visible: ".spec-paper"
+      - pause: 1.2
+
+  - id: "ch1_04_inspect_cover"
+    chapter: "Chapter 1: Create your first Spec"
+    narration: "The document cover displays your Spec name, ready for adding hardware components."
+    pre_pad: 0.40
+    post_pad: 1.00
+    min_duration: 6.2
+    actions:
+      - wait_visible: ".spec-paper"
+      - pause: 0.4
+      - highlight:
+          type: "spotlight"
+          selector: ".spec-paper"
+          padding: 16
+          dim_opacity: 0.45
+          color: "#00E5FF"
+      - pause: 4.2
+      - clear_annotations: true

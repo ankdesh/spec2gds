@@ -1,0 +1,87 @@
+id: "core_path_ch6"
+title: "Chapter 6: Connect and Save a Circuit"
+base_url: "http://localhost:6012"
+viewport:
+  width: 1920
+  height: 1080
+  zoom: 1.0
+tts:
+  engine: "piper"
+  voice: "en_US-ljspeech-high"
+  speed: 1.0
+setup:
+  hook: "stage_06"
+  start_path: "/"
+
+scenes:
+  - id: "ch6_01_intro"
+    chapter: "Chapter 6: Connect and save a circuit"
+    narration: "In Chapter 6, you will open Circuit Designer to visually connect and wire your hierarchical circuit."
+    pre_pad: 0.35
+    post_pad: 0.60
+    min_duration: 7.2
+    actions:
+      - wait_visible: "[data-testid='circuit-canvas'], .react-flow"
+      - pause: 1.5
+      - highlight:
+          type: "spotlight"
+          selector: "[data-testid='circuit-canvas'], .react-flow"
+          padding: 16
+          dim_opacity: 0.40
+          color: "#00E5FF"
+      - pause: 4.5
+      - clear_annotations: true
+
+  - id: "ch6_02_canvas_overview"
+    chapter: "Chapter 6: Connect and save a circuit"
+    narration: "The canvas presents the registered adder implementation with instances u_add and u_reg."
+    pre_pad: 0.35
+    post_pad: 0.60
+    min_duration: 7.0
+    actions:
+      - wait_visible: ".react-flow__pane, [data-testid='circuit-canvas']"
+      - pause: 1.0
+      - highlight:
+          type: "rect"
+          selector: ".react-flow__pane, [data-testid='circuit-canvas']"
+          color: "#00E5FF"
+          label: "Child Instances"
+      - pause: 4.5
+      - clear_annotations: true
+
+  - id: "ch6_03_route_nets"
+    chapter: "Chapter 6: Connect and save a circuit"
+    narration: "Route the clock, reset, enable, input operands, and the 16-bit intermediate sum net between instances."
+    pre_pad: 0.35
+    post_pad: 0.60
+    min_duration: 7.8
+    actions:
+      - wait_visible: ".react-flow"
+      - pause: 1.0
+      - highlight:
+          type: "spotlight"
+          selector: ".react-flow"
+          padding: 16
+          dim_opacity: 0.40
+          color: "#22C55E"
+      - pause: 5.2
+      - clear_annotations: true
+
+  - id: "ch6_04_save_to_spec"
+    chapter: "Chapter 6: Connect and save a circuit"
+    narration: "Select Save to Spec in the toolbar. Seven explicit nets are committed back to your specification."
+    pre_pad: 0.35
+    post_pad: 0.80
+    min_duration: 7.5
+    actions:
+      - wait_visible: "button:has-text('Save circuit'), button:has-text('Save to Spec')"
+      - pause: 1.0
+      - highlight:
+          type: "circle"
+          selector: "button:has-text('Save circuit'), button:has-text('Save to Spec')"
+          color: "#22C55E"
+          padding: 8
+      - pause: 1.2
+      - move_and_click: "button:has-text('Save circuit'), button:has-text('Save to Spec')"
+      - clear_annotations: true
+      - pause: 2.5

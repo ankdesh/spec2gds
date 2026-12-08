@@ -1,0 +1,121 @@
+id: "core_path_ch3"
+title: "Chapter 3: Add Hardware Behavior"
+base_url: "http://localhost:6010"
+viewport:
+  width: 1920
+  height: 1080
+  zoom: 1.0
+tts:
+  engine: "piper"
+  voice: "en_US-ljspeech-high"
+  speed: 1.0
+setup:
+  hook: "stage_03"
+  start_path: "/editor"
+
+scenes:
+  - id: "ch3_01_intro"
+    chapter: "Chapter 3: Add hardware behavior"
+    narration: "In Chapter 3, you will attach SystemVerilog hardware behavior to your adder and run an explicit Verilator lint check."
+    pre_pad: 0.35
+    post_pad: 0.60
+    min_duration: 7.2
+    actions:
+      - wait_visible: ".spec-paper"
+      - pause: 1.5
+      - highlight:
+          type: "spotlight"
+          selector: ".spec-paper"
+          padding: 12
+          dim_opacity: 0.45
+          color: "#00E5FF"
+      - pause: 4.5
+      - clear_annotations: true
+
+  - id: "ch3_02_open_sv_section"
+    chapter: "Chapter 3: Add hardware behavior"
+    narration: "Open the Component Options menu and select Add SystemVerilog section to launch the code editor."
+    pre_pad: 0.30
+    post_pad: 0.60
+    min_duration: 7.5
+    actions:
+      - wait_visible: "[id^='component-'] .spec-section__header button[aria-label^='Options for']"
+      - pause: 1.0
+      - highlight:
+          type: "rect"
+          selector: "[id^='component-'] .spec-section__header button[aria-label^='Options for']"
+          color: "#00E5FF"
+          label: "Component Options"
+      - pause: 0.8
+      - move_and_click: "[id^='component-'] .spec-section__header button[aria-label^='Options for']"
+      - wait_visible: "[role='menuitem']:has-text('Add SystemVerilog section')"
+      - pause: 1.0
+      - clear_annotations: true
+      - highlight:
+          type: "rect"
+          selector: "[role='menuitem']:has-text('Add SystemVerilog section')"
+          color: "#00E5FF"
+          label: "Add SystemVerilog"
+      - pause: 0.8
+      - move_and_click: "[role='menuitem']:has-text('Add SystemVerilog section')"
+      - clear_annotations: true
+      - pause: 1.0
+
+  - id: "ch3_03_code_behavior"
+    chapter: "Chapter 3: Add hardware behavior"
+    narration: "Type assign y equals a plus b, then select Add section to attach the hardware description."
+    pre_pad: 0.30
+    post_pad: 0.60
+    min_duration: 7.8
+    actions:
+      - wait_visible: ".cm-content"
+      - highlight:
+          type: "rect"
+          selector: ".cm-content"
+          color: "#00E5FF"
+          label: "SystemVerilog Editor"
+      - pause: 0.4
+      - move_and_click: ".cm-content"
+      - fill:
+          selector: ".cm-content"
+          value: "assign y = a + b;"
+      - pause: 1.2
+      - clear_annotations: true
+      - highlight:
+          type: "circle"
+          selector: "button:has-text('Add section')"
+          color: "#22C55E"
+          padding: 8
+      - pause: 0.8
+      - move_and_click: "button:has-text('Add section')"
+      - clear_annotations: true
+      - pause: 1.5
+
+  - id: "ch3_04_verify_component"
+    chapter: "Chapter 3: Add hardware behavior"
+    narration: "Select Verify Component to run an immediate Verilator lint check. Clean syntax is verified with zero errors."
+    pre_pad: 0.35
+    post_pad: 0.80
+    min_duration: 7.5
+    actions:
+      - wait_visible: "[id^='component-'] .spec-section__header button[aria-label^='Options for']"
+      - pause: 0.8
+      - move_and_click: "[id^='component-'] .spec-section__header button[aria-label^='Options for']"
+      - wait_visible: "[role='menuitem']:has-text('Verify Component')"
+      - highlight:
+          type: "rect"
+          selector: "[role='menuitem']:has-text('Verify Component')"
+          color: "#22C55E"
+          label: "Verify Component"
+      - pause: 0.8
+      - move_and_click: "[role='menuitem']:has-text('Verify Component')"
+      - clear_annotations: true
+      - pause: 2.0
+      - highlight:
+          type: "spotlight"
+          selector: ".spec-paper"
+          padding: 12
+          dim_opacity: 0.40
+          color: "#22C55E"
+      - pause: 3.5
+      - clear_annotations: true

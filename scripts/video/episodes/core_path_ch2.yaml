@@ -1,0 +1,110 @@
+id: "core_path_ch2"
+title: "Chapter 2: Define a Component and Its Ports"
+base_url: "http://localhost:6010"
+viewport:
+  width: 1920
+  height: 1080
+  zoom: 1.0
+tts:
+  engine: "piper"
+  voice: "en_US-ljspeech-high"
+  speed: 1.0
+setup:
+  hook: "stage_02"
+  start_path: "/editor"
+
+scenes:
+  - id: "ch2_01_intro"
+    chapter: "Chapter 2: Define a Component and its ports"
+    narration: "In Chapter 2, you will define a reusable hardware Component and configure its vector input and output ports."
+    pre_pad: 0.35
+    post_pad: 0.60
+    min_duration: 6.8
+    actions:
+      - wait_visible: ".spec-paper"
+      - pause: 2.0
+      - highlight:
+          type: "spotlight"
+          selector: "#components"
+          padding: 12
+          dim_opacity: 0.45
+          color: "#00E5FF"
+      - pause: 3.5
+      - clear_annotations: true
+
+  - id: "ch2_02_open_add_component"
+    chapter: "Chapter 2: Define a Component and its ports"
+    narration: "Navigate to the Components section, open the section Options menu, and select Add Component."
+    pre_pad: 0.30
+    post_pad: 0.60
+    min_duration: 7.2
+    actions:
+      - wait_visible: "button[aria-label='Options for Components']"
+      - pause: 1.0
+      - highlight:
+          type: "rect"
+          selector: "button[aria-label='Options for Components']"
+          color: "#00E5FF"
+          label: "Options for Components"
+      - pause: 0.8
+      - move_and_click: "button[aria-label='Options for Components']"
+      - wait_visible: "[role='menuitem']:has-text('Add component')"
+      - pause: 1.0
+      - clear_annotations: true
+      - highlight:
+          type: "rect"
+          selector: "[role='menuitem']:has-text('Add component')"
+          color: "#00E5FF"
+          label: "Add Component"
+      - pause: 0.8
+      - move_and_click: "[role='menuitem']:has-text('Add component')"
+      - clear_annotations: true
+      - pause: 1.0
+
+  - id: "ch2_03_name_component"
+    chapter: "Chapter 2: Define a Component and its ports"
+    narration: "Enter 16-bit modulo adder as the Component name, then select Create component to add it to your Spec."
+    pre_pad: 0.30
+    post_pad: 0.60
+    min_duration: 7.5
+    actions:
+      - wait_visible: ".spec-create-editor input"
+      - highlight:
+          type: "rect"
+          selector: ".spec-create-editor input"
+          color: "#00E5FF"
+          label: "Component Name"
+      - pause: 0.4
+      - type_slow:
+          selector: ".spec-create-editor input"
+          value: "16-bit modulo adder"
+          delay: 40
+      - pause: 1.2
+      - clear_annotations: true
+      - highlight:
+          type: "circle"
+          selector: "button:has-text('Create component')"
+          color: "#22C55E"
+          padding: 8
+      - pause: 0.8
+      - move_and_click: "button:has-text('Create component')"
+      - clear_annotations: true
+      - pause: 1.5
+
+  - id: "ch2_04_inspect_ports"
+    chapter: "Chapter 2: Define a Component and its ports"
+    narration: "The component interface defines input operands a and b, and output sum y, each spanning a 16-bit range of 15 down to 0."
+    pre_pad: 0.35
+    post_pad: 0.80
+    min_duration: 8.0
+    actions:
+      - wait_visible: ".spec-paper"
+      - pause: 0.5
+      - highlight:
+          type: "spotlight"
+          selector: ".spec-paper"
+          padding: 12
+          dim_opacity: 0.40
+          color: "#00E5FF"
+      - pause: 5.5
+      - clear_annotations: true
