@@ -185,14 +185,25 @@ def test_every_design_has_a_revision_derived_topology_before_its_tables() -> Non
     assert revision.narrative.model_dump(mode="json") == narrative_before
     assert revision.manifest.assets == assets_before
 
-    batch = build_a2ui_batch(projection)
+    batch = build_a2ui_batch(projection, revision.manifest.component_compositions)
     components = batch.messages[1]["updateComponents"]["components"]
     component_by_id = {component["id"]: component for component in components}
+    root = component_by_id["root"]
+    mapping = revision.manifest.component_compositions[0]
+    component_anchor = document_module._anchor("component", mapping.component.entity_id)
+    design_anchor = document_module._anchor("design", mapping.internal_design.entity_id)
+    assert f"section-{design_anchor}" in component_by_id[f"section-{component_anchor}"]["children"]
+    assert f"section-{design_anchor}" not in root["children"]
+    assert design_anchor not in {entry["section_id"] for entry in root["toc"]}
+    assert component_by_id[f"section-{design_anchor}"]["isTopology"] is True
+    assert component_by_id[f"section-{design_anchor}"]["section"]["entity_ref"] == mapping.internal_design.model_dump()
     for section in design_sections:
         section_component = component_by_id[f"section-{section.section_id}"]
         child_components = [component_by_id[child_id]["component"] for child_id in section_component["children"]]
         assert child_components[0] == "LiveView"
         assert "SpecTable" in child_components
+        if section.section_id != design_anchor:
+            assert section_component["id"] in root["children"]
 
 
 def test_topology_projection_isolates_unsafe_and_empty_designs(monkeypatch: pytest.MonkeyPatch) -> None:

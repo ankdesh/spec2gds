@@ -655,7 +655,9 @@ function CircuitDesignerCanvasInner({ graph, layout, boundaryGeometry: suppliedB
       return;
     }
     secondaryDragRef.current = undefined;
-    const flowPoint = instanceRef.current?.screenToFlowPosition(anchor.clientPoint) ?? anchor.clientPoint;
+    const flowPoint = instanceRef.current?.screenToFlowPosition(anchor.clientPoint, {
+      snapToGrid: target.kind !== "canvas",
+    }) ?? anchor.clientPoint;
     onContextMenuRequest?.({ target, flowPoint, ...anchor });
   };
   const nodeGeometry = layout.node_geometry ?? {};

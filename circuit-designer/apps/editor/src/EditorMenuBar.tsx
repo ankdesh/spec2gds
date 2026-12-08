@@ -830,7 +830,7 @@ export default function EditorMenuBar({
                   disabled={launchingCircuit}
                   key={`component-${component.ref.entity_id}`}
                   status={snapshot?.component_compositions.some(item => item.component.entity_id === component.ref.entity_id)
-                    ? "Open assigned Design" : "Read-only preview"}
+                    ? "Open circuit topology" : "Read-only preview"}
                   onActivate={activate(() => { void onOpenCircuit("component", component.ref.entity_id); })}
                 >
                   {component.display_name || displayEntityName(component.vlnv)}

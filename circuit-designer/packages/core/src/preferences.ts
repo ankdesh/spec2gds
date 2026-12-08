@@ -18,6 +18,7 @@ export const circuitActionIds = [
   "open-preferences",
   "open-component-catalog",
   "create-local-component",
+  "place-instance",
   "review-proposals",
   "open-child-design",
   "select-all",

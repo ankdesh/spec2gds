@@ -193,6 +193,7 @@ const SpecSectionApi = {
   name: "SpecSection",
   schema: z.object({
     section: z.custom<DocumentSectionData>(),
+    isTopology: z.boolean().optional(),
     children: CommonSchemas.ChildList,
   }),
 };
@@ -416,6 +417,7 @@ function dispatchOpenCircuit(entityRef: EntityRef): void {
 
 function SectionOptionsMenu({
   section,
+  isTopology,
   onCreate,
   onRename,
   onEditDetails,
@@ -426,6 +428,7 @@ function SectionOptionsMenu({
   portAvailability,
 }: {
   section: DocumentSectionData;
+  isTopology?: boolean;
   onCreate?: (kind: "component" | "design") => void;
   onRename?: () => void;
   onEditDetails?: () => void;
@@ -449,10 +452,7 @@ function SectionOptionsMenu({
     && !editState.controller.source.component_compositions.some(
       composition => composition.internal_design.entity_id === section.entity_ref!.entity_id,
     );
-  const circuitRef = section.entity_ref
-    && (section.entity_ref.entity_kind === "design" || section.entity_ref.entity_kind === "component")
-    ? section.entity_ref
-    : null;
+  const circuitRef = section.entity_ref?.entity_kind === "design" ? section.entity_ref : null;
 
   const close = (_restoreFocus = false) => setOpen(false);
   useEffect(() => {
@@ -491,7 +491,7 @@ function SectionOptionsMenu({
     } finally { coordinator.finishEditor(id); }
   });
   return (
-    <OptionsMenu compact label={section.title} open={open} onOpenChange={setOpen} closeOnSelect={false}>
+    <OptionsMenu compact label={isTopology ? "Circuit topology" : section.title} open={open} onOpenChange={setOpen} closeOnSelect={false}>
           {section.section_id === "components" && onCreate && (
             <button
               onClick={() => {
@@ -537,7 +537,7 @@ function SectionOptionsMenu({
               role="menuitem"
               type="button"
             >
-              Rename
+              {isTopology ? "Rename internal Design" : "Rename"}
             </button>
           )}
           {onEditDetails && (
@@ -603,8 +603,7 @@ function SectionOptionsMenu({
               role="menuitem"
               type="button"
             >
-              <span>Open in Circuit Designer</span>
-              {section.entity_ref?.entity_kind === "component" && <small>Read-only preview</small>}
+              Open in Circuit Designer
             </button>
           )}
           {section.entity_ref && controller && (
@@ -632,9 +631,9 @@ function SectionOptionsMenu({
               assignment => assignment.internal_design.entity_id === ref.entity_id,
             );
             const detail = isInternalDesign ? " This removes the internal Design assignment. Its Component and ports are kept." : "";
-            if (!window.confirm(`Delete ${section.title} from the Spec?${detail}`)) return;
+            if (!window.confirm(`Delete ${isTopology ? "this circuit topology" : section.title} from the Spec?${detail}`)) return;
             void runHardware([{ type: "delete_document", ref }]);
-          }}>Delete {section.entity_ref.entity_kind === "component" ? "Component" : "Design"}</button></>}
+          }}>Delete {isTopology ? "circuit topology" : section.entity_ref.entity_kind === "component" ? "Component" : "Design"}</button></>}
           {loading && <button role="menuitem" type="button" disabled>Checking available commands…</button>}
           {error && <p className="spec-edit-error" role="alert">{error}</p>}
           {!loading && !hasOptions && <button role="menuitem" type="button" disabled>No options available</button>}
@@ -1100,7 +1099,7 @@ function HardwareControls({ state }: { state: SectionEditState }) {
   const source = state.controller?.source;
   const component = ref.entity_kind === "component";
   const isEntry = source?.entry_designs.some(item => item.ref.entity_id === ref.entity_id);
-  const internal = source?.component_compositions.find(item => item.component.entity_id === ref.entity_id)?.internal_design;
+  const standaloneDesign = !component && !source?.component_compositions.some(c => c.internal_design.entity_id === ref.entity_id);
   const result = source?.verifications?.find(item => item.target.entity_id === ref.entity_id);
   const blockingCount = result?.diagnostics.filter(item => item.blocking).length ?? 0;
   const id = `${state.section.section_id}-controls`;
@@ -1128,12 +1127,12 @@ function HardwareControls({ state }: { state: SectionEditState }) {
       {result.interfaces?.map(item => <div key={item.component}><strong>{item.component}: {item.status}</strong>{item.ports.map(port => <p key={port.name}><code>{port.name}</code> · {port.range || "scalar"} · {port.width ?? "unresolved"} bits</p>)}</div>)}
       {result.diagnostics.map((item, index) => <p key={index}><code>{item.code}</code>: {item.message}{item.file_path && <small> · {item.source_kind === "generated" ? "Generated RTL: " : "Section: "}{item.file_path}{item.line ? `:${item.line}${item.column ? `:${item.column}` : ""}` : ""}</small>}</p>)}
     </details>}
-    <details><summary>Hardware settings</summary>
-      {!component && !source?.component_compositions.some(c => c.internal_design.entity_id === ref.entity_id) && <label><input type="checkbox" checked={!!isEntry} disabled={busy} onChange={event => void run(() => apply([{ type: event.target.checked ? "add_entry_design" : "remove_entry_design", design: ref }]))} /> Entry Design</label>}
-      {component && <p>Internal Design: {internal ? <button type="button" onClick={() => dispatchOpenCircuit(ref)}>Open in Circuit Designer</button> : <button type="button" onClick={() => state.begin?.("create-internal-design")}>Create internal Design…</button>}</p>}
-
-    </details>
-    {!component && !source?.component_compositions.some(c => c.internal_design.entity_id === ref.entity_id) && <section><h4>Ports</h4>{source?.designs.find(d => d.ref.entity_id === ref.entity_id)?.ports?.map(p => <p key={p.name}><code>{p.name}</code> · {p.direction} · {p.range || "scalar"}</p>)}<h4>Parameters</h4>{source?.designs.find(d => d.ref.entity_id === ref.entity_id)?.parameters?.map(p => <p key={p.name}><code>{p.name} = {p.value}</code></p>)}</section>}
+    {standaloneDesign && <>
+      <details><summary>Hardware settings</summary>
+        <label><input type="checkbox" checked={!!isEntry} disabled={busy} onChange={event => void run(() => apply([{ type: event.target.checked ? "add_entry_design" : "remove_entry_design", design: ref }]))} /> Entry Design</label>
+      </details>
+      <section><h4>Ports</h4>{source?.designs.find(d => d.ref.entity_id === ref.entity_id)?.ports?.map(p => <p key={p.name}><code>{p.name}</code> · {p.direction} · {p.range || "scalar"}</p>)}<h4>Parameters</h4>{source?.designs.find(d => d.ref.entity_id === ref.entity_id)?.parameters?.map(p => <p key={p.name}><code>{p.name} = {p.value}</code></p>)}</section>
+    </>}
     {component && <details><summary>Parameters</summary>
       {(source?.components.find(item => item.ref.entity_id === ref.entity_id)?.parameters ?? []).map(item => <div className="spec-edit-actions" key={item.name}><code>{item.name}: {item.rtl_type || "untyped"} = {item.value}</code><OptionsMenu compact label={`parameter ${item.name}`} triggerLabel={`Options for parameter ${item.name}`}><button role="menuitem" type="button" disabled={busy} onClick={() => { if (coordinator.requestEditor(id)) { setOriginalParameter(item.name); setParameter({ ...item, rtl_type: item.rtl_type || "", description: item.description || "" }); } }}>Edit</button><hr role="separator" /><button role="menuitem" className="spec-delete-button" type="button" disabled={busy} onClick={() => { if (window.confirm(`Delete parameter ${item.name}?`)) void run(() => apply([{ type: "delete_parameter", component: ref, name: item.name }])); }}>Delete</button></OptionsMenu></div>)}
       {!parameter && <OptionsMenu compact label="Parameters" triggerLabel="Options for Parameters"><button role="menuitem" type="button" disabled={busy} onClick={() => { if (coordinator.requestEditor(id)) { setOriginalParameter(""); setParameter({ name: "", rtl_type: "int unsigned", value: "1", description: "" }); } }}>Add parameter</button></OptionsMenu>}
@@ -1154,9 +1153,10 @@ const SpecSection = createComponentImplementation(
   SpecSectionApi,
   ({ props, buildChild }) => {
     const section = props.section as DocumentSectionData;
+    const isTopology = props.isTopology;
     const coordinator = useContext(EditCoordinatorContext);
     const [mode, setMode] = useState<SectionEditMode>("");
-    const Heading = (section.level === 1 ? "h2" : "h3") as "h2" | "h3";
+    const Heading = isTopology ? "h4" : section.level === 1 ? "h2" : "h3";
     const editorId = mode ? `${section.section_id}-${mode}` : "";
     const portAvailability = section.entity_ref?.entity_kind === "component" && coordinator.controller
       ? coordinator.controller.portEditingAvailability(section.entity_ref)
@@ -1200,15 +1200,17 @@ const SpecSection = createComponentImplementation(
         <section
           data-source-target-kind={section.entity_ref?.entity_kind}
           data-source-target-id={section.entity_ref?.entity_id}
-          className={`spec-section spec-section--level-${section.level}${!section.entity_ref && !sectionText && !section.narrative.length && !hasOverviewText ? " spec-section--compact" : ""}`}
+          aria-labelledby={isTopology ? `${section.section_id}-heading` : undefined}
+          className={`spec-section spec-section--level-${section.level}${isTopology ? " spec-section--topology" : ""}${!section.entity_ref && !sectionText && !section.narrative.length && !hasOverviewText ? " spec-section--compact" : ""}`}
           id={section.section_id}
         >
           <header className="spec-section__header">
             <div>
-              <Heading tabIndex={-1}>{section.title}</Heading>
-              {section.entity_ref && <span className="spec-section-type">{section.implementation_kind === "fsm" ? "Component · FSM" : section.eyebrow || titleCase(section.entity_ref.entity_kind)}</span>}
+              <Heading id={isTopology ? `${section.section_id}-heading` : undefined} tabIndex={-1}>{isTopology ? "Circuit topology" : section.title}</Heading>
+              {section.entity_ref && !isTopology && <span className="spec-section-type">{section.implementation_kind === "fsm" ? "Component · FSM" : section.eyebrow || titleCase(section.entity_ref.entity_kind)}</span>}
             </div>
             <SectionOptionsMenu
+              isTopology={isTopology}
               instanceAvailability={instanceAvailability}
               onAddInstance={section.entity_ref?.entity_kind === "design" && coordinator.controller
                 ? () => begin("add-component-instance")
@@ -1562,7 +1564,7 @@ function ComponentPortsTable({
           </OptionsMenu>
         )}
       </div>
-      {internalDesign && <p className="spec-boundary-port-help">These ports are shared with the assigned Design.</p>}
+      {internalDesign && <p className="spec-boundary-port-help">These ports also appear on the circuit boundary.</p>}
       <div className="spec-table-scroll" role="group" aria-labelledby={`${table.table_id}-title`} tabIndex={0}>
         <table>
           <thead>

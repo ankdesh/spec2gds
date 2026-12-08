@@ -14,7 +14,7 @@ export type ActionBindings = CircuitActionBindings;
 export type MouseShortcut = CircuitMouseShortcut;
 export type { CircuitActionId };
 
-export type CircuitActionGroup = "File" | "Edit" | "Components" | "Selection" | "Connect" | "Route" | "Timing" | "View" | "Tools" | "Help";
+export type CircuitActionGroup = "File" | "Edit" | "Components" | "Instances" | "Selection" | "Connect" | "Route" | "Timing" | "View" | "Tools" | "Help";
 export type CircuitActionDefinition = {
   id: CircuitActionId;
   group: CircuitActionGroup;
@@ -37,7 +37,7 @@ export const circuitActionDefinitions: CircuitActionDefinition[] = [
   command("export-svg", "File", "Export SVG", "Export the circuit as an SVG image."),
   command("export-png", "File", "Export PNG", "Export the circuit as a PNG image."),
   command("begin-edit", "Edit", "Begin editing", "Acquire a private edit lease for this circuit."),
-  command("create-internal-design", "Edit", "Create internal Design", "Begin editing a Component without an internal Design first. Requires Spec edit access. The new Design stays private until Save to Spec."),
+  command("create-internal-design", "Edit", "Create circuit topology", "Prepare a private topology for this Component. Requires Spec edit access. Save to Spec commits the topology."),
   command("create-fsm", "Edit", "Create FSM", "Create a private FSM draft for this Component."),
   command("add-fsm-state", "Edit", "Add state", "Add a state to the FSM."),
   command("set-fsm-reset", "Edit", "Set as reset state", "Use the selected state when reset is asserted."),
@@ -47,9 +47,10 @@ export const circuitActionDefinitions: CircuitActionDefinition[] = [
   command("delete-selection", "Edit", "Delete selected", "Delete the selected instance with its connectivity, or the selected net."),
   command("open-preferences", "Edit", "Actions and shortcuts", "Open Circuit Designer input preferences."),
   command("open-component-catalog", "Components", "Component catalog", "Browse definitions available to this circuit."),
-  command("create-local-component", "Components", "New local component", "Create a local definition and its first instance."),
+  command("create-local-component", "Components", "Create Component", "Create a reusable Component definition in the draft."),
   command("review-proposals", "Components", "Review proposals", "Review pending external circuit proposals."),
-  command("open-child-design", "Components", "Open selected child design", "Resolve the selected instance's component design."),
+  command("place-instance", "Instances", "Place Instance", "Place an Instance of an available Component."),
+  command("open-child-design", "Instances", "Open Component", "Open the Component referenced by the selected Instance."),
   command("select-all", "Selection", "Select all", "Select every instance, boundary terminal, and net."),
   command("clear-selection", "Selection", "Clear selection", "Deselect every item and cancel a keyboard connection."),
   command("center-selection", "Selection", "Center on selection", "Fit the viewport around the selected items."),
@@ -83,7 +84,7 @@ export const circuitActionDefinitions: CircuitActionDefinition[] = [
   command("about", "Help", "About Circuit Designer", "Show product and persistence information."),
 ];
 
-export const circuitActionGroups: CircuitActionGroup[] = ["File", "Edit", "Components", "Selection", "Connect", "Route", "Timing", "View", "Tools", "Help"];
+export const circuitActionGroups: CircuitActionGroup[] = ["File", "Edit", "Components", "Instances", "Selection", "Connect", "Route", "Timing", "View", "Tools", "Help"];
 
 export const mouseShortcutLabels: Record<MouseShortcut, string> = {
   none: "Not assigned",

@@ -44,6 +44,13 @@ and timing lessons before the next publication.
 
 ## Sources and lesson structure
 
+Deferred update for Lessons 05–08 and the Circuit Designer hierarchy lesson.
+Show **Create Component** and **Place Instance** as separate actions. Show
+**Save to Spec and open** when entering a Component from a parent draft, and
+show **Circuit topology** inside the Component in Spec Editor. Review the
+Spec Editor captures for composition, Instances, and verification and the
+Circuit Designer edit, connected, and hierarchy captures in that update.
+
 Edit `scripts/build_tutorials.py`, then regenerate the HTML. Do not hand-edit
 generated pages. Keep ports, behavior, connections, and reference observations in
 `docs/tutorials/example.json`. Use the builder's content tokens for those values.

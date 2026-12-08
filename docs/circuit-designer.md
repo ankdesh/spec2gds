@@ -60,15 +60,18 @@ changing the current viewport.
 
 ## 3. Application Menubar
 
-The toolbar shows common actions: **Begin editing**, **Add component**, **Add port**, **Connect ports**, and **Cancel changes**. The header shows the document name and save state. **Save to Spec** appears next to **Cancel changes** in a linked draft. Independent Circuits use **Save circuit** in the same place to commit and download the file.
+The toolbar shows **Begin editing** and the common actions for a draft. **Save to Spec** appears next to **Cancel changes** in a linked draft. Independent Circuits use **Save circuit** to commit and download the file.
 
-**Add component** opens the Component catalog. Select a Component to review its ports. Use **Instance options** to enter a name before you select **Place instance**. To define a Component, select **Create local Component**, enter its name, and add any ports it needs. Set each port’s name, direction, and wire width or range. New port rows start at 1 bit. **Add to Design** creates the Component and places its first instance in the draft.
+Select **Create Component** to define reusable hardware. Enter its name and any ports it needs. Set each port’s name, direction, and wire width or range. New port rows start at 1 bit. You can save the definition before placing its first Instance.
+
+Select **Place Instance** to use a definition from the current Spec or draft. Select a Component and use **Instance options** to set an optional Instance ID. To place the Instance at a specific point, right-click empty canvas and select **Place Instance here**.
 
 The menubar retains all operations on desktop and laptop browsers:
 
 - **File**: Document creation, opening, draft save/cancel, and JSON/SVG/PNG exports.
-- **Edit**: **Begin editing**, **Create internal Design**, undo, redo, object deletion, and preferences.
-- **Components**: Component catalog, local definitions, and hierarchical child design drill-down.
+- **Edit** for **Begin editing**, **Create circuit topology**, undo, redo, object deletion, and preferences.
+- **Components** for browsing the Component catalog, creating definitions, and reviewing proposals.
+- **Instances** for placing an Instance and opening its Component.
 - **Selection**: Select all, invert selection, and clear selection.
 - **Connect & Route**: Manual wire routing, orthogonal clean-up, and segment locking.
 - **Timing**: Cycle edge markers, clock domains, and path latency analysis.
@@ -76,16 +79,18 @@ The menubar retains all operations on desktop and laptop browsers:
 - **Tools**: Host-contributed tools, including the AI Assistant.
 
 For a Component opened from Spec Editor without an internal Design, select
-the visible **Create internal Design** button. It acquires editing permission and prepares a private Design. The menu path **Edit → Begin editing → Edit → Create internal Design** remains available. The interface preview stays read-only
+the visible **Create circuit topology** button. It acquires editing permission and prepares a private Design. The menu path **Edit → Begin editing → Edit → Create circuit topology** remains available. The interface preview stays read-only
 until creation succeeds. The new Design remains private until **Save to Spec**.
 An empty first save is allowed. **Cancel changes** restores the interface preview.
 If implementation SV exists, choose **Retain SV**, **Remove SV**, or **Cancel saving**.
 Retained SV becomes reference text and is excluded from hardware generation and lint.
 See the [Spec Editor guide](spec-editor.md#create-an-internal-design-for-a-blank-component).
 
-Double-click an instance to open its internal Design. Select **Back to parent**
-to restore the parent viewport and instance selection. Save or cancel any private
-draft before moving between Designs.
+Double-click an Instance to open its Component. If the parent has changes, select
+**Save to Spec and open** to save the draft and enter the Component. A Component
+with saved topology opens that topology. Otherwise, the Component interface opens
+and **Create circuit topology** is available with Spec edit access. Select
+**Back to parent** to restore the parent viewport and Instance selection.
 
 The **Panels** button opens a 320 px right sidebar with **Inspector**, **Ports**,
 and **Timing** tabs. Each tab keeps its selection and scroll position. Opening

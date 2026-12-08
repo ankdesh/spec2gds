@@ -192,6 +192,18 @@
   padding-top: 1.5rem;
 }
 
+.spec-section--topology {
+  border-top: 0.0625rem solid var(--spec-line, #27272a);
+  border-bottom: 0;
+  padding: 1.25rem 0 0;
+}
+
+.spec-section--topology .spec-section__header h4 {
+  font-size: 1.125rem;
+  font-weight: 600;
+  margin: 0;
+}
+
 .spec-section__header {
   display: flex;
   align-items: flex-start;

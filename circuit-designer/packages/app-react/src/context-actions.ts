@@ -120,7 +120,8 @@ export function buildCircuitContextMenu(options: CircuitContextMenuOptions): Cir
     action("begin-edit", "Begin editing"),
     separator,
     contextAction("add-boundary-port"),
-    action("create-local-component", "New local component…"),
+    action("create-local-component", "Create Component…"),
+    action("place-instance", "Place Instance here…"),
     action("open-connect", "New connection…"),
     action("add-cycle-edge", "Add cycle edge here"),
     separator,
@@ -135,7 +136,7 @@ export function buildCircuitContextMenu(options: CircuitContextMenuOptions): Cir
     action("delete-cycle-edge", "Delete cycle edge…"),
   ];
   if (target.kind === "node") return [
-    action("open-child-design", "Open selected child design"),
+    action("open-child-design", "Open Component"),
     action("center-selection", "Center selection"),
     separator,
     action("delete-selection", "Delete selected"),

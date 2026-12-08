@@ -13,7 +13,8 @@ const action = (commandId: CircuitActionId): CircuitMenuEntry<CircuitActionId> =
 const menus: MenuDefinition[] = [
   { id: "file", label: "File", entries: [action("new-document"), action("open-document"), { kind: "separator" }, action("save-document"), action("cancel-changes"), { kind: "separator" }, { kind: "submenu", id: "download", label: "Download", entries: [action("download-json"), action("export-svg"), action("export-png")] }] },
   { id: "edit", label: "Edit", entries: [action("begin-edit"), action("create-internal-design"), { kind: "separator" }, action("undo"), action("redo"), { kind: "separator" }, action("delete-selection"), { kind: "separator" }, { kind: "submenu", id: "preferences", label: "Preferences", entries: [action("open-preferences")] }] },
-  { id: "components", label: "Components", entries: [action("open-component-catalog"), action("create-local-component"), action("review-proposals"), { kind: "separator" }, action("open-child-design")] },
+  { id: "components", label: "Components", entries: [action("open-component-catalog"), action("create-local-component"), action("review-proposals")] },
+  { id: "instances", label: "Instances", entries: [action("place-instance"), action("open-child-design")] },
   { id: "selection", label: "Selection", entries: [action("select-all"), action("clear-selection"), action("center-selection")] },
   { id: "connect", label: "Connect", entries: [action("open-connect")] },
   { id: "route", label: "Route", entries: [action("reroute-selected"), action("lock-selected-route"), action("unlock-selected-route"), { kind: "separator" }, action("arrange-all")] },
@@ -56,7 +57,7 @@ export function CircuitMenuBar({ bindings, inspectorOpen, timingOverlayVisible, 
     selection: [action("clear-selection"), action("center-selection")],
     view: menus.find(menu => menu.id === "view")!.entries.filter(entry => entry.kind !== "action" || entry.commandId !== "toggle-timing-overlay"),
   };
-  const effectiveMenus = useMemo(() => menus.filter((menu) => (menu.id !== "tools" || tools.length) && (!fsmMode || !["components", "timing", "tools"].includes(menu.id))).map((menu) => ({
+  const effectiveMenus = useMemo(() => menus.filter((menu) => (menu.id !== "tools" || tools.length) && (!fsmMode || !["components", "instances", "timing", "tools"].includes(menu.id))).map((menu) => ({
     ...menu,
     entries: menu.id === "tools" ? toolMenuEntries(tools) : (fsmMode && fsmEntries[menu.id] ? fsmEntries[menu.id]
       : menu.id === "edit" && createFsmAvailable ? [...menu.entries.slice(0, 2), action("create-fsm"), ...menu.entries.slice(2)] : menu.entries).map((entry) => entry.kind === "action" && entry.commandId === "create-internal-design"

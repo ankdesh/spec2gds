@@ -8,9 +8,10 @@ async function menu(page: Page, name: string, action: string | RegExp): Promise<
   await page.getByRole("menuitem", typeof action === "string" ? { name: action, exact: true } : { name: action }).click();
 }
 async function localComponent(page: Page, name: string): Promise<void> {
-  await menu(page, "Components", "New local component");
+  await menu(page, "Components", "Create Component");
   await page.getByLabel("Name", { exact: true }).fill(name);
-  await page.getByRole("button", { name: "Add to Design" }).click();
+  await page.getByRole("dialog", { name: "Create Component" }).getByRole("button", { name: "Create Component", exact: true }).click();
+  await placeInstance(page, name);
   await expect(page.locator(".react-flow__node")).toHaveCount(1);
 }
 async function sourceDesign(stack: Stack): Promise<any> {
@@ -26,10 +27,25 @@ async function launch(page: Page, stack: Stack, kind: string, id: string): Promi
 }
 
 const circuitButton = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+const createComponentDialog = (page: Page) => page.getByRole("dialog", { name: "Create Component", exact: true });
+const submitComponent = (page: Page) => createComponentDialog(page).getByRole("button", { name: "Create Component", exact: true });
+const instanceDialog = (page: Page) => page.getByRole("dialog", { name: "Place Instance", exact: true });
+
+async function placeInstance(page: Page, component: string, name?: string) {
+  await circuitButton(page, "Place Instance").click();
+  const dialog = instanceDialog(page);
+  await dialog.getByRole("combobox", { name: "Component", exact: true }).selectOption({ label: component });
+  if (name) {
+    await dialog.getByText("Instance options", { exact: true }).click();
+    await dialog.getByLabel("Instance name (optional)").fill(name);
+  }
+  await dialog.getByRole("button", { name: "Place Instance", exact: true }).click();
+}
+
 const circuitTerminal = (page: Page, key: string) => page.locator(`.react-flow__handle[data-terminal-id="${key}"]`);
 
 async function addLocalPort(page: Page, name: string, direction = "input", width = "1") {
-  const dialog = page.getByRole("dialog", { name: "New local component", exact: true });
+  const dialog = page.getByRole("dialog", { name: "Create Component", exact: true });
   await dialog.getByRole("button", { name: "Add port", exact: true }).click();
   const row = dialog.getByRole("group", { name: /^Port \d+$/ }).last();
   await expect(row.getByLabel("Port name")).toBeFocused();
@@ -46,7 +62,7 @@ async function canvasViewport(page: Page) {
   });
 }
 
-test("child Design navigation opens the shared implementation and restores the parent", async ({ page, stack, request }) => {
+test("@component-topology child Design navigation opens the shared implementation and restores the parent", async ({ page, stack, request }) => {
   stack.seedSample();
   await openSpec(page, stack);
   const source = await stack.snapshot();
@@ -66,11 +82,9 @@ test("child Design navigation opens the shared implementation and restores the p
   const title = (name: string) => titles.filter({ hasText: name });
   await expect(title("u_left")).toHaveAttribute("title", new RegExp(composite.display_name));
   await title("u_leaf").dblclick();
-  await expect(page.locator(".notice")).toContainText("has no internal Design");
+  await expect(circuitButton(page, "Create circuit topology")).toBeVisible();
+  await circuitButton(page, "Back to parent").click();
   await circuitButton(page, "Begin editing").click();
-  await title("u_left").dblclick();
-  await expect(page.locator(".notice")).toContainText("Save or cancel the private draft");
-  await circuitButton(page, "Cancel changes").click();
   await title("u_left").scrollIntoViewIfNeeded();
   const parentViewport = await canvasViewport(page);
   await title("u_left").dblclick();
@@ -98,9 +112,65 @@ test("child Design navigation opens the shared implementation and restores the p
   const parentBinding = await request.get(`${stack.circuit}/api/circuit-designer/v1/documents/${parent.document_id}/source-binding`);
   expect((await parentBinding.json()).base_source_revision_hash).toBe(saved.source_revision_hash);
   await title("u_right").click();
-  await menu(page, "Components", "Open selected child design");
+  await menu(page, "Instances", "Open Component");
   await expect(back).toBeVisible();
   expect(new URL(page.url()).searchParams.get("document_id")).toBe(childId);
+});
+
+test("@component-topology opens a new nested Component only after its parent save is confirmed", async ({ page, stack }) => {
+  stack.seedSample();
+  await openSpec(page, stack);
+  const before = await stack.snapshot();
+  const parent = before.component_compositions[0].internal_design;
+  const launched = await launch(page, stack, "design", parent.entity_id);
+  await circuitButton(page, "Begin editing").click();
+  await circuitButton(page, "Create Component").click();
+  await createComponentDialog(page).getByLabel("Name", { exact: true }).fill("Nested Probe");
+  await submitComponent(page).click();
+  await placeInstance(page, "Nested Probe", "u_nested");
+  const block = page.locator('.react-flow__node[data-id="u_nested"]');
+  const node = block.locator(".cd-node__title");
+  await circuitButton(page, "Fit circuit").click();
+  await expect(block).toBeInViewport();
+  await block.press("Shift+F10");
+  await page.getByRole("menuitem", { name: "Open Component", exact: true }).click();
+  const confirm = page.getByRole("dialog", { name: "Save changes and open Component?" });
+  await confirm.getByRole("button", { name: "Cancel", exact: true }).click();
+  expect((await stack.snapshot()).source_revision_hash).toBe(before.source_revision_hash);
+  await expect(node).toBeVisible();
+
+  await page.route("**/source/commit", async route => {
+    const saved = await route.fetch();
+    expect(saved.ok()).toBe(true);
+    await route.abort("failed");
+  }, { times: 1 });
+  await node.dblclick();
+  const saveAndOpen = confirm.getByRole("button", { name: "Save to Spec and open", exact: true });
+  await saveAndOpen.click();
+  await expect(page.locator(".save-error")).toContainText("could not be confirmed");
+  await expect(circuitButton(page, "Back to parent")).toHaveCount(0);
+  await expect(node).toBeVisible();
+
+  await node.dblclick();
+  await saveAndOpen.click();
+  const back = circuitButton(page, "Back to parent");
+  const createTopology = circuitButton(page, "Create circuit topology");
+  await expect(back).toBeVisible();
+  await expect(createTopology).toBeVisible();
+  const saved = await stack.snapshot();
+  const child = saved.components.find((item: any) => item.display_name === "Nested Probe");
+  expect(saved.components.filter((item: any) => item.vlnv === child.vlnv)).toHaveLength(1);
+  expect(saved.designs.find((item: any) => item.ref.entity_id === parent.entity_id).instances).toContainEqual(
+    expect.objectContaining({ name: "u_nested", component_vlnv: child.vlnv }),
+  );
+  expect(saved.component_compositions.some((item: any) => item.component.entity_id === child.ref.entity_id)).toBe(false);
+  await createTopology.click();
+  await circuitButton(page, "Save to Spec").click();
+  await expect(page.locator(".notice")).toContainText("Changes saved to the source");
+  expect((await stack.snapshot()).component_compositions).toContainEqual(expect.objectContaining({ component: child.ref }));
+  await back.click();
+  await expect(page).toHaveURL(launched.editor_url);
+  await expect(block).toHaveClass(/selected/);
 });
 
 test("wheel navigation pans, zooms, and retains a customized shortcut", async ({ page, stack }) => {
@@ -130,7 +200,7 @@ test("wheel navigation pans, zooms, and retains a customized shortcut", async ({
   await expect.poll(async () => (await canvasViewport(page)).zoom).toBeGreaterThan(reloaded.zoom);
 });
 
-test("port popup editing applies to the Design and all local Component instances", async ({ page, stack }) => {
+test("@component-topology port popup editing applies to the Design and all local Component instances", async ({ page, stack }) => {
   stack.seedSample();
   await openSpec(page, stack);
   const before = await stack.snapshot();
@@ -174,12 +244,13 @@ test("port popup editing applies to the Design and all local Component instances
   await menu(page, "Edit", /Redo/);
   await expect(page.getByRole("button", { name: /Edit port port \[15:0\]/ })).toBeVisible();
 
-  await menu(page, "Components", "New local component");
-  await page.getByRole("dialog", { name: "New local component", exact: true }).getByLabel("Name", { exact: true }).fill("Local Buffer");
+  await menu(page, "Components", "Create Component");
+  await page.getByRole("dialog", { name: "Create Component", exact: true }).getByLabel("Name", { exact: true }).fill("Local Buffer");
   await addLocalPort(page, "input");
-  await circuitButton(page, "Add to Design").click();
-  await circuitButton(page, "Add component").click();
-  const catalog = page.getByRole("dialog", { name: "Component catalog", exact: true });
+  await submitComponent(page).click();
+  await placeInstance(page, "Local Buffer");
+  await circuitButton(page, "Place Instance").click();
+  const catalog = instanceDialog(page);
   const picker = catalog.getByRole("combobox", { name: "Component", exact: true });
   await expect(picker).toBeFocused();
   await picker.selectOption({ label: "Local Buffer" });
@@ -212,39 +283,48 @@ test("port popup editing applies to the Design and all local Component instances
   await expect(editor).toBeHidden();
 });
 
-test("local Component creation saves empty and mixed-width definitions and instances", async ({ page, stack }) => {
+test("@component-topology local Component creation saves empty and mixed-width definitions and instances", async ({ page, stack }) => {
   stack.seedSample();
   await openSpec(page, stack);
   const before = await stack.snapshot();
   const target = before.component_compositions[0].internal_design;
   await launch(page, stack, "design", target.entity_id);
   await circuitButton(page, "Begin editing").click();
-  await menu(page, "Components", "New local component");
-  const dialog = page.getByRole("dialog", { name: "New local component", exact: true });
+  await menu(page, "Components", "Create Component");
+  const dialog = page.getByRole("dialog", { name: "Create Component", exact: true });
   await dialog.getByLabel("Name", { exact: true }).fill("Local Probe");
   await expect(dialog.getByRole("group", { name: /^Port \d+$/ })).toHaveCount(0);
   const input = await addLocalPort(page, "input");
   const width = input.getByLabel("Wire width or range");
   await expect(width).toHaveValue("1");
   await width.fill("0");
-  await circuitButton(page, "Add to Design").click();
+  await submitComponent(page).click();
   await expect(dialog.getByRole("alert")).toContainText("Use 1 for a scalar port.");
   await expect(dialog.getByLabel("Name", { exact: true })).toHaveValue("Local Probe");
   await expect(width).toHaveValue("0");
   await width.fill("1");
   const output = await addLocalPort(page, "input", "output", "15:0");
-  await circuitButton(page, "Add to Design").click();
+  await submitComponent(page).click();
   await expect(dialog.getByRole("alert")).toContainText("A port with this name already exists.");
   await output.getByLabel("Port name").fill("result");
   await addLocalPort(page, "unused");
   await dialog.getByRole("button", { name: "Remove port 3" }).click();
-  await circuitButton(page, "Add to Design").click();
+  await submitComponent(page).click();
   await expect(dialog).toBeHidden();
+  await expect(circuitTerminal(page, "local_probe:input")).toHaveCount(0);
+  await placeInstance(page, "Local Probe");
   await expect(circuitTerminal(page, "local_probe:input")).toBeVisible();
-  await menu(page, "Components", "New local component");
+  await menu(page, "Components", "Create Component");
   await dialog.getByLabel("Name", { exact: true }).fill("Empty Block");
-  await circuitButton(page, "Add to Design").click();
-  await expect(page.locator('.react-flow__node[data-id="empty_block"]')).toBeVisible();
+  await submitComponent(page).click();
+  await expect(page.locator('.react-flow__node[data-id="empty_block"]')).toHaveCount(0);
+  await menu(page, "Edit", /Undo/);
+  await menu(page, "Components", "Component catalog");
+  const catalog = page.getByRole("dialog", { name: "Component catalog", exact: true });
+  await expect(catalog.getByRole("option", { name: "Empty Block" })).toHaveCount(0);
+  await expect(catalog.getByRole("button", { name: "Place Instance" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await menu(page, "Edit", /Redo/);
   expect((await stack.snapshot()).source_revision_hash).toBe(before.source_revision_hash);
   await circuitButton(page, "Save to Spec").click();
   await expect(page.locator(".notice")).toContainText("Changes saved to the source");
@@ -256,24 +336,27 @@ test("local Component creation saves empty and mixed-width definitions and insta
   expect(design.instances.filter((item: any) => item.component_vlnv === components[0].vlnv)).toEqual([expect.objectContaining({ name: "local_probe" })]);
   const empty = saved.components.find((item: any) => item.display_name === "Empty Block");
   expect(empty.ports).toEqual([]);
-  expect(design.instances).toContainEqual(expect.objectContaining({ name: "empty_block", component_vlnv: empty.vlnv }));
+  expect(design.instances.some((item: any) => item.component_vlnv === empty.vlnv)).toBe(false);
   await page.reload();
   await expect(circuitTerminal(page, "local_probe:input")).toBeVisible();
   await expect(circuitTerminal(page, "local_probe:result")).toBeVisible();
+  await circuitButton(page, "Begin editing").click();
+  await placeInstance(page, "Empty Block");
   const emptyBlock = page.locator('.react-flow__node[data-id="empty_block"]');
   await expect(emptyBlock).toBeVisible();
   await expect(emptyBlock.locator(".react-flow__handle")).toHaveCount(0);
 });
 
-test("connection rejection feedback works for literal ranges in both entry points", async ({ page, stack }) => {
+test("@component-topology connection rejection feedback works for literal ranges in both entry points", async ({ page, stack }) => {
   await page.goto(stack.circuitUI);
   await expect(page.getByTestId("circuit-canvas")).toBeVisible();
   await circuitButton(page, "Begin editing").click();
-  await menu(page, "Components", "New local component");
+  await menu(page, "Components", "Create Component");
   await page.getByLabel("Name", { exact: true }).fill("Probe");
   await addLocalPort(page, "input", "input", "16");
   await addLocalPort(page, "output", "output", "8");
-  await circuitButton(page, "Add to Design").click();
+  await submitComponent(page).click();
+  await placeInstance(page, "Probe");
   await circuitButton(page, "Add port to Design").click();
   let dialog = page.getByRole("dialog", { name: "Add port", exact: true });
   await dialog.getByLabel("Wire width or range").fill("7:0");
@@ -284,13 +367,13 @@ test("connection rejection feedback works for literal ranges in both entry point
   await boundary.dragTo(circuitTerminal(page, "probe:output"));
   const error = page.getByRole("alert").filter({ hasText: "Cannot connect ports" });
   await expect(error).toContainText("Boundary · port");
-  await expect(error).toContainText("Probe.output");
+  await expect(error).toContainText("probe.output");
   await expect(error).toContainText("more than one driving port");
   await expect(error).not.toContainText(/net[_ ]1/);
   await circuitButton(page, "Dismiss connection error").click();
   await boundary.dragTo(sink);
   await expect(error).toContainText("different widths");
-  await expect(error).toContainText("Probe.input");
+  await expect(error).toContainText("probe.input");
   await expect(page.getByRole("dialog", { name: "Edit port", exact: true })).toBeHidden();
   await expect(page.locator(".react-flow__edge")).toHaveCount(0);
   await circuitButton(page, "Dismiss connection error").click();
@@ -385,7 +468,7 @@ test("@smoke opens the hosted Spec Catalog from Circuit Designer", async ({ page
   await expect(catalog.getByRole("heading", { name: "Spec Catalog", exact: true })).toBeVisible();
 });
 
-for (const theme of ["blueprint-slate", "obsidian"]) test(`visible Circuit actions connect, inspect timing and save in ${theme}`, async ({ page, stack }, info) => {
+for (const theme of ["blueprint-slate", "obsidian"]) test(`@component-topology visible Circuit actions connect, inspect timing and save in ${theme}`, async ({ page, stack }, info) => {
   await page.goto(stack.circuitUI);
   await expect(page.getByTestId("circuit-canvas")).toBeVisible();
   if (await page.locator(".cd-app").getAttribute("data-theme") !== theme) await page.getByRole("button", { name: /^Switch theme/ }).click();
@@ -393,12 +476,12 @@ for (const theme of ["blueprint-slate", "obsidian"]) test(`visible Circuit actio
   await expect(page.getByRole("button", { name: "Save circuit", exact: true })).toBeDisabled();
   await page.screenshot({ path: info.outputPath(`ux-start-${theme}.png`) });
   await page.getByRole("button", { name: "Begin editing", exact: true }).click();
-  await page.getByRole("button", { name: "Add component", exact: true }).click();
-  await page.getByRole("button", { name: "Create local Component", exact: true }).click();
+  await circuitButton(page, "Create Component").click();
   await page.getByLabel("Name", { exact: true }).fill("Arithmetic unit");
   await addLocalPort(page, "input", "input", "16");
   await addLocalPort(page, "output", "output", "16");
-  await page.getByRole("button", { name: "Add to Design", exact: true }).click();
+  await submitComponent(page).click();
+  await placeInstance(page, "Arithmetic unit");
   await page.getByRole("button", { name: "Add port to Design", exact: true }).click();
   let dialog = page.getByRole("dialog", { name: "Add port", exact: true });
   await expect(dialog.getByLabel("Wire width or range", { exact: true })).toHaveValue("1");
@@ -437,7 +520,7 @@ for (const theme of ["blueprint-slate", "obsidian"]) test(`visible Circuit actio
   await dialog.getByRole("button", { name: "Connect", exact: true }).click();
   await menu(page, "Timing", "Timing analysis");
   const timing = page.getByRole("region", { name: "Timing analysis", exact: true });
-  await expect(timing).toContainText("Arithmetic unit.input");
+  await expect(timing).toContainText("arithmetic_unit.input");
   await expect(timing).toContainText("No cycle edges");
   await expect(page.locator(".cd-latency-label")).toHaveCount(0);
   await expect(timing.locator(".timing-path")).not.toContainText("instance:arithmetic_unit");
@@ -485,7 +568,7 @@ for (const theme of ["blueprint-slate", "obsidian"]) test(`visible Circuit actio
   await expect(page.getByRole("menuitem", { name: "Help", exact: true })).toBeFocused();
 });
 
-test("Spec Editor launches expose direct actions for a Design and a blank Component", async ({ page: specPage, stack }, info) => {
+test("@component-topology Spec Editor launches expose direct actions for a Design and a blank Component", async ({ page: specPage, stack }, info) => {
   const created = await stack.json("/documents/create", { path: stack.path(), document_id: "ux_launch" });
   await stack.commit([{ type: "create_entity", kind: "design", name: "Visible Design" }, { type: "create_entity", kind: "component", name: "Visible Component" }], created);
   await specPage.goto(`${stack.spec}/editor?owner_document_key=${encodeURIComponent(created.owner_document_key)}&edit_context_id=${encodeURIComponent(created.edit_access.context_id)}`);
@@ -498,17 +581,17 @@ test("Spec Editor launches expose direct actions for a Design and a blank Compon
     await expect(page.getByTestId("circuit-canvas")).toBeVisible();
     const before = stack.archive(stack.path());
     if (name === "Visible Component") {
-      await page.getByRole("button", { name: "Create internal Design", exact: true }).click();
+      await page.getByRole("button", { name: "Create circuit topology", exact: true }).click();
       await expect(page.getByRole("status", { name: "Circuit save state" })).toHaveText("Unsaved Design");
       await expect(page.getByRole("button", { name: "Save to Spec", exact: true })).toBeEnabled();
     } else await page.getByRole("button", { name: "Begin editing", exact: true }).click();
-    await expect(page.getByRole("button", { name: "Add component", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Create Component", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Add port to Design", exact: true })).toBeEnabled();
     await page.screenshot({ path: info.outputPath(`ux-spec-launch-${name.replaceAll(" ", "-")}.png`) });
     expect(stack.archive(stack.path())).toEqual(before);
     await page.getByRole("button", { name: "Cancel changes", exact: true }).click();
     expect(stack.archive(stack.path())).toEqual(before);
-    if (name === "Visible Component") await expect(page.getByRole("button", { name: "Create internal Design", exact: true })).toBeVisible();
+    if (name === "Visible Component") await expect(page.getByRole("button", { name: "Create circuit topology", exact: true })).toBeVisible();
     await page.close();
   }
 });
@@ -620,7 +703,7 @@ for (const mode of ["ports", "instances", "empty"] as const) test(`encloses ${mo
   await page.screenshot({ path: testInfo.outputPath(`frame-${mode}-saved.png`) });
 });
 
-test("opens exact Spec targets from the Circuit Designer menu and embedded previews without changing the Spec", async ({ page, stack }) => {
+test("@component-topology opens exact Spec targets from the Circuit Designer menu and embedded previews without changing the Spec", async ({ page, stack }) => {
   stack.seedSample();
   await openSpec(page, stack);
   const snapshot = await stack.snapshot();
@@ -638,7 +721,7 @@ test("opens exact Spec targets from the Circuit Designer menu and embedded previ
       if (route === "menu") {
         await page.getByRole("menuitem", { name: "Circuit Designer", exact: true }).click();
         const name = target.display_name || target.vlnv.split(":")[2];
-        const status = target === leaf ? "Read-only preview" : target === component ? "Open assigned Design" : "Edit Design";
+        const status = target === leaf ? "Read-only preview" : target === component ? "Open circuit topology" : "Edit Design";
         await page.getByRole("menu", { name: "Circuit Designer", exact: true }).getByRole("menuitem")
           .filter({ hasText: name }).filter({ hasText: status }).click();
       } else {
@@ -706,7 +789,7 @@ test("cancel discards a Circuit draft without changing the Spec", async ({ page,
   expect((await stack.snapshot()).source_revision_hash).toBe(snapshot.source_revision_hash);
 });
 
-test("replaces a deleted instance with another definition using the same name", async ({ page, stack }) => {
+test("@component-topology replaces a deleted instance with another definition using the same name", async ({ page, stack }) => {
   let snapshot = await sourceDesign(stack);
   snapshot = (await stack.commit([
     { type: "create_entity", kind: "component", name: "Two input selector" },
@@ -721,12 +804,7 @@ test("replaces a deleted instance with another definition using the same name", 
   await page.locator('.react-flow__node[data-id="u_read"]').click();
   await menu(page, "Edit", /Delete selected/);
   await expect(page.locator(".react-flow__node")).toHaveCount(0);
-  await menu(page, "Components", "Component catalog");
-  const dialog = page.getByRole("dialog");
-  await dialog.getByRole("combobox", { name: "Component", exact: true }).selectOption({ label: "Four input selector" });
-  await dialog.getByText("Instance options", { exact: true }).click();
-  await dialog.getByLabel("Instance name").fill("u_read");
-  await dialog.getByRole("button", { name: "Place instance", exact: true }).click();
+  await placeInstance(page, "Four input selector", "u_read");
   await page.getByRole("button", { name: "Save to Spec", exact: true }).click();
   await expect(page.locator(".notice")).toContainText("Changes saved to the source");
   await expect(page.locator(".save-error")).toHaveCount(0);
@@ -790,7 +868,7 @@ test("Cancel remains usable when a private draft lease has expired", async ({ pa
   expect(stack.archive(stack.path())).toEqual(before);
 });
 
-test("a stale Circuit save cannot replace a later Spec edit", async ({ page, stack }) => {
+test("@component-topology a stale Circuit save cannot replace a later Spec edit or open a Component", async ({ page, stack }) => {
   const snapshot = await sourceDesign(stack);
   await launch(page, stack, "design", snapshot.designs[0].ref.entity_id);
   await menu(page, "Edit", "Begin editing");
@@ -798,10 +876,15 @@ test("a stale Circuit save cannot replace a later Spec edit", async ({ page, sta
   await stack.commit([{ type: "create_entity", kind: "component", name: "later_source" }]);
   const saved = await stack.snapshot();
   const source = stack.archive(stack.path());
-  await page.getByRole("button", { name: "Save to Spec", exact: true }).click();
+  await circuitButton(page, "Fit circuit").click();
+  const instance = page.locator('.react-flow__node[data-id="stale_child"] .cd-node__title');
+  await instance.dblclick();
+  await circuitButton(page, "Save to Spec and open").click();
   await expect(page.locator(".notice")).toContainText("Review the save conflict");
   await expect(page.locator(".save-error")).toContainText("The Spec changed. Your draft is safe.");
   await expect(page.locator(".save-error")).toContainText("before exporting");
+  await expect(circuitButton(page, "Back to parent")).toHaveCount(0);
+  await expect(instance).toBeVisible();
   await page.screenshot({ path: test.info().outputPath("save-rejected.png") });
   expect((await stack.snapshot()).source_revision_hash).toBe(saved.source_revision_hash);
   expect(stack.archive(stack.path())).toEqual(source);
@@ -824,7 +907,7 @@ test("a stale Circuit save cannot replace a later Spec edit", async ({ page, sta
 });
 
 for (const theme of ["blueprint-slate", "obsidian"]) {
-  test(`creates a blank Component internal Design with an empty first save in ${theme}`, async ({ page: specPage, stack }) => {
+  test(`@component-topology creates a blank Component internal Design with an empty first save in ${theme}`, async ({ page: specPage, stack }) => {
     const created = await stack.json("/documents/create", { path: stack.path(), document_id: "blank_source" });
     const snapshot = (await stack.commit([{ type: "create_entity", kind: "component", name: "Blank Component" }], created)).snapshot;
     const ref = snapshot.components[0].ref;
@@ -844,16 +927,16 @@ for (const theme of ["blueprint-slate", "obsidian"]) {
     if (await page.locator(".cd-app").getAttribute("data-theme") !== theme) await page.getByRole("button", { name: /^Switch theme/ }).click();
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.getByRole("menuitem", { name: "Edit", exact: true }).click();
-    await expect(page.getByRole("menuitem", { name: "Create internal Design", exact: true })).toBeDisabled();
-    await expect(page.getByRole("menuitem", { name: "Create internal Design", exact: true })).toHaveAttribute("title", "Select Begin editing first.");
+    await expect(page.getByRole("menuitem", { name: "Create circuit topology", exact: true })).toBeDisabled();
+    await expect(page.getByRole("menuitem", { name: "Create circuit topology", exact: true })).toHaveAttribute("title", "Select Begin editing first.");
     await page.getByRole("menuitem", { name: "Begin editing", exact: true }).click();
     await page.getByRole("menuitem", { name: "Components", exact: true }).click();
-    await expect(page.getByRole("menuitem", { name: "New local component", exact: true })).toBeDisabled();
+    await expect(page.getByRole("menuitem", { name: "Create Component", exact: true })).toBeDisabled();
     await page.keyboard.press("Escape");
     const before = stack.archive(stack.path());
     await page.getByRole("menuitem", { name: "Edit", exact: true }).focus();
     await page.keyboard.press("Enter");
-    await page.getByRole("menuitem", { name: "Create internal Design", exact: true }).focus();
+    await page.getByRole("menuitem", { name: "Create circuit topology", exact: true }).focus();
     if (theme === "obsidian") {
       await page.route("**/source/internal-design/prepare", async route => {
         await route.fetch();
@@ -872,7 +955,7 @@ for (const theme of ["blueprint-slate", "obsidian"]) {
     await expect(page.locator(".notice")).toContainText("Draft cancelled");
     expect(stack.archive(stack.path())).toEqual(before);
     await menu(page, "Edit", "Begin editing");
-    await menu(page, "Edit", "Create internal Design");
+    await menu(page, "Edit", "Create circuit topology");
     await expect(page.getByRole("button", { name: "Save to Spec", exact: true })).toBeEnabled();
     const saveBounds = await page.getByRole("button", { name: "Save to Spec", exact: true }).boundingBox();
     expect(saveBounds!.x + saveBounds!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
@@ -882,7 +965,7 @@ for (const theme of ["blueprint-slate", "obsidian"]) {
     await expect(page.locator(".notice")).toContainText("Draft cancelled");
     expect(stack.archive(stack.path())).toEqual(before);
     await menu(page, "Edit", "Begin editing");
-    await menu(page, "Edit", "Create internal Design");
+    await menu(page, "Edit", "Create circuit topology");
     await page.getByRole("button", { name: "Save to Spec", exact: true }).click();
     await expect(page.locator(".notice")).toContainText("Changes saved to the source");
     const saved = await stack.snapshot();
@@ -895,14 +978,14 @@ for (const theme of ["blueprint-slate", "obsidian"]) {
     await page.reload();
     await menu(page, "Edit", "Begin editing");
     await page.getByRole("menuitem", { name: "Edit", exact: true }).click();
-    await expect(page.getByRole("menuitem", { name: "Create internal Design", exact: true })).toBeDisabled();
+    await expect(page.getByRole("menuitem", { name: "Create circuit topology", exact: true })).toBeDisabled();
     await page.keyboard.press("Escape");
     await page.screenshot({ path: test.info().outputPath(`internal-design-${theme}.png`) });
   });
 }
 
 for (const choice of ["Retain SV", "Remove SV"]) {
-  test(`creates an internal Design with ${choice}, cancelled saving, ports, and source-safe retries`, async ({ page, stack }) => {
+  test(`@component-topology creates an internal Design with ${choice}, cancelled saving, ports, and source-safe retries`, async ({ page, stack }) => {
     const created = await stack.json("/documents/create", { path: stack.path(), document_id: "sv_source" });
     let snapshot = (await stack.commit([{ type: "create_entity", kind: "component", name: "SV Component" }], created)).snapshot;
     const ref = snapshot.components[0].ref;
@@ -912,7 +995,7 @@ for (const choice of ["Retain SV", "Remove SV"]) {
     ] })).snapshot;
     await launch(page, stack, "component", ref.entity_id);
     await menu(page, "Edit", "Begin editing");
-    await menu(page, "Edit", "Create internal Design");
+    await menu(page, "Edit", "Create circuit topology");
     const before = stack.archive(stack.path());
     await page.getByRole("button", { name: "Panels", exact: true }).click();
     await page.getByRole("button", { name: "Add port to Design", exact: true }).click();
@@ -953,13 +1036,13 @@ for (const choice of ["Retain SV", "Remove SV"]) {
   });
 }
 
-test("a displaced internal Design draft can be discarded without releasing the successor's lease", async ({ page, context, stack }) => {
+test("@component-topology a displaced internal Design draft can be discarded without releasing the successor's lease", async ({ page, context, stack }) => {
   const created = await stack.json("/documents/create", { path: stack.path(), document_id: "pending_takeover" });
   const snapshot = (await stack.commit([{ type: "create_entity", kind: "component", name: "Pending Component" }], created)).snapshot;
   const launched = await launch(page, stack, "component", snapshot.components[0].ref.entity_id);
   const before = stack.archive(stack.path());
   await menu(page, "Edit", "Begin editing");
-  await menu(page, "Edit", "Create internal Design");
+  await menu(page, "Edit", "Create circuit topology");
   await expect(page.getByRole("button", { name: "Save to Spec", exact: true })).toBeEnabled();
   const second = await context.newPage();
   await second.goto(launched.editor_url);
@@ -973,7 +1056,7 @@ test("a displaced internal Design draft can be discarded without releasing the s
   await expect(page.locator(".notice")).toContainText("Draft cancelled");
   expect((await (await fetch(endpoint)).json()).lease.lease_id).toBe(successor.lease_id);
   expect(stack.archive(stack.path())).toEqual(before);
-  await menu(second, "Edit", "Create internal Design");
+  await menu(second, "Edit", "Create circuit topology");
   await expect(second.getByRole("button", { name: "Save to Spec", exact: true })).toBeEnabled();
   await menu(second, "File", "Cancel changes");
   expect(stack.archive(stack.path())).toEqual(before);

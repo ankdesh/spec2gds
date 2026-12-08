@@ -29,7 +29,7 @@ from spec2gds.spec.spec_format.ir import (
     EndpointSliceIR,
     SpecRevision,
 )
-from spec2gds.spec.spec_format.models import EntityRef, NarrativeBlock
+from spec2gds.spec.spec_format.models import ComponentComposition, EntityRef, NarrativeBlock
 from spec2gds.spec.spec_format.naming import (
     document_name,
     entity_name,
@@ -1191,14 +1191,24 @@ def build_document_projection(
     )
 
 
-def build_a2ui_batch(projection: DocumentProjection) -> A2UIDocumentBatch:
+def build_a2ui_batch(
+    projection: DocumentProjection,
+    compositions: typing.Sequence[ComponentComposition] = (),
+) -> A2UIDocumentBatch:
     """Compile a projection into a stable A2UI v0.9 adjacency-list surface."""
     surface_id = f"spec-document-{_slug(projection.document_id)}"
     components: list[dict[str, typing.Any]] = []
     section_component_ids: list[str] = []
+    topology_by_component = {
+        _anchor("component", mapping.component.entity_id): _anchor("design", mapping.internal_design.entity_id)
+        for mapping in compositions
+    }
+    topology_ids = set(topology_by_component.values())
     for section in projection.sections:
         section_component_id = f"section-{_slug(section.section_id)}"
-        section_component_ids.append(section_component_id)
+        is_topology = section.section_id in topology_ids
+        if not is_topology:
+            section_component_ids.append(section_component_id)
         child_ids: list[str] = []
         indexed_narrative = list(enumerate(section.narrative))
         topology_narrative = [
@@ -1214,15 +1224,20 @@ def build_a2ui_batch(projection: DocumentProjection) -> A2UIDocumentBatch:
                 "entity_link": "EntityLink",
                 "live_view": "LiveView",
             }.get(str(block.get("type")), "NarrativeBlock")
+            display_block = copy.deepcopy(block)
+            if is_topology and block.get("renderer_id") == _TOPOLOGY_RENDERER_ID and block.get("text") == "Circuit topology":
+                display_block["text"] = "Circuit preview"
             components.append({
                 "id": component_id,
                 "component": component,
-                "block": copy.deepcopy(block),
+                "block": display_block,
                 "documentId": projection.document_id,
             })
 
-        for index, block in topology_narrative:
-            append_narrative(index, block)
+        nested_topology = topology_by_component.get(section.section_id)
+        if nested_topology is None:
+            for index, block in topology_narrative:
+                append_narrative(index, block)
         for table in section.tables:
             component_id = f"table-{_slug(table.table_id)}"
             child_ids.append(component_id)
@@ -1243,10 +1258,13 @@ def build_a2ui_batch(projection: DocumentProjection) -> A2UIDocumentBatch:
                 "component": "SpecEntitySection",
                 "section": content_section.model_dump(mode="json"),
             })
+        if nested_topology:
+            child_ids.append(f"section-{_slug(nested_topology)}")
         components.append({
             "id": section_component_id,
             "component": "SpecSection",
             "section": section.model_copy(update={"tables": [], "narrative": [], "content_sections": []}).model_dump(mode="json"),
+            **({"isTopology": True} if is_topology else {}),
             "children": child_ids,
         })
     components.append({
@@ -1257,7 +1275,7 @@ def build_a2ui_batch(projection: DocumentProjection) -> A2UIDocumentBatch:
         "summary": projection.summary,
         "documentId": projection.document_id,
         "sourceRevisionHash": projection.source_revision_hash,
-        "toc": [entry.model_dump(mode="json") for entry in projection.toc],
+        "toc": [entry.model_dump(mode="json") for entry in projection.toc if entry.section_id not in topology_ids],
         "children": section_component_ids,
     })
     messages = [

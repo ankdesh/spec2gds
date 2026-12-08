@@ -278,7 +278,8 @@ def test_round_trips_timing_markers_and_semantic_clock_assignments() -> None:
         package.require_valid()
 
 
-def test_round_trip_creates_a_real_local_component_and_instance() -> None:
+@pytest.mark.parametrize("place_instance", [False, True])
+def test_round_trip_creates_a_real_local_component(place_instance: bool) -> None:
     revision = _direct_revision(bounds=("7", "0"))
     projection = project_design_to_circuit(
         revision,
@@ -299,9 +300,10 @@ def test_round_trip_creates_a_real_local_component_and_instance() -> None:
         "parameters": [],
         "appearance": {"renderer_key": "generic", "properties": {}},
     })
-    candidate["design"]["instances"].append({
-        "id": "alu0", "label": "alu0", "component_id": "alu", "parameter_values": {},
-    })
+    if place_instance:
+        candidate["design"]["instances"].append({
+            "id": "alu0", "label": "alu0", "component_id": "alu", "parameter_values": {},
+        })
     result = SpecEditTransaction(
         revision.source_revision_hash,
         compile_circuit_sync_operations(revision, projection, candidate),
@@ -314,7 +316,7 @@ def test_round_trip_creates_a_real_local_component_and_instance() -> None:
     refreshed = project_design_to_circuit(result.revision, "design_direct", include_catalog=True)
     assert next(item for item in refreshed.document["components"] if item["id"] == component.ref.entity_id)["label"] == "Arithmetic unit"
     assert refreshed.document["design"]["nets"] == projection.document["design"]["nets"]
-    assert any(item.name == "alu0" for item in result.revision.designs[0].instances)
+    assert any(item.name == "alu0" for item in result.revision.designs[0].instances) == place_instance
 
 
 @pytest.mark.parametrize("new_name", ["sink0", "replacement_sink"])

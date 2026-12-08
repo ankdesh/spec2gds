@@ -291,7 +291,13 @@ def test_circuit_child_design_launch_uses_bound_revision_and_access(client, tmp_
     binding, token = launch(client)
     assert binding["writable"]
     assert open_child(token, revision="stale").status_code == 409
-    assert open_child(token, "u_leaf").status_code == 404
+    leaf = open_child(token, "u_leaf")
+    assert leaf.is_success, leaf.text
+    leaf_binding, _ = launches[leaf.json()["document_id"]]
+    assert leaf_binding["source_entity"]["entity_id"] == "leaf"
+    assert leaf_binding["source_entity"]["entity_kind"] == "component"
+    assert "editable_design_id" not in leaf_binding
+    assert "create-internal-design" in leaf_binding["capabilities"]
     assert open_child(token, "unknown").status_code == 404
     assert open_child("invalid").status_code == 403
     child = open_child(token)
@@ -304,3 +310,7 @@ def test_circuit_child_design_launch_uses_bound_revision_and_access(client, tmp_
     read_only = open_child(read_only_token)
     assert read_only.is_success, read_only.text
     assert not launches[read_only.json()["document_id"]][0]["writable"]
+    read_only_leaf = open_child(read_only_token, "u_leaf")
+    assert read_only_leaf.is_success, read_only_leaf.text
+    assert not launches[read_only_leaf.json()["document_id"]][0]["capabilities"]
+    assert client.get("/documents/snapshot", params={"owner_document_key": snapshot["owner_document_key"]}).json()["source_revision_hash"] == snapshot["source_revision_hash"]

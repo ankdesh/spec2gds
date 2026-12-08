@@ -1108,7 +1108,9 @@ def create_app(require_designer_approval: bool | None = None, *, require_human_a
                 item.proposal_id for item in activity.proposals if item.review_status == "pending"
             }
             return {"snapshot": access_snapshot(session),
-                    "a2ui": build_a2ui_batch(build_document_projection(session.revision)).model_dump(mode="json"),
+                    "a2ui": build_a2ui_batch(
+                        build_document_projection(session.revision), session.revision.manifest.component_compositions,
+                    ).model_dump(mode="json"),
                     "activity": {"executions": document_executions(session),
                                  "pending_review_count": len(pending_reviews),
                                  "artifacts": [_jsonable(item) for item in activity.artifacts],
@@ -1249,7 +1251,7 @@ def create_app(require_designer_approval: bool | None = None, *, require_human_a
                 ] if writable and not has_fsm else ["fsm"] if writable else ["create-internal-design", "create-fsm"] if can_create else []),
                 "omitted_bus_items": list(projection.omitted_bus_items),
                 "omitted_ports": list(projection.omitted_ports),
-                **({"message": "This Component has no internal Design. Select Begin editing, then Create internal Design." if can_create else
+                **({"message": "This Component has no internal Design. Select Create circuit topology to start." if can_create else
                     "This Component has no internal Design. Its interface preview is read-only." if projection.editable_design_id is None else
                     "The Spec is read-only. Acquire Spec edit access before editing this Design."} if not writable else {}),
             }
@@ -1357,10 +1359,9 @@ def create_app(require_designer_approval: bool | None = None, *, require_human_a
         if component is None:
             raise fastapi.HTTPException(status_code=404, detail="This instance is unavailable in the bound Design.")
         child = revision.internal_design(component)
-        if child is None:
-            raise fastapi.HTTPException(status_code=404, detail=f"{reference_name(revision, component.ref)} has no internal Design.")
+        target = child.ref if child else component.ref
         launched = launch_circuit_projection(
-            CircuitLaunchRequest(entity_kind="design", entity_id=child.ref.entity_id), session, revision,
+            CircuitLaunchRequest(entity_kind=target.entity_kind, entity_id=target.entity_id), session, revision,
         )
         return {"document_id": launched["document_id"]}
 
@@ -1591,8 +1592,9 @@ def create_app(require_designer_approval: bool | None = None, *, require_human_a
     @app.get("/documents/a2ui")
     def document_a2ui(owner_document_key: str | None = None) -> dict[str, typing.Any]:
         """Return a deterministic A2UI v0.9 batch for the unified document."""
-        projection = build_document_projection(bound_session(owner_document_key).revision)
-        return build_a2ui_batch(projection).model_dump(mode="json")
+        revision = bound_session(owner_document_key).revision
+        projection = build_document_projection(revision)
+        return build_a2ui_batch(projection, revision.manifest.component_compositions).model_dump(mode="json")
 
     @app.get(ASSISTANT_ACTIONS["context_entity"]["path"])
     def assistant_context(

@@ -159,6 +159,7 @@ export function App({
     title: string;
     message: string;
     confirmLabel: string;
+    destructive?: boolean;
     onConfirm: () => void;
   }>();
   const [linkedDocumentId, setLinkedDocumentId] = useState<string | undefined>(
@@ -173,7 +174,7 @@ export function App({
   const [leaseLost, setLeaseLost] = useState(false);
   const [recovering, setRecovering] = useState(false);
   const [sourceBinding, setSourceBinding] = useState<CircuitSourceState>();
-  const [svChoiceOpen, setSvChoiceOpen] = useState(false);
+  const [svChoice, setSvChoice] = useState<{ openInstanceName?: string }>();
   const [portDialogOpen, setPortDialogOpen] = useState(false);
   const [portEditor, setPortEditor] = useState<{ key: string; anchor: HTMLElement; documentId: string }>();
   const [sourceBusy, setSourceBusy] = useState(false);
@@ -216,7 +217,7 @@ export function App({
   const [sourceDescription, setSourceDescription] = useState("Empty local circuit. Add definitions and instances after unlocking.");
   const [openingFile, setOpeningFile] = useState(false);
   const [contextRequest, setContextRequest] = useState<(CircuitCanvasContextMenuRequest & { selection: CircuitCanvasSelection })>();
-  const [componentCreationPoint, setComponentCreationPoint] = useState<{ x: number; y: number }>();
+  const [instancePlacementPoint, setInstancePlacementPoint] = useState<{ x: number; y: number }>();
   const [menubarDismissVersion, setMenubarDismissVersion] = useState(0);
   const [placingCycleEdge, setPlacingCycleEdge] = useState(false);
   const [viewport, setViewport] = useState({ x: 20, y: 20, zoom: 1 });
@@ -280,7 +281,7 @@ export function App({
       : !boundaryPortsAvailable ? "Boundary ports cannot be edited in this view." : undefined;
   const containerPresentation = sourceBinding?.interfacePreview ? false as const : {
     label: sourceBinding?.enclosingComponentName ?? document?.design.label ?? "Design",
-    description: `${sourceBinding?.enclosingComponentName ? "Internal Design" : "Design"}${document?.design.boundary_terminals.length ? "" : " · No ports defined"}`,
+    description: `${sourceBinding?.enclosingComponentName ? "Circuit topology" : "Design"}${document?.design.boundary_terminals.length ? "" : " · No ports defined"}`,
   };
   const sourceIdentifierPattern = sourceBinding?.identifierPattern;
   const isSourceIdentifier = (value: string): boolean => !sourceIdentifierPattern || new RegExp(sourceIdentifierPattern).test(value);
@@ -354,7 +355,7 @@ export function App({
           setSourceBinding(binding);
           setSourceConflict(false);
           const previewHint = binding?.capabilities.includes("create-internal-design")
-            ? "This Component has no internal Design. Select Create internal Design to start." : undefined;
+            ? "This Component has no internal Design. Select Create circuit topology to start." : undefined;
           setSourceDescription(previewHint ?? (binding?.writable
             ? binding.message ?? `Bound to ${binding.label}. Save commits topology and layout back to its authoritative source.`
             : binding?.message ?? (binding ? `Read-only projection managed by ${binding.label}.` : "Independent circuit document. Begin editing to change its topology and ports.")));
@@ -592,7 +593,7 @@ export function App({
   function applyDraftOperations(operations: CircuitOperation[], success: string): string | undefined {
     const draft = draftRef.current;
     if (!draft || !(operations.every(item => item.type === "set_fsm") ? canEditFsm : canEditCircuit) || savingRef.current) {
-      const detail = sourceBinding && !sourceBinding.writable ? "Select Edit → Create internal Design before changing this Component." : "Begin editing before changing this circuit.";
+      const detail = sourceBinding && !sourceBinding.writable ? "Select Edit → Create circuit topology before changing this Component." : "Begin editing before changing this circuit.";
       setMessage(detail);
       return detail;
     }
@@ -775,7 +776,7 @@ export function App({
       setRemoteLease(nextLease);
       setLeaseLost(false);
       setDocument(draftRef.current.document);
-      setMessage(sourceBinding?.capabilities.includes("create-internal-design") ? "Editing permission acquired. Select Edit → Create internal Design." : "Private draft opened. Save commits atomically; Cancel discards it.");
+      setMessage(sourceBinding?.capabilities.includes("create-internal-design") ? "Editing permission acquired. Select Edit → Create circuit topology." : "Private draft opened. Save commits atomically; Cancel discards it.");
     } catch (reason) {
       setMessage(reason instanceof Error ? reason.message : String(reason));
       await inspectLease(snapshot.document.document_id).catch(() => undefined);
@@ -854,11 +855,11 @@ export function App({
       setSelection([]);
       setMessage("Private internal Design opened. Save to Spec creates and assigns it. Cancel changes discards it.");
     } catch (reason) {
-      setMessage(`Could not confirm Design preparation. Retry Create internal Design. ${reason instanceof Error ? reason.message : String(reason)}`);
+      setMessage(`Could not confirm Design preparation. Retry Create circuit topology. ${reason instanceof Error ? reason.message : String(reason)}`);
     } finally { transitioningRef.current = false; setSourceBusy(false); }
   }
 
-  async function save(disposition?: "retain_reference" | "remove"): Promise<void> {
+  async function save(disposition?: "retain_reference" | "remove", openInstanceName?: string): Promise<void> {
     if (savingRef.current || sourceBusy) return;
     if (editingFsm && document?.fsm && document.fsm_interface?.active_sv && !disposition && !sourceSaveRef.current) {
       setConfirmation({
@@ -870,16 +871,22 @@ export function App({
       return;
     }
     if (sourceBinding?.pendingInternalDesign && sourceBinding.svChoiceRequired && !disposition && !sourceSaveRef.current) {
-      setSvChoiceOpen(true);
+      setSvChoice({ openInstanceName });
       return;
     }
-    setSvChoiceOpen(false);
+    setSvChoice(undefined);
     setFsmIssues([]);
     setSaveError("");
     savingRef.current = true;
     setSourceBusy(true);
-    try { await saveDraft(disposition); }
-    catch (reason) {
+    try {
+      const saved = await saveDraft(disposition);
+      if (saved && openInstanceName !== undefined) {
+        const instance = saved.document.design.instances.find(item => item.label === openInstanceName);
+        if (instance) await openSavedComponent(saved.document, instance.id);
+        else setMessage("Changes saved to the source. The selected Instance is unavailable.");
+      }
+    } catch (reason) {
       setSaveError(reason instanceof Error ? reason.message : String(reason));
       if (isLeaseConflict(reason) && snapshot) {
         await inspectLease(snapshot.document.document_id).catch(() => undefined);
@@ -888,13 +895,13 @@ export function App({
     } finally { savingRef.current = false; setSourceBusy(false); }
   }
 
-  async function saveDraft(disposition?: "retain_reference" | "remove"): Promise<void> {
+  async function saveDraft(disposition?: "retain_reference" | "remove"): Promise<CircuitSnapshot | undefined> {
     const draft = draftRef.current;
     const saveLeaseId = lease?.lease_id ?? sourceSaveRef.current?.leaseId;
     if (!snapshot || !backend || !saveLeaseId || !draft) return;
     if (!draft.dirty && !sourceBinding?.pendingInternalDesign) {
       await cancel();
-      return;
+      return undefined;
     }
     if (sourceBinding) {
       if (!editingFsm && !sourceBinding.writable) return;
@@ -990,8 +997,11 @@ export function App({
       setSourceConflict(false);
       setSaved(true);
       setMessage("Changes saved to the source. Edit mode closed.");
-      void backend.listProposals(snapshot.document.document_id).then(setProposals).catch(() => undefined);
-      return;
+      const savedDocumentId = result.snapshot.document.document_id;
+      void backend.listProposals(snapshot.document.document_id).then(proposals => {
+        if (currentDocumentIdRef.current === savedDocumentId) setProposals(proposals);
+      }).catch(() => undefined);
+      return result.snapshot;
     }
     const result = await backend.commit(
       snapshot.document.document_id,
@@ -1052,7 +1062,7 @@ export function App({
     } finally { transitioningRef.current = false; setSourceBusy(false); }
   }
 
-  async function cancel(): Promise<void> {
+  async function cancel(requireLeaseRelease = false): Promise<void> {
     if (!snapshot || !backend) return;
     let releaseWarning = "";
     let restored: CircuitSnapshot | undefined;
@@ -1088,7 +1098,7 @@ export function App({
           if (pending) {
             try {
               const prepared = await source.prepareInternalDesign?.(snapshot.document.document_id, leaseId, transitionRequestRef.current);
-              if (!prepared?.accepted || !prepared.lease) throw new Error("Retry Create internal Design to confirm preparation before discarding it.");
+              if (!prepared?.accepted || !prepared.lease) throw new Error("Retry Create circuit topology to confirm preparation before discarding it.");
               leaseId = prepared.lease.lease_id;
               creationLeaseRef.current = leaseId;
               currentLeaseRef.current = prepared.lease;
@@ -1126,6 +1136,7 @@ export function App({
       try { await backend.releaseLease(snapshot.document.document_id, releaseLease.lease_id); }
       catch (reason) {
         if (!isLeaseConflict(reason)) {
+          if (requireLeaseRelease) throw reason;
           releaseWarning = ` Lease release failed; it will expire automatically. ${String(reason)}`;
         }
       }
@@ -1188,7 +1199,6 @@ export function App({
     }
 
     const componentId = uniqueSlug(componentName, document.components.map(item => item.id));
-    const instanceId = uniqueSlug(componentName, document.design.instances.map(item => item.id));
     const component: ComponentDefinition = {
       id: componentId,
       label: componentName,
@@ -1198,46 +1208,40 @@ export function App({
       parameters: [],
       appearance: { renderer_key: "generic", properties: {} },
     };
+    return applyDraftOperations(
+      [{ operation_id: operationId("component"), type: "add_component", component }],
+      `Created Component ${componentName}.`,
+    );
+  }
+
+  function placeInstance(componentId: string, requestedName?: string): boolean {
+    if (!document || !canEditCircuit) return false;
+    const component = document.components.find(item => item.id === componentId);
+    if (!component) return false;
+    const instanceId = requestedName?.trim() || uniqueSlug(component.label, document.design.instances.flatMap(item => [item.id, item.label]));
     const operations: CircuitOperation[] = [
-      { operation_id: operationId("component"), type: "add_component", component },
       {
         operation_id: operationId("instance"),
         type: "add_instance",
-        instance: { id: instanceId, label: sourceBinding ? instanceId : componentName.trim(), component_id: componentId, parameter_values: {} },
+        instance: { id: instanceId, label: instanceId, component_id: component.id, parameter_values: {} },
       },
     ];
-    if (componentCreationPoint) {
+    if (instancePlacementPoint) {
       const grid = document.layout.grid_size || 20;
       operations.push({
         operation_id: operationId("geometry"),
         type: "set_instance_geometry",
         instance_id: instanceId,
         geometry: {
-          x: Math.round((componentCreationPoint.x - 90) / grid) * grid,
-          y: Math.round((componentCreationPoint.y - 50) / grid) * grid,
+          x: Math.round((instancePlacementPoint.x - 90) / grid) * grid,
+          y: Math.round((instancePlacementPoint.y - 50) / grid) * grid,
           width: 180,
           height: 100,
           pinned: true,
         },
       });
     }
-    const error = applyDraftOperations(operations, "Local Component and first instance created.");
-    if (error) return error;
-    setSelection([{ kind: "node", id: instanceId }]);
-    setComponentCreationPoint(undefined);
-    return undefined;
-  }
-
-  function placeCatalogComponent(componentId: string, requestedName?: string): boolean {
-    if (!document || !lease) return false;
-    const component = document.components.find((item) => item.id === componentId);
-    if (!component) return false;
-    const instanceId = requestedName?.trim() || uniqueSlug(component.label, document.design.instances.map((item) => item.id));
-    if (mutate({
-      operation_id: operationId("instance"),
-      type: "add_instance",
-      instance: { id: instanceId, label: instanceId, component_id: component.id, parameter_values: {} },
-    }, `Placed ${component.label} as ${instanceId}.`)) {
+    if (mutateBatch(operations, `Placed ${component.label} as ${instanceId}.`)) {
       setSelection([{ kind: "node", id: instanceId }]);
       return true;
     }
@@ -1596,6 +1600,8 @@ export function App({
   }
 
   function showHierarchyDocument(next: CircuitDocument, accepted?: CircuitSnapshot, binding?: CircuitSourceState): void {
+    currentSnapshotRef.current = accepted;
+    currentDocumentIdRef.current = accepted?.document.document_id;
     setDocument(next);
     setSnapshot(accepted);
     setSourceBinding(binding);
@@ -1616,21 +1622,43 @@ export function App({
     if (accepted) onLaunchChange?.({ kind: "document", documentId: next.document_id });
   }
 
-  async function openHierarchy(instanceId: string): Promise<void> {
+  function openComponent(instanceId: string): void {
     if (!snapshot || !document || transitioningRef.current || sourceBusy || editingBusy || recovering) return;
-    if (draftRef.current || lease) {
-      setMessage("Save or cancel the private draft before opening a child Design.");
+    const instance = document.design.instances.find(item => item.id === instanceId);
+    if (!instance) return;
+    const editing = Boolean(draftRef.current || currentLeaseRef.current);
+    if (editing && !sourceBinding) {
+      setMessage("Save or cancel the private draft before opening a Component.");
       return;
     }
-    const instance = document.design.instances.find(item => item.id === instanceId);
+    if (editing && (draftRef.current?.dirty || sourceBinding?.pendingInternalDesign || sourceSaveRef.current)) {
+      if (sourceConflict) {
+        setMessage("Review the save conflict before opening this Component.");
+        return;
+      }
+      setConfirmation({
+        title: "Save changes and open Component?",
+        message: "Save all changes in the parent draft before opening this Component.",
+        confirmLabel: "Save to Spec and open",
+        destructive: false,
+        onConfirm: () => { setConfirmation(undefined); void save(undefined, instance.label); },
+      });
+      return;
+    }
+    void openSavedComponent(snapshot.document, instanceId, editing);
+  }
+
+  async function openSavedComponent(parentDocument: CircuitDocument, instanceId: string, releaseUnchangedDraft = false): Promise<void> {
+    const instance = parentDocument.design.instances.find(item => item.id === instanceId);
     if (!instance) return;
     transitioningRef.current = true;
     setSourceBusy(true);
     try {
-      const parent = { documentId: document.document_id, instanceId, viewport, linked: Boolean(sourceBinding) };
+      if (releaseUnchangedDraft) await cancel(true);
+      const parent = { documentId: parentDocument.document_id, instanceId, viewport, linked: Boolean(sourceBinding) };
       if (sourceBinding) {
         if (!source?.launchChildDesign) throw new Error("This host cannot open a linked child Design.");
-        const childId = await source.launchChildDesign(document.document_id, instanceId);
+        const childId = await source.launchChildDesign(parent.documentId, instanceId);
         if (childId === parent.documentId || parents.some(item => item.documentId === childId)) {
           throw new Error("This internal Design is already open in the current hierarchy.");
         }
@@ -1638,7 +1666,7 @@ export function App({
         if (!binding) throw new Error("The child Design is unavailable from the Spec.");
         showHierarchyDocument(child.document, child, binding);
       } else {
-        const result = await backend.resolveComponentDesign(document.document_id, instance.component_id);
+        const result = await backend.resolveComponentDesign(parent.documentId, instance.component_id);
         if (result.status !== "available" || !result.document) {
           throw new Error(result.message ?? "This Component has no internal Design.");
         }
@@ -1824,7 +1852,7 @@ export function App({
   function closeContextMenu(restoreFocus = true): void {
     const target = contextRequest?.focusTarget;
     setContextRequest(undefined);
-    if (restoreFocus && target?.isConnected) requestAnimationFrame(() => (target as HTMLElement).focus?.());
+    if (restoreFocus && target?.isConnected) requestAnimationFrame(() => (target as HTMLElement).focus?.({ preventScroll: true }));
   }
 
   function selectAllCanvas(): void {
@@ -2021,9 +2049,11 @@ export function App({
       case "delete-selection": return Boolean(canEditCircuit && (selection.length || (invocation.target && selectionItemForTarget(invocation.target))));
       case "open-component-catalog": return Boolean(document);
       case "create-local-component": return Boolean(canEditCircuit && document);
+      case "place-instance": return Boolean(canEditCircuit && document?.components.length);
       case "review-proposals": return proposals.length > 0;
-      case "open-child-design": return Boolean(snapshot && contextualInstance && !draftRef.current && !lease
-        && !sourceBusy && !editingBusy && !sourceBinding?.pendingInternalDesign && !sourceBinding?.interfacePreview);
+      case "open-child-design": return Boolean(snapshot && contextualInstance && (!leaseLost || sourceSaveRef.current)
+        && !sourceBusy && !editingBusy && !sourceBinding?.interfacePreview
+        && (sourceBinding || (!draftRef.current && !lease)));
       case "select-all": return Boolean(graph);
       case "clear-selection": return Boolean(graph);
       case "center-selection": return Boolean(selection.length || (invocation.target && invocation.target.kind !== "canvas"));
@@ -2112,14 +2142,16 @@ export function App({
       );
       case "open-preferences": setActivePage("actions"); return true;
       case "open-component-catalog": setCatalogComponentId(undefined); setDialog("catalog"); return true;
-      case "create-local-component":
-        setComponentCreationPoint(invocation.source === "context-menu" && invocation.target?.kind === "canvas" ? invocation.circuitPoint : undefined);
-        setDialog("new-component");
+      case "create-local-component": setDialog("new-component"); return true;
+      case "place-instance":
+        setCatalogComponentId(undefined);
+        setInstancePlacementPoint(invocation.source === "context-menu" && invocation.target?.kind === "canvas" ? invocation.circuitPoint : undefined);
+        setDialog("place-instance");
         return true;
       case "review-proposals": setDialog("proposals"); return true;
       case "open-child-design":
         if (!contextualInstance) return false;
-        void openHierarchy(contextualInstance.id);
+        openComponent(contextualInstance.id);
         return true;
       case "select-all": selectAllCanvas(); return true;
       case "clear-selection":
@@ -2379,7 +2411,7 @@ export function App({
         <div className="canvas-actions" aria-label="Circuit view controls">
           {parents.length > 0 && <button type="button" disabled={sourceBusy || editingBusy || recovering}
             onClick={() => void returnToParent()}>Back to parent</button>}
-          {canCreateInternalDesign ? <button className="primary" type="button" disabled={!!startDisabledReason} aria-describedby="editing-guidance" onClick={() => void createInternalDesign(true)}>{sourceBusy ? "Preparing…" : "Create internal Design"}</button>
+          {canCreateInternalDesign ? <button className="primary" type="button" disabled={!!startDisabledReason} aria-describedby="editing-guidance" onClick={() => void createInternalDesign(true)}>{sourceBusy ? "Preparing…" : "Create circuit topology"}</button>
             : snapshot && !lease && <button className="primary" type="button" disabled={!!startDisabledReason} aria-describedby="editing-guidance" onClick={() => void unlock()}>{editingBusy ? "Starting…" : "Begin editing"}</button>}
           {mayCreateFsm && !editingFsm && <button type="button"
             disabled={!isCommandEnabled({ commandId: "create-fsm", source: "toolbar" })}
@@ -2393,7 +2425,8 @@ export function App({
             disabled={!isCommandEnabled({ commandId, source: "toolbar" })}
             onClick={() => executeCircuitAction({ commandId, source: "toolbar" })}>{label}</button>)}
           {!editingFsm && lease && !sourceBinding?.interfacePreview && <>
-            <button className="primary" type="button" disabled={!canEditCircuit} onClick={() => { setCatalogComponentId(undefined); setDialog("catalog"); }}>Add component</button>
+            <button type="button" disabled={!canEditCircuit} onClick={() => executeCircuitAction({ commandId: "create-local-component", source: "toolbar" })}>Create Component</button>
+            <button className="primary" type="button" disabled={!isCommandEnabled({ commandId: "place-instance", source: "toolbar" })} onClick={() => executeCircuitAction({ commandId: "place-instance", source: "toolbar" })}>Place Instance</button>
             {boundaryPortsAvailable && <button type="button" aria-label="Add port to Design" disabled={!canAddBoundaryPort} onClick={() => setPortDialogOpen(true)}>Add port</button>}
             <button type="button" disabled={!canEditCircuit || terminals.length < 2} onClick={() => executeCircuitAction({ commandId: "open-connect", source: "menubar" })}>Connect ports</button>
           </>}
@@ -2418,7 +2451,6 @@ export function App({
         </div>
         {startDisabledReason && !lease && <p className="editing-guidance" id="editing-guidance">{startDisabledReason}</p>}
         {canCreateInternalDesign && !startDisabledReason && <p className="editing-guidance" id="editing-guidance">Create a private Design inside this Component. Use Save to Spec to keep it.</p>}
-        {lease && !sourceBinding?.interfacePreview && !document?.design.instances.length && <p className="editing-guidance">Add your first Component, or add a port to this Design.</p>}
 
         </div>
         {editingFsm ? document?.fsm
@@ -2458,11 +2490,8 @@ export function App({
             selection={selection}
             onSelectionChange={setSelection}
             onOpenInstance={id => {
-              if (draftRef.current || lease) {
-                setMessage("Save or cancel the private draft before opening a child Design.");
-                return;
-              }
-              executeCircuitAction({ commandId: "open-child-design", source: "mouse-binding", target: { kind: "node", nodeId: id } });
+              if (!sourceBinding && (draftRef.current || currentLeaseRef.current)) openComponent(id);
+              else executeCircuitAction({ commandId: "open-child-design", source: "mouse-binding", target: { kind: "node", nodeId: id } });
             }}
             onNodeGeometryChanges={moveNodes}
             onConnectTerminals={(source, target) => { setCanvasConnectionError(""); createNet(source, target, "", 0, 0); }}
@@ -2564,16 +2593,12 @@ export function App({
       endpointA={endpointA}
       endpointB={endpointB}
       netName={netName}
-      onClose={() => { setDialog(undefined); setComponentCreationPoint(undefined); }}
+      onClose={() => { setDialog(undefined); setInstancePlacementPoint(undefined); }}
       onCreateComponent={addLocalComponent}
       editable={canEditCircuit}
-      canBeginEditing={isCommandEnabled({ commandId: "begin-edit", source: "menubar" })}
-      editHint={sourceBinding?.interfacePreview ? "Close this dialog and create an internal Design to add Components." : startDisabledReason}
       catalogComponentId={catalogComponentId}
-      onNewComponent={() => setDialog("new-component")}
-      onBeginEditing={() => { setDialog(undefined); void unlock(); }}
       onRenameComponent={canEditCircuit ? (id, name) => { const component = document?.components.find(item => item.id === id); if (component) mutate({ operation_id: operationId("rename_component"), type: "update_component", component: { ...component, label: name } }, "Component renamed."); } : undefined}
-      onPlaceComponent={placeCatalogComponent}
+      onPlaceInstance={placeInstance}
       onCreateConnection={createConnectionFromDialog}
       onDecideProposal={(proposalId, decision) => void decideProposal(proposalId, decision)}
       onEndpointAChange={value => { setEndpointA(value); setConnectionError(""); } }
@@ -2634,9 +2659,10 @@ export function App({
       onCancel={() => setPortDialogOpen(false)}
       onCreate={addBoundaryPort}
     />}
-    {svChoiceOpen && <CircuitSvDispositionDialog onCancel={() => setSvChoiceOpen(false)} onSave={(choice) => void save(choice)} />}
+    {svChoice && <CircuitSvDispositionDialog onCancel={() => setSvChoice(undefined)} onSave={(choice) => void save(choice, svChoice.openInstanceName)} />}
     {confirmation && <CircuitConfirmationDialog
       confirmLabel={confirmation.confirmLabel}
+      destructive={confirmation.destructive}
       message={confirmation.message}
       onCancel={() => setConfirmation(undefined)}
       onConfirm={confirmation.onConfirm}

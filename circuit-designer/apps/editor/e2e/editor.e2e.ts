@@ -1026,7 +1026,7 @@ for (const topologyState of ["empty", "render-error", "unsupported"] as const) {
 test("opens leaf and composite Components from the menu and leaf previews with the keyboard", async ({ page }) => {
   const state = await mockEditorApi(page);
   await openSample(page);
-  for (const [name, id] of [[/Timer.*Read-only preview/, "component_timer"], [/Subsystem.*Open assigned Design/, "component_subsystem"]] as const) {
+  for (const [name, id] of [[/Timer.*Read-only preview/, "component_timer"], [/Subsystem.*Open circuit topology/, "component_subsystem"]] as const) {
     const trigger = page.getByRole("menuitem", { name: "Circuit Designer", exact: true });
     await trigger.focus();
     await page.keyboard.press("ArrowDown");
@@ -1361,7 +1361,7 @@ test("opens the assigned Design for boundary edits and identifies launch modes",
   await page.getByRole("menuitem", { name: "Circuit Designer", exact: true }).click();
   const menu = page.getByRole("menu", { name: "Circuit Designer" });
   await expect(menu.getByRole("menuitem", { name: /Processor.*Edit Design/ })).toBeVisible();
-  await expect(menu.getByRole("menuitem", { name: /Subsystem.*Open assigned Design/ })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: /Subsystem.*Open circuit topology/ })).toBeVisible();
   await page.keyboard.press("Escape");
   for (const theme of ["clean", "obsidian"]) {
     if (await page.locator("html").getAttribute("data-theme") !== theme) await page.locator(".theme-quick-toggle").click();

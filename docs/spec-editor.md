@@ -120,11 +120,11 @@ flowchart LR
   - Selecting an item opens the projected topology in Circuit Designer.
   - Leaf components open as read-only instance previews.
   - Composite designs open as editable, source-bound circuits.
-  - Composite Components open their assigned internal Design.
+  - Composite Components open their Circuit topology.
   - With no circuit sources, the menu shows **No circuit sources** as a disabled item.
 
 ### Circuit Previews and Preservation
-- Every design section displays an SVG circuit preview generated from IP-XACT topology.
+- Each standalone Design and each Component’s **Circuit topology** section displays an SVG circuit preview generated from IP-XACT topology.
 - Previews display component instances, connections, and pipeline cycle markers.
 - Spec Editor preserves circuit layout annotations across saves so manual positions and routing stay stable.
 - Leaf components display a read-only instance preview with attached wire ports.
@@ -139,11 +139,11 @@ flowchart LR
 3. If an SV Section exists, choose **Retain SV** to keep reference text, **Remove SV** to delete it, or **Cancel**. Creation, assignment, and the SV choice save in one transaction. Cancel leaves the saved Spec unchanged.
 4. Select **Open in Circuit Designer**, then **Edit → Begin editing** before circuit changes. Use **Save to Spec** to commit the circuit draft.
 
-Internal Designs appear under their Components. **Top-level Designs** contains standalone Designs. Entry status selects build roots among top-level Designs; an internal Design cannot also be an entry Design.
+Each internal Design appears as **Circuit topology** inside its Component, with the preview, Instances, connections, and topology actions. **Top-level Designs** lists standalone Designs. Set entry status on a standalone Design to use it as a build root.
 
 The Component’s Ports table shows the wire ports shared with its internal Design. Use **Options for Ports → Add port** or the Options menu in a port row to edit or delete a wire port. To change the boundary on the canvas, select **Options for Ports → Edit boundary ports in Circuit Designer**.
 
-To remove an internal Design, select **Delete Design** in its Options menu. This removes its assignment and keeps the Component and its ports.
+To remove an internal Design, select **Delete circuit topology** in the topology Options menu. This removes its assignment and keeps the Component and its ports.
 
 Retained SV is labelled **SystemVerilog reference — excluded from implementation**. It remains readable and editable. Hardware generation and hardware lint exclude it. Editing reference SV or removing its Design assignment does not activate it.
 

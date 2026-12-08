@@ -4,7 +4,7 @@ import { DEFAULT_CLOCK_DOMAIN_ID, circuitEndpointLabel, endpointTerminalKey, ter
 import type { PortFields } from "./CircuitPortEditor";
 import { connectionSelectionLabel, connectionIssue } from "./connection-input";
 
-export type CircuitDialogId = "connect" | "catalog" | "new-component" | "proposals" | "clock-settings" | "timing-analysis" | "cycle-edge" | "getting-started" | "about";
+export type CircuitDialogId = "connect" | "catalog" | "place-instance" | "new-component" | "proposals" | "clock-settings" | "timing-analysis" | "cycle-edge" | "getting-started" | "about";
 
 function CircuitModal({ children, onClose, title }: { children: ReactNode; onClose: () => void; title: string }) {
   const dialogRef = useRef<HTMLElement>(null);
@@ -38,18 +38,22 @@ function CircuitModal({ children, onClose, title }: { children: ReactNode; onClo
       }
     };
     document.addEventListener("keydown", onKeyDown);
-    requestAnimationFrame(() => {
-      if (!dialogRef.current?.contains(document.activeElement)) dialogRef.current?.querySelector<HTMLElement>("[autofocus], button, input, select")?.focus();
+    const focusFrame = requestAnimationFrame(() => {
+      const dialog = dialogRef.current;
+      const initial = dialog?.querySelector<HTMLElement>("[data-initial-focus]");
+      if (initial) initial.focus({ preventScroll: true });
+      else if (!dialog?.contains(document.activeElement)) dialog?.querySelector<HTMLElement>("[autofocus], button, input, select")?.focus({ preventScroll: true });
     });
     return () => {
+      cancelAnimationFrame(focusFrame);
       document.removeEventListener("keydown", onKeyDown);
       siblings.forEach(({ element, inert }) => { element.inert = inert; });
       if (previousFocus?.isConnected && previousFocus !== document.body && previousFocus.checkVisibility()) {
-        previousFocus.focus();
+        previousFocus.focus({ preventScroll: true });
       } else if (menuTrigger?.isConnected && menuTrigger.checkVisibility()) {
-        menuTrigger.focus();
+        menuTrigger.focus({ preventScroll: true });
       } else {
-        app?.querySelector<HTMLElement>("[data-testid=circuit-canvas]")?.focus();
+        app?.querySelector<HTMLElement>("[data-testid=circuit-canvas]")?.focus({ preventScroll: true });
       }
     };
   }, []);
@@ -102,12 +106,14 @@ export function CircuitConfirmationDialog({
   title,
   message,
   confirmLabel,
+  destructive = true,
   onCancel,
   onConfirm,
 }: {
   title: string;
   message: string;
   confirmLabel: string;
+  destructive?: boolean;
   onCancel: () => void;
   onConfirm: () => void;
 }) {
@@ -115,7 +121,7 @@ export function CircuitConfirmationDialog({
     <div className="circuit-dialog__copy"><p>{message}</p></div>
     <div className="circuit-dialog__actions">
       <button autoFocus onClick={onCancel} type="button">Cancel</button>
-      <button className="danger" onClick={onConfirm} type="button">{confirmLabel}</button>
+      <button className={destructive ? "danger" : "primary"} onClick={onConfirm} type="button">{confirmLabel}</button>
     </div>
   </CircuitModal>;
 }
@@ -185,7 +191,7 @@ function NewLocalComponentDialog({ onClose, onCreate }: {
     if (failure) setError(failure);
     else onClose();
   }}>
-    <label>Name<input autoFocus maxLength={200} value={name} onChange={event => setName(event.target.value)} /></label>
+    <label>Name<input autoFocus data-initial-focus maxLength={200} value={name} onChange={event => setName(event.target.value)} /></label>
     <section className="local-component-ports" aria-label="Ports">
       <div className="local-component-ports__heading">
         <h3>Ports</h3>
@@ -213,7 +219,7 @@ function NewLocalComponentDialog({ onClose, onCreate }: {
     {error && <p role="alert">{error}</p>}
     <div className="circuit-dialog__actions">
       <button type="button" onClick={onClose}>Cancel</button>
-      <button className="primary" disabled={!name.trim()} type="submit">Add to Design</button>
+      <button className="primary" disabled={!name.trim()} type="submit">Create Component</button>
     </div>
   </form>;
 }
@@ -244,12 +250,8 @@ export interface CircuitDialogsProps {
   onCreateConnection: () => boolean;
   onCreateComponent: (name: string, ports: PortFields[]) => string | undefined;
   editable: boolean;
-  canBeginEditing: boolean;
-  editHint?: string;
-  onNewComponent: () => void;
-  onBeginEditing: () => void;
   catalogComponentId?: string;
-  onPlaceComponent: (componentId: string, instanceName?: string) => boolean;
+  onPlaceInstance: (componentId: string, instanceName?: string) => boolean;
   onDecideProposal: (proposalId: string, decision: "accept" | "reject") => void;
   timing: CircuitTimingV1;
   timingAnalysis: CircuitTimingAnalysis;
@@ -349,12 +351,13 @@ export function CircuitDialogs(props: CircuitDialogsProps) {
   }
 
   if (props.dialog === "new-component") {
-    return <CircuitModal onClose={props.onClose} title="New local component">
+    return <CircuitModal onClose={props.onClose} title="Create Component">
       <NewLocalComponentDialog onClose={props.onClose} onCreate={props.onCreateComponent} />
     </CircuitModal>;
   }
 
-  if (props.dialog === "catalog") {
+  if (props.dialog === "catalog" || props.dialog === "place-instance") {
+    const placing = props.dialog === "place-instance";
     const components = props.document?.components ?? [];
     const selected = components.find(component => component.id === selectedComponentId) ?? components[0];
     const name = instanceName.trim();
@@ -362,13 +365,13 @@ export function CircuitDialogs(props: CircuitDialogsProps) {
       ? "Use letters, digits, and underscores. Start with a letter or underscore."
       : name && props.document?.design.instances.some(instance => instance.id === name || instance.label === name)
         ? "An instance with this name already exists." : "";
-    return <CircuitModal onClose={props.onClose} title="Component catalog">
+    return <CircuitModal onClose={props.onClose} title={placing ? "Place Instance" : "Component catalog"}>
       <form className="circuit-dialog__form catalog-dialog" onSubmit={event => {
         event.preventDefault();
-        if (props.editable && selected && !nameError && props.onPlaceComponent(selected.id, name)) props.onClose();
+        if (placing && props.editable && selected && !nameError && props.onPlaceInstance(selected.id, name)) props.onClose();
       }}>
         {selected ? <>
-          <label>Component<select autoFocus value={selected.id} onChange={event => setSelectedComponentId(event.target.value)}>
+          <label>Component<select autoFocus data-initial-focus value={selected.id} onChange={event => setSelectedComponentId(event.target.value)}>
             {components.map(component => <option key={component.id} value={component.id}>{component.label}</option>)}
           </select></label>
           <section aria-label="Component ports">
@@ -384,12 +387,12 @@ export function CircuitDialogs(props: CircuitDialogsProps) {
             <summary>Technical details</summary>
             <p>{selected.parameters.length} parameters · {selected.origin}</p>
             <code>{selected.id}</code>
-            {selected.editable && props.onRenameComponent && <button type="button" onClick={() => {
+            {!placing && selected.editable && props.onRenameComponent && <button type="button" onClick={() => {
               const newName = window.prompt("Component name", selected.label);
               if (newName?.trim()) props.onRenameComponent?.(selected.id, newName);
             }}>Rename</button>}
           </details>
-          {props.editable && <details key={`instance-${selected.id}`}>
+          {placing && <details key={`instance-${selected.id}`}>
             <summary>Instance options</summary>
             <label>Instance name (optional)<input value={instanceName} maxLength={200} placeholder="Automatic name"
               onChange={event => setInstanceName(event.target.value)} aria-invalid={!!nameError}
@@ -397,12 +400,11 @@ export function CircuitDialogs(props: CircuitDialogsProps) {
             {nameError && <p id="catalog-name-error" role="alert">{nameError}</p>}
           </details>}
         </> : <p>No Components are available.</p>}
-        {!props.editable && <p>{props.editHint ?? "Begin editing to add Components."}</p>}
         <div className="circuit-dialog__actions">
-          {props.editable ? <>
-            <button type="button" className={selected ? undefined : "primary"} onClick={props.onNewComponent}>Create local Component</button>
-            {selected && <button className="primary" type="submit" disabled={!!nameError}>Place instance</button>}
-          </> : <button type="button" disabled={!props.canBeginEditing} onClick={props.onBeginEditing}>Begin editing</button>}
+          {placing && <>
+            <button type="button" onClick={props.onClose}>Cancel</button>
+            <button className="primary" type="submit" disabled={!props.editable || !selected || !!nameError}>Place Instance</button>
+          </>}
         </div>
       </form>
     </CircuitModal>;

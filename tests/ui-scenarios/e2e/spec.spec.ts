@@ -956,7 +956,7 @@ test("explicit port ranges preserve invalid drafts and preview containers span t
   expect((await stack.snapshot()).source_revision_hash).toBe(previewRevision);
 });
 
-for (const theme of ["clean", "obsidian"] as const) test(`direct internal Design creation is separate from top-level Designs (${theme})`, async ({ page, stack }) => {
+for (const theme of ["clean", "obsidian"] as const) test(`@component-topology Circuit topology appears inside its Component (${theme})`, async ({ page, stack }) => {
   await newSpec(page, stack);
   await stack.commit([{ type: "create_entity", kind: "component", name: "Module" }]);
   let saved = await stack.snapshot();
@@ -994,13 +994,16 @@ for (const theme of ["clean", "obsidian"] as const) test(`direct internal Design
   expect(saved.entry_designs).toHaveLength(0);
   expect(saved.entity_sections[0].usage).toBe("reference");
   await expect(section).toContainText("excluded from implementation");
-  const internal = page.locator(`#design-${saved.designs[0].ref.entity_id.replaceAll("_", "-")}`);
-  await expect(internal).toContainText("Internal Design");
+  const designAnchor = `design-${saved.designs[0].ref.entity_id.replaceAll("_", "-")}`;
+  const internal = section.locator(`#${designAnchor}`);
+  await expect(internal.getByRole("heading", { name: "Circuit topology", exact: true })).toBeVisible();
+  await expect(page.locator(`.spec-toc a[href="#${designAnchor}"]`)).toHaveCount(0);
   await expect(page.locator("#designs")).toContainText("Top-level Designs");
   await expect(page.getByRole("combobox", { name: "Internal Design", exact: true })).toHaveCount(0);
   await page.screenshot({ path: `${stack.directory}/internal-${theme}.png`, fullPage: true });
   await openSpec(page, stack);
   expect((await stack.snapshot()).component_compositions).toHaveLength(1);
+  await expect(internal).toBeVisible();
 });
 
 test("top-level interface and instance parameter mappings survive circuit saves @spec-editor-actions", async ({ page, stack }) => {
@@ -1055,14 +1058,14 @@ test("top-level interface and instance parameter mappings survive circuit saves 
   await expect(section).toContainText("DATA_WIDTH-1:0");
 });
 
-test("edits Component ports shared with Circuit Designer @spec-editor-actions", async ({ page, stack }) => {
+test("@component-topology edits Component ports shared with Circuit Designer @spec-editor-actions", async ({ page, stack }) => {
   await stack.start("circuit"); await stack.start("circuit-ui");
   await newSpec(page, stack);
   const section = await addComponent(page, stack);
   const ref = (await stack.snapshot()).components[0].ref;
   const internalId = "design_boundary_impl";
   await stack.commit([{ type: "create_internal_design", component: ref, design_id: internalId, name: "Boundary implementation" }]);
-  await expect(section.getByText("These ports are shared with the assigned Design.")).toBeVisible();
+  await expect(section.getByText("These ports also appear on the circuit boundary.")).toBeVisible();
   await expect(section.getByRole("link", { name: "Boundary implementation", exact: true })).toHaveCount(0);
   await expect(section.getByRole("button", { name: "Edit boundary ports in Circuit Designer", exact: true })).toHaveCount(0);
   const internal = page.locator(`[data-source-target-id="${internalId}"]`);
@@ -1114,7 +1117,7 @@ test("edits Component ports shared with Circuit Designer @spec-editor-actions", 
   expect((await stack.snapshot()).components[0].ports.map((port: any) => port.name)).toEqual(["from_spec"]);
 });
 
-test("deletes the internal Design of a Component with ad-hoc wires @spec-editor-actions", async ({ page, stack }) => {
+test("@component-topology deletes the internal Design of a Component with ad-hoc wires @spec-editor-actions", async ({ page, stack }) => {
   await newSpec(page, stack);
   const section = await addComponent(page, stack);
   const component = (await stack.snapshot()).components[0];
@@ -1143,7 +1146,7 @@ test("deletes the internal Design of a Component with ad-hoc wires @spec-editor-
     expect(confirmation.message()).toContain("Component and ports are kept");
     await confirmation.accept();
   });
-  await menu.getByRole("menuitem", { name: "Delete Design", exact: true }).click();
+  await menu.getByRole("menuitem", { name: "Delete circuit topology", exact: true }).click();
   await expect(internal).toHaveCount(0);
   await expect(section.getByRole("rowheader", { name: "enable", exact: true })).toBeVisible();
   await openSpec(page, stack);
@@ -1229,7 +1232,7 @@ test("renames a connected instance and preserves a stale draft @spec-editor-acti
   expect(reopened.connections[0].port_endpoints[0]).toMatchObject({ instance_name: "rx", port_name: "a" });
 });
 
-for (const theme of ["clean", "obsidian"] as const) test(`Close Spec releases linked editing and banners remain readable (${theme})`, async ({ page, browser, stack }) => {
+for (const theme of ["clean", "obsidian"] as const) test(`@component-topology Close Spec releases linked editing and banners remain readable (${theme})`, async ({ page, browser, stack }) => {
   await stack.start("circuit"); await stack.start("circuit-ui");
   await newSpec(page, stack);
   await stack.commit([{ type: "create_entity", kind: "design", name: "Shared system" }]);
@@ -1241,9 +1244,14 @@ for (const theme of ["clean", "obsidian"] as const) test(`Close Spec releases li
   await circuit.getByRole("menuitem", { name: "Edit", exact: true }).click();
   await circuit.getByRole("menuitem", { name: "Begin editing", exact: true }).click();
   await circuit.getByRole("menuitem", { name: "Components", exact: true }).click();
-  await circuit.getByRole("menuitem", { name: "New local component", exact: true }).click();
-  await circuit.getByLabel("Name", { exact: true }).fill("Private child");
-  await circuit.getByRole("button", { name: "Add to Design", exact: true }).click();
+  await circuit.getByRole("menuitem", { name: "Create Component", exact: true }).click();
+  const create = circuit.getByRole("dialog", { name: "Create Component", exact: true });
+  await create.getByLabel("Name", { exact: true }).fill("Private child");
+  await create.getByRole("button", { name: "Create Component", exact: true }).click();
+  await circuit.getByRole("button", { name: "Place Instance", exact: true }).click();
+  const place = circuit.getByRole("dialog", { name: "Place Instance", exact: true });
+  await place.getByRole("combobox", { name: "Component", exact: true }).selectOption({ label: "Private child" });
+  await place.getByRole("button", { name: "Place Instance", exact: true }).click();
   await expect(circuit.locator(".react-flow__node")).toHaveCount(1);
   const otherContext = await browser.newContext(); const other = await otherContext.newPage();
   try {

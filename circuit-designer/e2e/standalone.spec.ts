@@ -9,6 +9,33 @@ import { createDefaultCircuitDesignerPreferences, simpleDocumentFixture } from "
 const registry = resolveConfig(process.env.SPEC2GDS_TEST_SERVICE_CONFIG);
 const circuitApiUrl = endpointUrl(registry.circuit_designer.service, registry.public_host, { local: true });
 
+
+const createDefinitionDialog = (page: Page) => page.getByRole("dialog", { name: "Create Component", exact: true });
+
+async function createDefinition(page: Page, name: string, ports: Array<"input" | "output"> = []) {
+  await menuAction(page, "Components", "Create Component");
+  const dialog = createDefinitionDialog(page);
+  await dialog.getByLabel("Name", { exact: true }).fill(name);
+  for (const direction of ports) {
+    await dialog.getByRole("button", { name: "Add port", exact: true }).click();
+    const row = dialog.getByRole("group", { name: /^Port \d+$/ }).last();
+    await row.getByLabel("Port name").fill(direction);
+    await row.getByLabel("Direction").selectOption(direction);
+  }
+  await dialog.getByRole("button", { name: "Create Component", exact: true }).click();
+}
+
+async function submitPlacement(page: Page, component: string) {
+  const dialog = page.getByRole("dialog", { name: "Place Instance", exact: true });
+  await dialog.getByRole("combobox", { name: "Component", exact: true }).selectOption({ label: component });
+  await dialog.getByRole("button", { name: "Place Instance", exact: true }).click();
+}
+
+async function placeDefinition(page: Page, component: string) {
+  await menuAction(page, "Instances", "Place Instance");
+  await submitPlacement(page, component);
+}
+
 test("extends one net by connected-pin drag and dialog with local recovery", async ({ page, request }) => {
   const document = simpleDocumentFixture();
   document.document_id = `fanout_${Date.now()}`;
@@ -321,7 +348,7 @@ test("fits loaded circuits in both themes and saves the accepted Arrange geometr
   }
 });
 
-test("places named instances with local duplicate validation and preserves numbered labels", async ({ page, request }, testInfo) => {
+test("@component-topology places named instances with local duplicate validation and preserves numbered labels", async ({ page, request }, testInfo) => {
   const document = stackedCircuitFixture();
   document.components[1].label = "Enabled eight-bit register";
   document.design.instances[1].label = "enabled_eight_bit_register_12";
@@ -329,29 +356,31 @@ test("places named instances with local duplicate validation and preserves numbe
   await page.goto(`/?document_id=${document.document_id}`);
   const node = page.locator('.react-flow__node[data-id="consumer_0"]');
   await expect(node.locator(".cd-node__title")).toHaveCount(1);
-  await expect(node.locator(".cd-node__component-name")).toHaveText("Enabled eight-bit register");
+  await expect(node.locator(".cd-node__component-name")).toHaveText("enabled_eight_bit_register_12");
   await expect(node.locator(".cd-node__eyebrow, .cd-node__instance-suffix")).toHaveCount(0);
   await node.locator(".cd-node__title").focus();
   await expect(node.locator(".cd-node__title")).toHaveAttribute("title", /Instance enabled_eight_bit_register_12/);
   await expect(node.locator(".cd-node__name-tooltip")).toBeVisible();
   await expect(node.locator(".cd-node__name-tooltip")).toContainText("Enabled eight-bit register · Instance enabled_eight_bit_register_12");
   await menuAction(page, "Edit", "Begin editing");
-  await menuAction(page, "Components", "Component catalog");
-  await page.locator(".catalog-list").getByRole("button", { name: /Enabled eight-bit register/ }).click();
+  await menuAction(page, "Instances", "Place Instance");
+  await page.getByRole("combobox", { name: "Component", exact: true }).selectOption({ label: "Enabled eight-bit register" });
+  await page.getByText("Instance options", { exact: true }).click();
   const name = page.getByLabel("Instance name (optional)", { exact: true });
   await name.fill("enabled_eight_bit_register_12");
   await expect(page.getByRole("dialog").getByRole("alert")).toContainText("already exists");
-  await expect(page.getByRole("button", { name: "Place instance", exact: true })).toBeDisabled();
+  const placement = page.getByRole("dialog", { name: "Place Instance", exact: true });
+  await expect(placement.getByRole("button", { name: "Place Instance", exact: true })).toBeDisabled();
   await name.fill("u_lane4");
-  await page.getByRole("button", { name: "Place instance", exact: true }).click();
+  await placement.getByRole("button", { name: "Place Instance", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(page.locator('.react-flow__node[data-id="u_lane4"] .cd-node__component-name')).toHaveText("Enabled eight-bit register");
+  await expect(page.locator('.react-flow__node[data-id="u_lane4"] .cd-node__title')).toHaveAttribute("title", "Enabled eight-bit register · Instance u_lane4");
   await page.getByRole("button", { name: "Save to Spec", exact: true }).click();
   await expect(page.locator(".notice")).toContainText("Changes saved to the source");
   const saved = await (await request.get(`${circuitApiUrl}/documents/${document.document_id}`)).json();
   expect(saved.document.design.instances.at(-1)).toMatchObject({ id: "u_lane4", label: "u_lane4", component_id: document.components[1].id });
   await page.reload();
-  await expect(page.locator('.react-flow__node[data-id="u_lane4"] .cd-node__component-name')).toHaveText("Enabled eight-bit register");
+  await expect(page.locator('.react-flow__node[data-id="u_lane4"] .cd-node__component-name')).toHaveText("u_lane4");
   await expect(page.locator('.react-flow__node[data-id="consumer_0"]')).toBeInViewport({ ratio: 0.999999 });
   await expect(page.locator('.cd-node__port-label[aria-label="shared_clock"]')).toBeInViewport({ ratio: 0.999999 });
   await page.screenshot({ path: testInfo.outputPath("named-instances.png") });
@@ -385,7 +414,7 @@ test("places two distinct cycle markers through the UI and retains them after sa
   await page.screenshot({ path: testInfo.outputPath("two-cycle-markers.png") });
 });
 
-test("ignores an Arrange result after another draft edit", async ({ page, request }) => {
+test("@component-topology ignores an Arrange result after another draft edit", async ({ page, request }) => {
   await page.addInitScript(() => {
     const NativeWorker = window.Worker;
     window.Worker = class extends NativeWorker {
@@ -412,12 +441,11 @@ test("ignores an Arrange result after another draft edit", async ({ page, reques
   await menuAction(page, "Edit", "Begin editing");
   await menuAction(page, "Route", "Arrange and route all");
   await expect.poll(() => page.evaluate(() => !!(window as Window & { releaseArrange?: () => void }).releaseArrange)).toBe(true);
-  await menuAction(page, "Components", "New local component");
-  await page.getByLabel("Name", { exact: true }).fill("Late edit");
-  await page.getByRole("button", { name: "Add to Design", exact: true }).click();
+  await createDefinition(page, "Late edit");
+  await placeDefinition(page, "Late edit");
   await expect(viewport).toHaveAttribute("style", manualViewport!);
   await page.evaluate(() => (window as Window & { releaseArrange?: () => void }).releaseArrange!());
-  await expect(page.locator(".notice")).toContainText("Local Component and first instance created");
+  await expect(page.locator(".notice")).toContainText("Placed Late edit");
   await expect(viewport).toHaveAttribute("style", manualViewport!);
   await page.getByRole("button", { name: "Save to Spec", exact: true }).click();
   await expect(page.locator(".notice")).toContainText("Changes saved to the source");
@@ -427,7 +455,7 @@ test("ignores an Arrange result after another draft edit", async ({ page, reques
   expect(saved.document.layout.instance_geometry.consumer_0.x).toBe(80);
 });
 
-test("uses a compact menubar and the reclaimed full-width canvas", async ({ page }) => {
+test("@component-topology uses a compact menubar and the reclaimed full-width canvas", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByTestId("circuit-canvas")).toBeVisible();
   const appBox = await page.locator(".cd-app").boundingBox();
@@ -439,7 +467,7 @@ test("uses a compact menubar and the reclaimed full-width canvas", async ({ page
   await expect(page.locator(".library")).toHaveCount(0);
   await expect(page.locator(".canvas-action-bar")).toHaveCount(0);
   await expect(page.getByRole("region", { name: "Inspector", exact: true, includeHidden: true })).toBeHidden();
-  for (const name of ["File", "Edit", "Components", "Selection", "Connect", "Route", "Timing", "View", "Tools", "Help"]) {
+  for (const name of ["File", "Edit", "Components", "Instances", "Selection", "Connect", "Route", "Timing", "View", "Tools", "Help"]) {
     await expect(page.getByRole("menuitem", { name, exact: true })).toBeVisible();
   }
   await page.getByRole("menuitem", { name: "Connect", exact: true }).click();
@@ -487,7 +515,7 @@ test("supports keyboard navigation, nested submenus, dismissal, and focus restor
   await expect(tools).toBeFocused();
 });
 
-test("launches former sidebar and action-strip workflows from menus", async ({ page }) => {
+test("@component-topology launches former sidebar and action-strip workflows from menus", async ({ page }) => {
   await page.goto("/");
   await menuAction(page, "Components", "Component catalog");
   await expect(page.getByRole("dialog", { name: "Component catalog" })).toBeVisible();
@@ -495,12 +523,10 @@ test("launches former sidebar and action-strip workflows from menus", async ({ p
 
   await menuAction(page, "Edit", "Begin editing");
   await expect(page.locator(".document-status")).toContainText("Editing · No changes");
-  await menuAction(page, "Components", "New local component");
-  await page.getByLabel("Name", { exact: true }).fill("Producer");
-  await page.getByRole("button", { name: "Add to Design" }).click();
-  await menuAction(page, "Components", "New local component");
-  await page.getByLabel("Name", { exact: true }).fill("Consumer");
-  await page.getByRole("button", { name: "Add to Design" }).click();
+  await createDefinition(page, "Producer", ["input", "output"]);
+  await placeDefinition(page, "Producer");
+  await createDefinition(page, "Consumer", ["input", "output"]);
+  await placeDefinition(page, "Consumer");
 
   await menuAction(page, "Selection", /Select all/);
   await page.getByRole("menuitem", { name: "View", exact: true }).click();
@@ -522,7 +548,7 @@ test("launches former sidebar and action-strip workflows from menus", async ({ p
   await expect(page.locator(".notice")).toContainText("Created net");
 });
 
-test("edits a writable specification binding and saves it through source preview and commit", async ({ page, request }) => {
+test("@component-topology edits a writable specification binding and saves it through source preview and commit", async ({ page, request }) => {
   sourceProviderCalls = [];
   const document = simpleDocumentFixture();
   const uniqueId = `source_roundtrip_${Date.now()}`;
@@ -566,12 +592,12 @@ test("edits a writable specification binding and saves it through source preview
     throw new Error("No empty canvas point is visible.");
   });
   await pane.click({ button: "right", position: emptyPoint });
-  const createLocal = page.getByRole("menuitem", { name: "New local component…", exact: true });
+  const createLocal = page.getByRole("menuitem", { name: "Create Component…", exact: true });
   await expect(createLocal).toBeEnabled();
   await createLocal.click();
   await page.getByLabel("Name", { exact: true }).fill("spec_block");
   await expect(page.getByText("VLNV: spec2gds.local:work:spec_block:1.0")).not.toBeVisible();
-  await page.getByRole("button", { name: "Add to Design" }).click();
+  await createDefinitionDialog(page).getByRole("button", { name: "Create Component", exact: true }).click();
 
   const save = page.getByRole("button", { name: "Save to Spec", exact: true });
   await expect(save).toBeVisible();
@@ -681,7 +707,7 @@ test("saves shortcuts and Inspector visibility in the browser", async ({ page, r
   expect(await (await request.get(`${circuitApiUrl}/preferences`)).json()).toEqual(defaults);
 });
 
-test("pans with left drag while Shift+left-drag remains selection gesture", async ({ page }) => {
+test("@component-topology pans with left drag while Shift+left-drag remains selection gesture", async ({ page }) => {
   await page.goto("/");
   const pane = page.locator(".react-flow__pane");
   const viewport = page.locator(".react-flow__viewport");
@@ -705,9 +731,8 @@ test("pans with left drag while Shift+left-drag remains selection gesture", asyn
 
   await menuAction(page, "Edit", "Begin editing");
   await expect(page.locator(".document-status")).toContainText("Editing · No changes");
-  await menuAction(page, "Components", "New local component");
-  await page.getByLabel("Name", { exact: true }).fill("Marquee target");
-  await page.getByRole("button", { name: "Add to Design" }).click();
+  await createDefinition(page, "Marquee target");
+  await placeDefinition(page, "Marquee target");
   const node = page.locator(".react-flow__node").first();
   await expect(node).toBeVisible();
   const nodeBounds = await node.boundingBox();
@@ -721,12 +746,11 @@ test("pans with left drag while Shift+left-drag remains selection gesture", asyn
   await expect(node).toHaveClass(/selected/);
 });
 
-test("keeps controlled component selection stable after click and Escape", async ({ page }) => {
+test("@component-topology keeps controlled component selection stable after click and Escape", async ({ page }) => {
   await page.goto("/");
   await menuAction(page, "Edit", "Begin editing");
-  await menuAction(page, "Components", "New local component");
-  await page.getByLabel("Name", { exact: true }).fill("Stable selection");
-  await page.getByRole("button", { name: "Add to Design" }).click();
+  await createDefinition(page, "Stable selection");
+  await placeDefinition(page, "Stable selection");
   const node = page.locator(".react-flow__node[data-id='stable_selection']");
   await expect(node).toHaveClass(/selected/);
 
@@ -751,7 +775,7 @@ test("keeps controlled component selection stable after click and Escape", async
   expect(changesAfterClick).toBe(0);
 });
 
-test("opens clamped semantic context menus from pointer and keyboard", async ({ page }) => {
+test("@component-topology opens clamped semantic context menus from pointer and keyboard", async ({ page }) => {
   await page.goto("/");
   const pane = page.locator(".react-flow__pane");
   const paneBounds = await pane.boundingBox();
@@ -774,21 +798,28 @@ test("opens clamped semantic context menus from pointer and keyboard", async ({ 
   await expect(contextMenu).toHaveCount(0);
 
   await menuAction(page, "Edit", "Begin editing");
+  await createDefinition(page, "Pointer block", ["input", "output"]);
+  await expect(page.locator(".react-flow__node")).toHaveCount(0);
   const createPoint = { x: 420, y: 280 };
+  const viewportTransform = await page.locator(".react-flow__viewport").evaluate(element => {
+    const matrix = new DOMMatrix(getComputedStyle(element).transform);
+    return { x: matrix.e, y: matrix.f, zoom: matrix.a };
+  });
   await pane.click({ button: "right", position: createPoint });
-  await page.getByRole("menuitem", { name: "New local component…", exact: true }).click();
-  await page.getByLabel("Name", { exact: true }).fill("Pointer block");
-  await page.getByRole("button", { name: "Add to Design" }).click();
+  await page.getByRole("menuitem", { name: "Place Instance here…", exact: true }).click();
+  await submitPlacement(page, "Pointer block");
   const node = page.locator(".react-flow__node[data-id='pointer_block']");
   await expect(node).toBeVisible();
-  const nodeBounds = await node.boundingBox();
-  expect(nodeBounds).not.toBeNull();
-  expect(Math.abs(nodeBounds!.x + nodeBounds!.width / 2 - (paneBounds!.x + createPoint.x))).toBeLessThanOrEqual(25);
-  expect(Math.abs(nodeBounds!.y + nodeBounds!.height / 2 - (paneBounds!.y + createPoint.y))).toBeLessThanOrEqual(25);
+  const center = await node.evaluate((element: HTMLElement) => {
+    const matrix = new DOMMatrix(getComputedStyle(element).transform);
+    return { x: matrix.e + element.offsetWidth / 2, y: matrix.f + element.offsetHeight / 2 };
+  });
+  expect(Math.abs(center.x - (createPoint.x - viewportTransform.x) / viewportTransform.zoom)).toBeLessThanOrEqual(10.5);
+  expect(Math.abs(center.y - (createPoint.y - viewportTransform.y) / viewportTransform.zoom)).toBeLessThanOrEqual(10.5);
 
   await node.click({ button: "right" });
   await expect(node).toHaveClass(/selected/);
-  await expect(page.getByRole("menuitem", { name: "Open selected child design", exact: true })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Open Component", exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
   await node.focus();
   await page.keyboard.press("Shift+F10");
@@ -803,9 +834,8 @@ test("opens clamped semantic context menus from pointer and keyboard", async ({ 
   await expect(page.getByLabel("From port")).toHaveValue("pointer_block:input");
   await page.getByRole("button", { name: "Close" }).click();
 
-  await menuAction(page, "Components", "New local component");
-  await page.getByLabel("Name", { exact: true }).fill("Context sink");
-  await page.getByRole("button", { name: "Add to Design" }).click();
+  await createDefinition(page, "Context sink", ["input"]);
+  await placeDefinition(page, "Context sink");
   await menuAction(page, "Connect", "New connection");
   await page.getByLabel("From port").selectOption("pointer_block:output");
   await page.getByLabel("To port").selectOption("context_sink:input");
@@ -880,12 +910,11 @@ test("keeps right-drag panning without opening a context menu", async ({ page, r
   await expect(page.getByRole("menu", { name: "Circuit context menu" })).toBeVisible();
 });
 
-test("downloads and reopens a portable circuit file from File commands", async ({ page }) => {
+test("@component-topology downloads and reopens a portable circuit file from File commands", async ({ page }) => {
   await page.goto("/");
   await menuAction(page, "Edit", "Begin editing");
-  await menuAction(page, "Components", "New local component");
-  await page.getByLabel("Name", { exact: true }).fill("Inspection block");
-  await page.getByRole("button", { name: "Add to Design" }).click();
+  await createDefinition(page, "Inspection block");
+  await placeDefinition(page, "Inspection block");
 
   const downloadPromise = page.waitForEvent("download");
   await menuAction(page, "File", /Save changes/);
@@ -908,12 +937,11 @@ test("downloads and reopens a portable circuit file from File commands", async (
   await expect(page.locator(".notice")).toContainText("Untitled circuit");
 });
 
-test("exports the visible canvas layout consistently to SVG and PNG", async ({ page }) => {
+test("@component-topology exports the visible canvas layout consistently to SVG and PNG", async ({ page }) => {
   await page.goto("/");
   await menuAction(page, "Edit", "Begin editing");
-  await menuAction(page, "Components", "New local component");
-  await page.getByLabel("Name", { exact: true }).fill("Visual export");
-  await page.getByRole("button", { name: "Add to Design" }).click();
+  await createDefinition(page, "Visual export", ["input", "output"]);
+  await placeDefinition(page, "Visual export");
   const node = page.locator(".react-flow__node[data-id='visual_export']");
   await expect(node).toBeVisible();
   const nodeTransform = await node.evaluate((element) => (element as HTMLElement).style.transform);
@@ -941,8 +969,8 @@ test("exports the visible canvas layout consistently to SVG and PNG", async ({ p
   expect(svg).toContain('data-terminal-id="visual_export:output"');
   const exportedNode = svg.match(/<g data-instance-id="visual_export">[\s\S]*?<\/g>/)![0];
   expect(exportedNode.match(/class="component-label"/g)).toHaveLength(1);
-  expect(exportedNode).toContain(">Visual export</text>");
-  expect(exportedNode).not.toContain(">visual_export</text>");
+  expect(exportedNode).toContain(">visual_export</text>");
+  expect(exportedNode).toContain("Visual export · Instance visual_export");
   await menuAction(page, "View", "Zoom out");
   await menuAction(page, "View", "Zoom out");
   const zoomedSvgDownload = page.waitForEvent("download");
@@ -1028,7 +1056,7 @@ test("toggles visual theme via quick toggle and preferences page", async ({ page
   await expect(page.locator(".cd-app")).toHaveAttribute("data-theme", "blueprint-slate");
 });
 
-test("captures Circuit Designer visual baselines across canvas, menus, dialogs, and viewports", async ({ page }) => {
+test("@component-topology captures Circuit Designer visual baselines across canvas, menus, dialogs, and viewports", async ({ page }) => {
   const outputDir = process.env.UI_BASELINE_DIR || test.info().outputPath("visual-baselines");
   mkdirSync(outputDir, { recursive: true });
   const saveBaseline = async (filename: string) => {
@@ -1039,9 +1067,8 @@ test("captures Circuit Designer visual baselines across canvas, menus, dialogs, 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   await menuAction(page, "Edit", "Begin editing");
-  await menuAction(page, "Components", "New local component");
-  await page.getByLabel("Name", { exact: true }).fill("Baseline block");
-  await page.getByRole("button", { name: "Add to Design" }).click();
+  await createDefinition(page, "Baseline block");
+  await placeDefinition(page, "Baseline block");
   await expect(page.locator(".react-flow__node")).toHaveCount(1);
   await saveBaseline("circuit_designer_blueprint_slate_1440x900.png");
 
