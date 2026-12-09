@@ -134,7 +134,7 @@ test("prevents multiple drivers and out-of-bounds slices before submission witho
   await page.getByLabel("Net label", { exact: true }).fill("invalid_drivers");
   await page.getByLabel("From port", { exact: true }).selectOption("producer_0:data");
   await page.getByLabel("To port", { exact: true }).selectOption("producer_1:data");
-  await expect(page.getByRole("status", { name: "Connection guidance" })).toContainText(/source|driver/i);
+  await expect(page.getByRole("status", { name: "Connection guidance" })).toContainText(/driving port/i);
   await expect(page.getByRole("button", { name: "Connect", exact: true })).toBeDisabled();
   await expect(page.getByLabel("Net label", { exact: true })).toHaveValue("invalid_drivers");
   await page.getByLabel("To port", { exact: true }).selectOption("consumer_0:data");
