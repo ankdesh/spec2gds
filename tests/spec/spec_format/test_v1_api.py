@@ -67,17 +67,149 @@ def test_component_deletion_reports_remaining_dependencies(tmp_path, monkeypatch
     assert blocked.value.status_code == 422
     assert blocked.value.detail["diagnostics"] == [
         'Cannot delete Component. Instance "u0" in Design "Stale System" uses it.',
-        'Cannot delete Component. Internal Design "Implementation" is assigned to it.',
         'Cannot delete Component. Spec narrative block "Integration note" (integration_note) refers to it.',
     ]
     assert path.read_bytes() == before
 
     deleted = edit(linked, delete,
                    {"type": "delete_instance", "design": design, "instance_name": "u0"},
-                   {"type": "clear_internal_design", "component": ref},
                    {"type": "delete_narrative_block", "block_id": "integration_note"})
     assert deleted["components"] == []
-    assert len(deleted["designs"]) == 2
+    assert [item["ref"] for item in deleted["designs"]] == [design]
+    assert deleted["component_compositions"] == []
+
+
+def test_delete_component_removes_owned_internal_design_unless_externally_used(tmp_path, monkeypatch) -> None:
+    from spec2gds.spec.spec_format.circuit_layouts import (
+        DesignCircuitLayoutV1,
+        layout_path,
+        upsert_design_layout,
+    )
+    from spec2gds.spec.spec_format.circuit_timings import (
+        DesignCircuitTimingV1,
+        timing_path,
+        upsert_design_timing,
+    )
+    from spec2gds.spec.spec_format.sections import SECTION_INDEX_PATH
+
+    monkeypatch.setenv("SPEC_EDITOR_STATE_ROOT", str(tmp_path / "state"))
+    api = direct_api_endpoints(create_app(spec_root=tmp_path))
+    path = tmp_path / "delete-composite.spec"
+    snapshot = api["create_document"](CreateDocumentRequest(path=str(path)))
+
+    def edit(base, *operations):
+        return api["transaction"](TransactionRequest(
+            expected_source_revision_hash=base["source_revision_hash"], operations=list(operations),
+        ))["snapshot"]
+
+    wire = {"name": "clk", "family": "wire", "direction": "in"}
+    created = edit(snapshot,
+                   {"type": "create_entity", "kind": "component", "name": "Leaf"},
+                   {"type": "create_entity", "kind": "component", "name": "Parent"},
+                   {"type": "create_entity", "kind": "component", "name": "Outer"})
+    leaf, parent, outer = created["components"]
+    saved = edit(created,
+                 {"type": "add_component_port", "component": leaf["ref"], "port": wire},
+                 {"type": "add_component_port", "component": parent["ref"], "port": wire},
+                 {"type": "upsert_entity_section", "parent": parent["ref"], "section_type": "sv",
+                  "payload": {"content": "// Reference implementation"}},
+                 {"type": "create_internal_design", "component": parent["ref"], "design_id": "parent_impl",
+                  "name": "Parent internal Design", "sv_disposition": "retain_reference"},
+                 {"type": "create_internal_design", "component": outer["ref"], "design_id": "outer_impl",
+                  "name": "Outer internal Design"})
+    parent_impl = next(item["ref"] for item in saved["designs"] if item["ref"]["entity_id"] == "parent_impl")
+    outer_impl = next(item["ref"] for item in saved["designs"] if item["ref"]["entity_id"] == "outer_impl")
+    saved = edit(saved,
+                 {"type": "upsert_instance", "design": parent_impl,
+                  "instance": {"name": "u_leaf", "component_vlnv": leaf["vlnv"]}},
+                 {"type": "upsert_connection", "design": parent_impl,
+                  "connection": {"name": "net_clk", "kind": "ad_hoc",
+                                 "port_endpoints": [{"instance_name": "u_leaf", "port_name": "clk"}],
+                                 "external_ports": [{"port_name": "clk"}]}},
+                 {"type": "upsert_instance", "design": outer_impl,
+                  "instance": {"name": "u_parent", "component_vlnv": parent["vlnv"]}})
+
+    parent_impl_ref = EntityRef.model_validate(parent_impl)
+    package = SpecRevision.load(path).to_package()
+    upsert_design_layout(package, DesignCircuitLayoutV1(design=parent_impl_ref))
+    upsert_design_timing(package, DesignCircuitTimingV1(design=parent_impl_ref))
+    package.save(path)
+    seeded = api["open_document"](OpenDocumentRequest(path=str(path)))
+
+    # Parent cannot be deleted while an external design (Outer internal Design) uses it,
+    # and the diagnostic must not blame Parent's own internal Design.
+    before = path.read_bytes()
+    with pytest.raises(fastapi.HTTPException) as blocked_parent:
+        edit(seeded, {"type": "delete_document", "ref": parent["ref"]})
+    assert blocked_parent.value.status_code == 422
+    assert blocked_parent.value.detail["diagnostics"] == [
+        'Cannot delete Component. Instance "u_parent" in Design "Outer internal Design" uses it.',
+    ]
+    assert path.read_bytes() == before
+
+    # Leaf cannot be deleted while Parent's internal Design uses it (external to Leaf).
+    with pytest.raises(fastapi.HTTPException) as blocked_leaf:
+        edit(seeded, {"type": "delete_document", "ref": leaf["ref"]})
+    assert blocked_leaf.value.status_code == 422
+    assert blocked_leaf.value.detail["diagnostics"] == [
+        'Cannot delete Component. Instance "u_leaf" in Design "Parent internal Design" uses it.',
+    ]
+
+    # Deleting Outer succeeds without deleting Outer's internal Design first, removing Outer and outer_impl
+    # while leaving Parent and Leaf intact.
+    after_outer = edit(seeded, {"type": "delete_document", "ref": outer["ref"]})
+    assert {item["ref"]["entity_id"] for item in after_outer["components"]} == {leaf["ref"]["entity_id"], parent["ref"]["entity_id"]}
+    assert [item["ref"]["entity_id"] for item in after_outer["designs"]] == ["parent_impl"]
+
+    # Deleting Parent now succeeds directly, removing Parent, its reference SV, parent_impl, and its annotations.
+    after_parent = edit(after_outer, {"type": "delete_document", "ref": parent["ref"]})
+    assert [item["ref"] for item in after_parent["components"]] == [leaf["ref"]]
+    assert after_parent["designs"] == []
+    assert after_parent["component_compositions"] == []
+    assert after_parent["entity_sections"] == []
+    reopened = SpecRevision.load(path).to_package()
+    assert {layout_path("parent_impl"), timing_path("parent_impl"), SECTION_INDEX_PATH}.isdisjoint(reopened.files)
+
+    # Deleting Leaf now succeeds too.
+    after_leaf = edit(after_parent, {"type": "delete_document", "ref": leaf["ref"]})
+    assert after_leaf["components"] == []
+
+    # Narrative links to the owned internal Design still block deletion cleanly until removed.
+    noted = edit(after_leaf, {"type": "create_entity", "kind": "component", "name": "Noted"})
+    noted_comp = noted["components"][0]["ref"]
+    noted = edit(noted, {"type": "create_internal_design", "component": noted_comp, "design_id": "noted_impl", "name": "Noted impl"})
+    noted_impl = noted["designs"][0]["ref"]
+    noted = edit(noted, {"type": "upsert_narrative_block", "block": {
+        "block_id": "impl_note", "type": "paragraph", "text": "Internal design note",
+        "inlines": [{"type": "link", "text": "Noted impl", "entity_ref": noted_impl}],
+    }})
+    with pytest.raises(fastapi.HTTPException) as blocked_note:
+        edit(noted, {"type": "delete_document", "ref": noted_comp})
+    assert blocked_note.value.status_code == 422
+    assert blocked_note.value.detail["diagnostics"] == [
+        'Cannot delete Component. Spec narrative block "Internal design note" (impl_note) refers to it.',
+    ]
+    cleared_note = edit(noted, {"type": "delete_document", "ref": noted_comp},
+                        {"type": "delete_narrative_block", "block_id": "impl_note"})
+    assert cleared_note["components"] == []
+    assert cleared_note["designs"] == []
+
+    # Deleting both a Component and its internal Design in the same transaction, or detaching first, also works.
+    pair = edit(cleared_note,
+                {"type": "create_entity", "kind": "component", "name": "Temp"},
+                {"type": "create_entity", "kind": "component", "name": "Detached"})
+    temp_comp, detached_comp = pair["components"]
+    pair = edit(pair,
+                {"type": "create_internal_design", "component": temp_comp["ref"], "design_id": "temp_impl", "name": "Temp impl"},
+                {"type": "create_internal_design", "component": detached_comp["ref"], "design_id": "detached_impl", "name": "Detached impl"})
+    temp_impl = next(item["ref"] for item in pair["designs"] if item["ref"]["entity_id"] == "temp_impl")
+    final = edit(pair,
+                 {"type": "delete_document", "ref": temp_comp["ref"]},
+                 {"type": "delete_document", "ref": temp_impl},
+                 {"type": "clear_internal_design", "component": detached_comp["ref"]},
+                 {"type": "delete_document", "ref": detached_comp["ref"]})
+    assert final["components"] == []
+    assert [item["ref"]["entity_id"] for item in final["designs"]] == ["detached_impl"]
 
 
 @pytest.mark.parametrize("internal", [True, False], ids=["internal", "entry"])

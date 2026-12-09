@@ -471,16 +471,33 @@ class SpecEditTransaction:
         package = revision.to_package()
         created_sv_owners: set[EntityRef] = set()
         deleted_components: dict[EntityRef, str] = {}
+        cascade_deleted_designs: set[EntityRef] = set()
+        pending_cascade_deletes: set[EntityRef] = set()
         try:
             for operation in self.operations:
-                if isinstance(operation, DeleteDocument) and operation.ref.entity_kind == "component":
-                    _assert_local(package, operation.ref)
-                    deleted_components[operation.ref] = _component_vlnv(package, operation.ref)
+                if isinstance(operation, DeleteDocument):
+                    if operation.ref.entity_kind == "component":
+                        _assert_local(package, operation.ref)
+                        deleted_components[operation.ref] = _component_vlnv(package, operation.ref)
+                        owned_designs = tuple(
+                            assignment.internal_design
+                            for assignment in package.manifest.component_compositions
+                            if assignment.component == operation.ref
+                        )
+                        cascade_deleted_designs.update(owned_designs)
+                        pending_cascade_deletes.update(owned_designs)
+                    elif operation.ref in pending_cascade_deletes and not any(
+                        item.entity_id == operation.ref.entity_id and item.kind == operation.ref.entity_kind
+                        for item in package.manifest.documents
+                    ):
+                        # Already cascade-deleted when deleting its owning Component earlier in this batch.
+                        pending_cascade_deletes.remove(operation.ref)
+                        continue
                 created = _apply_operation(package, operation)
                 if isinstance(operation, CreateHardware) and operation.systemverilog is not None and created is not None:
                     created_sv_owners.add(created)
             if deleted_components:
-                _check_component_deletions(package, deleted_components)
+                _check_component_deletions(package, deleted_components, cascade_deleted_designs)
             validate_package_names(package)
             next_revision = SpecRevision.from_package(package)
         except (KeyError, ValueError, SpecValidationError, etree.LxmlError) as exc:
@@ -790,13 +807,20 @@ def _delete_document(package: SpecPackage, ref: EntityRef) -> None:
     if entry is None:
         raise KeyError(f"Unknown document entity: {ref.entity_id}")
     delete_sections_for_parent(package, ref)
-    updates = {"documents": [item for item in package.manifest.documents if item.entity_id != ref.entity_id]}
+    updates: dict[str, typing.Any] = {"documents": [item for item in package.manifest.documents if item.entity_id != ref.entity_id]}
+    internal_designs: tuple[EntityRef, ...] = ()
     if ref.entity_kind == "component":
         from .channels import delete_component_channels
         from .fsm import write
 
         write(package, ref, None, {})
         delete_component_channels(package, ref)
+        # Deleting a Component removes its owned internal Design; external usages are checked afterward.
+        internal_designs = tuple(
+            assignment.internal_design
+            for assignment in package.manifest.component_compositions
+            if assignment.component == ref
+        )
     elif ref.entity_kind == "design":
         from .design_interfaces import delete_design_interface
 
@@ -809,16 +833,24 @@ def _delete_document(package: SpecPackage, ref: EntityRef) -> None:
         ]
     package.files.pop(entry.path, None)
     package.manifest = package.manifest.model_copy(update=updates)
+    for internal_design in internal_designs:
+        if any(item.entity_id == internal_design.entity_id and item.kind == "design" for item in package.manifest.documents):
+            _delete_document(package, internal_design)
 
 
-def _check_component_deletions(package: SpecPackage, deleted: dict[EntityRef, str]) -> None:
-    """Identify dependencies that still exist after all edits in the transaction."""
+def _check_component_deletions(
+    package: SpecPackage,
+    deleted: dict[EntityRef, str],
+    deleted_designs: typing.AbstractSet[EntityRef] = frozenset(),
+) -> None:
+    """Identify external dependencies that still exist after all edits in the transaction."""
     entries = package.manifest.documents
     component_ids = {entry.entity_id for entry in entries if entry.kind == "component"}
     component_vlnvs = {entry.vlnv for entry in entries if entry.kind == "component"}
+    design_ids = {entry.entity_id for entry in entries if entry.kind == "design"}
     removed = {ref for ref in deleted if ref.entity_id not in component_ids}
+    removed_designs = {ref for ref in deleted_designs if ref.entity_id not in design_ids}
     removed_vlnvs = set(deleted.values()) - component_vlnvs
-    designs = {}
     diagnostics = []
     for entry in entries:
         if entry.kind != "design":
@@ -826,16 +858,12 @@ def _check_component_deletions(package: SpecPackage, deleted: dict[EntityRef, st
         ref = EntityRef(document_id=package.manifest.document_id, entity_kind="design", entity_id=entry.entity_id)
         design = _design_ir(ref, entry.vlnv, ipxact.parse_xml(package.files[entry.path]))
         name = entity_name(design)
-        designs[ref] = name
         for instance in design.instances:
             if instance.component_vlnv in removed_vlnvs:
                 diagnostics.append(f'Cannot delete Component. Instance "{instance.name}" in Design "{name}" uses it.')
-    for assignment in package.manifest.component_compositions:
-        if assignment.component in removed:
-            name = designs.get(assignment.internal_design, assignment.internal_design.entity_id)
-            diagnostics.append(f'Cannot delete Component. Internal Design "{name}" is assigned to it.')
+    removed_refs = removed | removed_designs
     for block in _walk_blocks(package.narrative.blocks):
-        if removed.intersection(block.entity_refs) or any(inline.entity_ref in removed for inline in block.inlines):
+        if removed_refs.intersection(block.entity_refs) or any(inline.entity_ref in removed_refs for inline in block.inlines):
             label = next(iter(block.text.strip().splitlines()), "")[:80]
             name = f'"{label}" ({block.block_id})' if label else f'"{block.block_id}"'
             diagnostics.append(f'Cannot delete Component. Spec narrative block {name} refers to it.')
