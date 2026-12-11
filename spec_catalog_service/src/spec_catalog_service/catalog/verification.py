@@ -255,7 +255,7 @@ def verify_component(
                 )
             )
         else:
-            # Also verify rejection of out-of-bounds parameters
+            # Also verify rejection of out-of-bounds, non-integral, and boolean parameters
             negative_tested = True
             for param in comp_def.parameters:
                 if param.min_value is not None and comp_def.validate_params:
@@ -266,6 +266,14 @@ def verify_component(
                     bad_above = {**param_ints, param.name: param.max_value + 1}
                     if not comp_def.validate_params(bad_above):
                         negative_tested = False
+                if comp_def.functional_component_id is not None and comp_def.validate_params:
+                    bad_non_int = {**param_ints, param.name: "invalid"}  # type: ignore[dict-item]
+                    if not comp_def.validate_params(bad_non_int):  # type: ignore[arg-type]
+                        negative_tested = False
+                    if not (param.min_value == 0 and param.max_value == 1):
+                        bad_bool = {**param_ints, param.name: True}
+                        if not comp_def.validate_params(bad_bool):
+                            negative_tested = False
             if negative_tested:
                 checks.append(
                     CheckRecord(
@@ -907,8 +915,10 @@ def _generate_testbench(
     out_widths = {p.name: widths_by_name.get(p.name, 1) for p in out_ports}
 
     # Generate test vector pairs
-    vector_inputs = []
-    vector_expected = []
+    vector_inputs: list[dict[str, int]] = []
+    vector_expected: list[dict[str, int]] = []
+    rdata_check_flags: list[int] = []
+    drive_rst_ni = comp_def.is_stateful and has_rst_ni and comp_def.directed_vectors is not None
 
     if comp_def.is_stateful:
         if hasattr(ref_model, "reset"):
@@ -963,25 +973,57 @@ def _generate_testbench(
                 if in_map.get("req_valid_i", 0) and out_map.get("req_ready_o", 0):
                     pending_req = False
         else:
-            # Directed initial cycles
-            for _ in range(num_vectors):
+            # Directed initial cycles (optional component-provided vectors including reset transitions)
+            if comp_def.directed_vectors is not None:
+                for dir_vec in comp_def.directed_vectors(params):
+                    in_map = {p.name: dir_vec.get(p.name, 0) & ((1 << in_widths[p.name]) - 1) for p in in_ports}
+                    rst_val = dir_vec.get("rst_ni", 1) & 1
+                    if drive_rst_ni:
+                        in_map["rst_ni"] = rst_val
+                    step_inputs = {**in_map}
+                    if has_rst_ni:
+                        step_inputs["rst_ni"] = rst_val
+                    if has_async_rst_ni:
+                        step_inputs["async_rst_ni"] = 1
+                    out_map = ref_model.step(step_inputs)
+                    vector_inputs.append(in_map)
+                    vector_expected.append(out_map)
+                    if comp_def.check_initialized_ram:
+                        rdata_check_flags.append(int(bool(getattr(ref_model, "last_rdata_defined", True))))
+
+            # Randomized stress vectors
+            depth_limit = params.get("DEPTH")
+            for cycle_idx in range(num_vectors):
                 in_map = {}
                 for p in in_ports:
                     w = in_widths[p.name]
-                    if w == 1:
+                    if comp_def.check_initialized_ram and p.name == "addr_i" and depth_limit and rnd.random() < 0.85:
+                        in_map[p.name] = rnd.randint(0, depth_limit - 1)
+                    elif w == 1:
                         in_map[p.name] = rnd.choice([0, 1])
                     else:
                         in_map[p.name] = rnd.getrandbits(w)
+                rst_val = 0 if (drive_rst_ni and cycle_idx in {250, 999, 1500}) else 1
+                if drive_rst_ni:
+                    in_map["rst_ni"] = rst_val
                 step_inputs = {**in_map}
                 if has_rst_ni:
-                    step_inputs["rst_ni"] = 1
+                    step_inputs["rst_ni"] = rst_val
                 if has_async_rst_ni:
                     step_inputs["async_rst_ni"] = 1
                 out_map = ref_model.step(step_inputs)
                 vector_inputs.append(in_map)
                 vector_expected.append(out_map)
+                if comp_def.check_initialized_ram:
+                    rdata_check_flags.append(int(bool(getattr(ref_model, "last_rdata_defined", True))))
     else:
         # Combinational
+        if comp_def.directed_vectors is not None:
+            for dir_vec in comp_def.directed_vectors(params):
+                in_map = {p.name: dir_vec.get(p.name, 0) & ((1 << in_widths[p.name]) - 1) for p in in_ports}
+                vector_inputs.append(in_map)
+                vector_expected.append(ref_model.eval(in_map))
+
         # Directed edge cases
         zero_in = {p.name: 0 for p in in_ports}
         vector_inputs.append(zero_in)
@@ -1005,6 +1047,10 @@ def _generate_testbench(
             vector_expected.append(out_map)
 
     # Write vectors to separate hex files for $readmemh
+    if drive_rst_ni:
+        lines = [f"{vec.get('rst_ni', 1):x}" for vec in vector_inputs]
+        (work_dir / "stim_rst_ni.hex").write_text("\n".join(lines) + "\n")
+
     for p in in_ports:
         lines = [f"{vec[p.name]:x}" for vec in vector_inputs]
         (work_dir / f"stim_{p.name}.hex").write_text("\n".join(lines) + "\n")
@@ -1012,6 +1058,9 @@ def _generate_testbench(
     for p in out_ports:
         lines = [f"{vec.get(p.name, 0):x}" for vec in vector_expected]
         (work_dir / f"exp_{p.name}.hex").write_text("\n".join(lines) + "\n")
+
+    if comp_def.check_initialized_ram:
+        (work_dir / "exp_rdata_check.hex").write_text("\n".join(f"{flag:x}" for flag in rdata_check_flags) + "\n")
 
     vec_count = len(vector_inputs)
 
@@ -1021,6 +1070,11 @@ def _generate_testbench(
     stim_assigns = []
     checks = []
 
+    if drive_rst_ni:
+        mem_decls.append(f"    logic mem_rst_ni [0:{vec_count-1}];")
+        mem_decls.append('    initial $readmemh("stim_rst_ni.hex", mem_rst_ni);')
+        stim_assigns.append("            rst_ni = mem_rst_ni[k];")
+
     for p in in_ports:
         w = in_widths[p.name]
         port_decls.append(f"    logic [{w-1}:0] {p.name} = '0;")
@@ -1028,14 +1082,23 @@ def _generate_testbench(
         mem_decls.append(f"    initial $readmemh(\"stim_{p.name}.hex\", mem_{p.name});")
         stim_assigns.append(f"            {p.name} = mem_{p.name}[k];")
 
+    if comp_def.check_initialized_ram:
+        mem_decls.append(f"    logic exp_rdata_check [0:{vec_count-1}];")
+        mem_decls.append('    initial $readmemh("exp_rdata_check.hex", exp_rdata_check);')
+
     for p in out_ports:
         w = out_widths[p.name]
         port_decls.append(f"    logic [{w-1}:0] {p.name};")
         mem_decls.append(f"    logic [{w-1}:0] exp_{p.name} [0:{vec_count-1}];")
         mem_decls.append(f"    initial $readmemh(\"exp_{p.name}.hex\", exp_{p.name});")
-        checks.append(
-            f"            if ({p.name} !== exp_{p.name}[k]) $fatal(1, \"Mismatch on {p.name}: got %0x, expected %0x at vector %0d\", {p.name}, exp_{p.name}[k], k);"
-        )
+        if comp_def.check_initialized_ram and p.name == "rdata_o":
+            checks.append(
+                f"            if (exp_rdata_check[k] && ({p.name} !== exp_{p.name}[k])) $fatal(1, \"Mismatch on {p.name}: got %0x, expected %0x at vector %0d\", {p.name}, exp_{p.name}[k], k);"
+            )
+        else:
+            checks.append(
+                f"            if ({p.name} !== exp_{p.name}[k]) $fatal(1, \"Mismatch on {p.name}: got %0x, expected %0x at vector %0d\", {p.name}, exp_{p.name}[k], k);"
+            )
 
     connections = []
     if comp_def.is_stateful:
@@ -1062,7 +1125,7 @@ def _generate_testbench(
 
     if comp_def.is_stateful:
         clk_gen = "    always #5 clk_i <= ~clk_i;\n"
-        if comp_def.id in {"stream_mux", "stream_demux"}:
+        if comp_def.comb_stateful_outputs or comp_def.id in {"stream_mux", "stream_demux"}:
             loop_body = f"""        for (k = 0; k < {vec_count}; k = k + 1) begin
             if (k > 0) @(negedge clk_i);
 {stim_str}

@@ -18,14 +18,25 @@ INVENTORY_SCHEMA_VERSION = 1
 ID_REGEX = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 VERSION_REGEX = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
 
+HIERARCHY_CATEGORIES: tuple[str, ...] = (
+    "arithmetic",
+    "logic",
+    "memory",
+    "sequential",
+    "streams",
+)
+
 SUPPORTED_CATEGORIES: tuple[str, ...] = (
+    "arithmetic",
     "arithmetic_dsp",
     "buses",
     "cdc_reset",
     "integrity_control",
     "ip_helpers",
     "logic",
+    "memory",
     "peripherals",
+    "sequential",
     "state",
     "storage",
     "streams",
@@ -90,6 +101,11 @@ class CatalogueAssetV1(StrictModel):
     timing: TimingInfo
     limitations: list[str]
     dependencies: list[DependencyInfo]
+    protocol: str | None = None
+    functional_component_id: str | None = None
+    contract_version: str | None = None
+    implementation_id: str | None = None
+    implementation_name: str | None = None
 
     @pydantic.field_validator("id")
     @classmethod

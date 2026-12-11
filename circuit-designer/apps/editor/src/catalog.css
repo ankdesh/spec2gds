@@ -109,6 +109,16 @@
 .spec-catalog-footer > p > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .spec-catalog-footer strong { color: var(--spec-text); }
 .spec-catalog-footer > div { display: flex; flex: 0 0 auto; gap: .6rem; }
+.spec-catalog-mode-switch { display: inline-flex; gap: .35rem; margin-top: .55rem; padding: .2rem; border-radius: var(--spec-radius); border: 1px solid var(--spec-line); background: var(--spec-surface-subtle); }
+.spec-catalog-dialog .spec-catalog-mode-tab { min-height: 2rem; padding: .25rem .7rem; border-color: transparent; background: transparent; color: var(--spec-muted); font-size: var(--spec-font-small); }
+.spec-catalog-dialog .spec-catalog-mode-tab[aria-pressed=true] { background: var(--spec-paper); border-color: var(--spec-line-strong); color: var(--spec-text); }
+.spec-catalog-impl-list { display: grid; gap: .55rem; }
+.spec-catalog-dialog .spec-catalog-impl-option { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: .65rem; padding: .75rem; border: 1px solid var(--spec-line); border-radius: var(--spec-radius); background: var(--spec-surface-subtle); color: var(--spec-text); cursor: pointer; }
+.spec-catalog-dialog .spec-catalog-impl-option[data-selected=true] { border-color: var(--spec-accent); background: var(--spec-accent-subtle); }
+.spec-catalog-dialog .spec-catalog-impl-option input[type=radio] { width: 1rem; height: 1rem; min-height: 0; margin: .2rem 0 0; accent-color: var(--spec-accent); }
+.spec-catalog-impl-title { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; font-size: var(--spec-font-body); color: var(--spec-text); }
+.spec-catalog-badge-default { padding: .1rem .45rem; border-radius: .3rem; border: 1px solid var(--spec-accent); font-size: .7rem; font-weight: 600; color: var(--spec-accent); }
+.spec-catalog-impl-meta { margin-top: .25rem; color: var(--spec-muted); font-size: var(--spec-font-small); }
 .spec-catalog-dialog .spec-catalog-primary { background: var(--spec-accent-hover); border-color: var(--spec-accent-hover); color: #fff; }
 .spec-catalog-dialog .spec-catalog-primary:hover:not(:disabled) { background: var(--spec-accent-hover); filter: brightness(.92); }
 .spec-catalog-dialog .spec-catalog-back { display: none; }

@@ -81,6 +81,7 @@ class LibraryServiceApp:
 
         @api.get("/capabilities")
         async def capabilities() -> dict[str, Any]:
+            hierarchy = self.index.get_hierarchy_capabilities()
             return {
                 "schema_version": 1,
                 "metadata_versions": [1],
@@ -93,9 +94,52 @@ class LibraryServiceApp:
                     "max_compression_ratio": MAX_COMPRESSION_RATIO,
                     "max_evidence_bytes": MAX_EVIDENCE_BYTES,
                 },
-                "categories": sorted(SUPPORTED_CATEGORIES),
+                "categories": (
+                    hierarchy["hierarchy_categories"]
+                    if hierarchy["hierarchy_supported"]
+                    else sorted(SUPPORTED_CATEGORIES)
+                ),
+                "hierarchy_supported": hierarchy["hierarchy_supported"],
+                "hierarchy_categories": hierarchy["hierarchy_categories"],
+                "exact_release_categories": sorted(SUPPORTED_CATEGORIES),
                 "profile": "trusted_local",
             }
+
+        @api.get("/functional-components")
+        async def list_functional_components(
+            q: str | None = Query(None),
+            category: str | None = Query(None),
+            limit: int = Query(25, ge=1, le=100),
+            offset: int = Query(0, ge=0),
+        ) -> dict[str, Any]:
+            total, items = self.index.list_functional_components(
+                q=q,
+                category=category,
+                limit=limit,
+                offset=offset,
+            )
+            return {
+                "total": total,
+                "limit": limit,
+                "offset": offset,
+                "items": items,
+            }
+
+        @api.get("/functional-components/{fc_id}")
+        async def get_functional_component(fc_id: str) -> dict[str, Any]:
+            fc = self.index.get_functional_component(fc_id)
+            if not fc:
+                raise HTTPException(
+                    status_code=404,
+                    detail={
+                        "error": {
+                            "code": "NOT_FOUND",
+                            "message": f"Functional component {fc_id} not found",
+                            "details": {},
+                        }
+                    },
+                )
+            return fc
 
         @api.get("/components")
         async def list_components(

@@ -1,0 +1,875 @@
+{
+  "schema_version": 1,
+  "manifest_version": "1.0.0",
+  "categories": [
+    "arithmetic",
+    "logic",
+    "memory",
+    "sequential"
+  ],
+  "functional_components": [
+    {
+      "id": "add_sub",
+      "name": "Add/subtract",
+      "category": "arithmetic",
+      "summary": "Add or subtract two W-bit operands with carry/no-borrow and signed overflow flags",
+      "contract_version": "1.0.0",
+      "narrative": "## Purpose\nAdd or subtract two W-bit operands under `sub_i` control, returning the low W bits of the result along with an unsigned carry/no-borrow flag and a signed two's-complement overflow flag.\n\n## Port Directions and Widths\n- `a_i` (in, `W-1:0`): First W-bit operand.\n- `b_i` (in, `W-1:0`): Second W-bit operand.\n- `sub_i` (in, 1-bit scalar): Operation select (`0` = addition `a_i + b_i`, `1` = subtraction `a_i - b_i`).\n- `result_o` (out, `W-1:0`): Low W bits of sum or difference.\n- `carry_o` (out, 1-bit scalar): Unsigned carry-out on addition, or no-borrow (`a_i >= b_i`) on subtraction.\n- `overflow_o` (out, 1-bit scalar): Signed two's-complement overflow indicator.\n\n## Parameter Defaults and Legal Values\n- `W` (`int unsigned`, default `32`, legal `[1..64]`): Operand and result bit width.\n\n## Numeric and State Behavior\nPurely combinational arithmetic. For `sub_i=0`, computes unsigned `(a_i + b_i) mod 2**W`; `carry_o` is bit `W` of the `(W+1)`-bit unsigned sum, and `overflow_o` asserts when both operands share the same sign bit and `result_o` has the opposite sign bit. For `sub_i=1`, computes `(a_i - b_i) mod 2**W`; `carry_o` asserts when unsigned `a_i >= b_i` (no unsigned borrow), and `overflow_o` asserts when `a_i` and `b_i` have opposite sign bits and `result_o` differs in sign from `a_i`.\n\n## Clock and Reset\nNone. Combinational operation with no internal state or reset.\n\n## Latency and Throughput\n0 clock cycles latency; combinational evaluation every cycle (throughput 1).\n\n## Error Cases\nInvalid `W` outside `[1..64]` is rejected before RTL generation and simulation.\n\n## Worked Example\nFor `W=4`, `a_i=3 (4'b0011)`, `b_i=5 (4'b0101)`, `sub_i=1`: `3 - 5` wraps modulo 16 to `result_o=14 (4'b1110)`, `carry_o=0` (unsigned borrow occurred), `overflow_o=0` (`+3 - +5 = -2` fits in signed 4-bit `[-8..7]`).\n\n## Boundary Case\nMaximum unsigned addition at `W=4`: `15 + 15` (`4'b1111 + 4'b1111`) yields `result_o=14 (4'b1110)`, `carry_o=1`, `overflow_o=0` (`-1 + -1 = -2`). Signed overflow at `W=4`: `7 + 1` yields `result_o=8 (-8)`, `carry_o=0`, `overflow_o=1`; `-8 - 1` yields `result_o=7`, `carry_o=0`, `overflow_o=1`.",
+      "contract": {
+        "protocol": "combinational",
+        "timing": {
+          "latency": "0",
+          "throughput": "1",
+          "reset": "none"
+        },
+        "parameters": [
+          {
+            "name": "W",
+            "rtl_type": "int unsigned",
+            "default_value": "32",
+            "min_value": 1,
+            "max_value": 64,
+            "constraint": "[1..64]",
+            "description": "Operand and result bit width"
+          }
+        ],
+        "ports": [
+          {
+            "name": "a_i",
+            "direction": "in",
+            "width_expr": "W-1:0",
+            "description": "First operand"
+          },
+          {
+            "name": "b_i",
+            "direction": "in",
+            "width_expr": "W-1:0",
+            "description": "Second operand"
+          },
+          {
+            "name": "sub_i",
+            "direction": "in",
+            "width_expr": null,
+            "description": "Subtract select (0: add, 1: subtract)"
+          },
+          {
+            "name": "result_o",
+            "direction": "out",
+            "width_expr": "W-1:0",
+            "description": "Low W bits of sum or difference"
+          },
+          {
+            "name": "carry_o",
+            "direction": "out",
+            "width_expr": null,
+            "description": "Unsigned carry-out (add) or no-borrow (sub, a >= b)"
+          },
+          {
+            "name": "overflow_o",
+            "direction": "out",
+            "width_expr": null,
+            "description": "Signed two's-complement overflow flag"
+          }
+        ]
+      },
+      "default_implementation_id": "add_sub_operator",
+      "implementations": [
+        {
+          "id": "add_sub_operator",
+          "name": "SystemVerilog operator",
+          "notes": "Baseline implementation using native SystemVerilog addition/subtraction operators with explicit (W+1)-bit unsigned intermediate expansion.",
+          "release": {
+            "id": "add_sub_operator",
+            "category": "arithmetic",
+            "key": "01d3d4fff56148bc4f7a2a4199a35f24955c26bf8f20be12c5e4c3fa0214defe",
+            "version": "1.0.0",
+            "package_sha256": "sha256:eaef1869d6f5dacd86b57cc8ee7d13a16345d4e53e5ccab11371a6c01e94bb18"
+          }
+        },
+        {
+          "id": "add_sub_carry_chain",
+          "name": "Carry-chain",
+          "notes": "Alternative bit-level full-adder carry-chain implementation computing each sum bit and ripple carry explicitly without '+' or '-' operators.",
+          "release": {
+            "id": "add_sub_carry_chain",
+            "category": "arithmetic",
+            "key": "36a3f921ebd226b0d2b40dfd89ef719e8c6f551652626b1724970c365b3fd412",
+            "version": "1.0.0",
+            "package_sha256": "sha256:86cd18234a5b940fcfcaf584a6fba5774383e6357bdd7a9b3a3c7ffc72d37ff1"
+          }
+        }
+      ]
+    },
+    {
+      "id": "multiply",
+      "name": "Multiply",
+      "category": "arithmetic",
+      "summary": "Multiply two W-bit operands to return their exact 2W-bit product",
+      "contract_version": "1.0.0",
+      "narrative": "## Purpose\nMultiply two W-bit operands and return their exact 2W-bit product in either unsigned or two's-complement signed mode.\n\n## Port Directions and Widths\n- `a_i` (in, `W-1:0`): First W-bit multiplicand.\n- `b_i` (in, `W-1:0`): Second W-bit multiplier.\n- `product_o` (out, `(2*W)-1:0`): Exact full-precision 2W-bit product.\n\n## Parameter Defaults and Legal Values\n- `W` (`int unsigned`, default `16`, legal `[1..32]`): Operand width in bits.\n- `SIGNED` (`int unsigned`, default `0`, legal `[0..1]`): `0` for unsigned operands, `1` for signed two's-complement operands.\n\n## Numeric and State Behavior\nPurely combinational multiplication without truncation. When `SIGNED=0`, treats `a_i` and `b_i` as unsigned integers in `[0..2**W-1]`. When `SIGNED=1`, treats `a_i` and `b_i` as two's-complement integers in `[-2**(W-1)..2**(W-1)-1]` and produces the exact signed 2W-bit product.\n\n## Clock and Reset\nNone. Combinational operation with no internal state or reset.\n\n## Latency and Throughput\n0 clock cycles latency; combinational evaluation every cycle (throughput 1).\n\n## Error Cases\nInvalid `W` outside `[1..32]` or `SIGNED` outside `{0, 1}` is rejected before RTL generation and simulation.\n\n## Worked Example\nIn 4-bit signed mode (`W=4, SIGNED=1`), `-8 * -8` (`a_i=4'b1000`, `b_i=4'b1000`) returns `product_o=64` (`8'b0100_0000`).\n\n## Boundary Case\nZero (`0 * x = 0`), multiplicative identity (`1 * x`), maximum unsigned product (`(2**W - 1)**2`), and signed minimum times minimum (`(-2**(W-1))**2`, including `W=1, SIGNED=1` where `-1 * -1 = +1`).",
+      "contract": {
+        "protocol": "combinational",
+        "timing": {
+          "latency": "0",
+          "throughput": "1",
+          "reset": "none"
+        },
+        "parameters": [
+          {
+            "name": "W",
+            "rtl_type": "int unsigned",
+            "default_value": "16",
+            "min_value": 1,
+            "max_value": 32,
+            "constraint": "[1..32]",
+            "description": "Operand data width in bits"
+          },
+          {
+            "name": "SIGNED",
+            "rtl_type": "int unsigned",
+            "default_value": "0",
+            "min_value": 0,
+            "max_value": 1,
+            "constraint": "[0..1]",
+            "description": "0 for unsigned, 1 for signed two's complement"
+          }
+        ],
+        "ports": [
+          {
+            "name": "a_i",
+            "direction": "in",
+            "width_expr": "W-1:0",
+            "description": "First multiplicand operand"
+          },
+          {
+            "name": "b_i",
+            "direction": "in",
+            "width_expr": "W-1:0",
+            "description": "Second multiplicand operand"
+          },
+          {
+            "name": "product_o",
+            "direction": "out",
+            "width_expr": "(2*W)-1:0",
+            "description": "Exact 2W-bit product"
+          }
+        ]
+      },
+      "default_implementation_id": "multiply_operator",
+      "implementations": [
+        {
+          "id": "multiply_operator",
+          "name": "SystemVerilog operator",
+          "notes": "Baseline combinational multiplier using SystemVerilog '*' on explicitly 2W-bit extended signed or unsigned operands.",
+          "release": {
+            "id": "multiply_operator",
+            "category": "arithmetic",
+            "key": "392ba601da793ca0bc7bdb0e5bfe822e3bef52ee52c8442c261b350525d3c873",
+            "version": "1.0.0",
+            "package_sha256": "sha256:9ecdc1ea58c8aa871fb603ee1101bda29c8b03be14eafc5fb2412382d360a598"
+          }
+        },
+        {
+          "id": "multiply_shift_add",
+          "name": "Shift-and-add",
+          "notes": "Combinational shift-and-add partial-product multiplier avoiding '*' by accumulating shifted 2W-bit terms and subtracting the MSB partial product when SIGNED=1.",
+          "release": {
+            "id": "multiply_shift_add",
+            "category": "arithmetic",
+            "key": "38776209c9a94e4f2a4aa5979c696696ad1e0d6515c83ed9cd64896fb6bd2468",
+            "version": "1.0.0",
+            "package_sha256": "sha256:5aea52c2a9b03e1f972b1a0330a0645f7a36fe69f3ac408e60580680b55cedf7"
+          }
+        }
+      ]
+    },
+    {
+      "id": "divide",
+      "name": "Divide",
+      "category": "arithmetic",
+      "summary": "Divide a W-bit dividend by a W-bit divisor with zero and overflow flags",
+      "contract_version": "1.0.0",
+      "narrative": "## Purpose\nDivide a W-bit dividend by a W-bit divisor combinationally, returning a W-bit quotient, a W-bit remainder, and separate flags for divide-by-zero and signed overflow.\n\n## Port Directions and Widths\n- `dividend_i` (in, `W-1:0`): W-bit dividend.\n- `divisor_i` (in, `W-1:0`): W-bit divisor.\n- `quotient_o` (out, `W-1:0`): W-bit integer quotient truncated toward zero.\n- `remainder_o` (out, `W-1:0`): W-bit integer remainder with the dividend's sign.\n- `div_zero_o` (out, 1-bit scalar): Asserted when `divisor_i == 0`.\n- `overflow_o` (out, 1-bit scalar): Asserted when `SIGNED=1`, `dividend_i == -2**(W-1)`, and `divisor_i == -1`.\n\n## Parameter Defaults and Legal Values\n- `W` (`int unsigned`, default `16`, legal `[2..32]`): Operand and result bit width.\n- `SIGNED` (`int unsigned`, default `0`, legal `[0..1]`): `0` for unsigned division, `1` for signed two's-complement division.\n\n## Numeric and State Behavior\nPurely combinational restoring integer division. Signed division truncates the quotient toward zero and assigns the remainder the same sign as `dividend_i`, preserving `quotient_o * divisor_i + remainder_o == dividend_i` for all non-exceptional inputs.\n\n## Clock and Reset\nNone. Combinational operation with no internal state or reset.\n\n## Latency and Throughput\n0 clock cycles latency; combinational evaluation every cycle (throughput 1).\n\n## Error Cases\nDivide-by-zero sets `div_zero_o=1`, `overflow_o=0`, `quotient_o=0`, `remainder_o=dividend_i`. Signed minimum divided by `-1` sets `overflow_o=1`, `div_zero_o=0`, `quotient_o=-2**(W-1)`, `remainder_o=0`. Invalid `W` outside `[2..32]` or `SIGNED` outside `{0, 1}` is rejected before RTL execution.\n\n## Worked Example\nIn signed mode (`SIGNED=1`), `-7 / 3` returns `quotient_o=-2`, `remainder_o=-1`, `div_zero_o=0`, `overflow_o=0` (at `W=4`, `quotient_o=4'b1110`, `remainder_o=4'b1111`).\n\n## Boundary Case\nDivide-by-zero (`x / 0 -> q=0, r=x, div_zero_o=1`) and signed minimum divided by `-1` (`-8 / -1 -> q=-8, r=0, overflow_o=1` at `W=4`).",
+      "contract": {
+        "protocol": "combinational",
+        "timing": {
+          "latency": "0",
+          "throughput": "1",
+          "reset": "none"
+        },
+        "parameters": [
+          {
+            "name": "W",
+            "rtl_type": "int unsigned",
+            "default_value": "16",
+            "min_value": 2,
+            "max_value": 32,
+            "constraint": "[2..32]",
+            "description": "Dividend and divisor width in bits"
+          },
+          {
+            "name": "SIGNED",
+            "rtl_type": "int unsigned",
+            "default_value": "0",
+            "min_value": 0,
+            "max_value": 1,
+            "constraint": "[0..1]",
+            "description": "0 for unsigned, 1 for signed two's complement"
+          }
+        ],
+        "ports": [
+          {
+            "name": "dividend_i",
+            "direction": "in",
+            "width_expr": "W-1:0",
+            "description": "Dividend input"
+          },
+          {
+            "name": "divisor_i",
+            "direction": "in",
+            "width_expr": "W-1:0",
+            "description": "Divisor input"
+          },
+          {
+            "name": "quotient_o",
+            "direction": "out",
+            "width_expr": "W-1:0",
+            "description": "Quotient output (truncated toward zero)"
+          },
+          {
+            "name": "remainder_o",
+            "direction": "out",
+            "width_expr": "W-1:0",
+            "description": "Remainder output (dividend sign)"
+          },
+          {
+            "name": "div_zero_o",
+            "direction": "out",
+            "width_expr": null,
+            "description": "Divide-by-zero flag"
+          },
+          {
+            "name": "overflow_o",
+            "direction": "out",
+            "width_expr": null,
+            "description": "Signed min / -1 overflow flag"
+          }
+        ]
+      },
+      "default_implementation_id": "divide_comb",
+      "implementations": [
+        {
+          "id": "divide_comb",
+          "name": "Combinational restoring divider",
+          "notes": "Combinational restoring divider computing unsigned magnitude division with explicit sign restoration and dedicated divide-by-zero and signed-overflow exception guards.",
+          "release": {
+            "id": "divide_comb",
+            "category": "arithmetic",
+            "key": "368676e96b9741cc794509d8ea84cad21cd2dcfc373cb7796bf473b11f80e4b8",
+            "version": "1.0.0",
+            "package_sha256": "sha256:af66f4d9b65f9b9eebd4c674f11188755f7dde3cec7d67915e8dff5f8b083f91"
+          }
+        }
+      ]
+    },
+    {
+      "id": "shift",
+      "name": "Shift",
+      "category": "logic",
+      "summary": "Shift a W-bit word in logical left, logical right, or arithmetic right mode",
+      "contract_version": "1.0.0",
+      "narrative": "## Purpose\nShift a W-bit word by a variable amount in logical left, logical right, or arithmetic right mode.\n\n## Port Directions and Widths\n- `data_i` (in, `W-1:0`): Input W-bit word.\n- `amount_i` (in, `L(W+1)-1:0`): Shift amount capable of representing `W`.\n- `mode_i` (in, `1:0`): Shift mode (`2'b00` logical left, `2'b01` logical right, `2'b10` arithmetic right, `2'b11` reserved returning zero).\n- `data_o` (out, `W-1:0`): Shifted output word.\n\n## Parameter Defaults and Legal Values\n- `W` (`int unsigned`, default `32`, legal `[1..64]`): Input and output word width.\n\n## Numeric and State Behavior\nPurely combinational barrel shift. Logical shifts (`2'b00`, `2'b01`) fill vacated positions with zero. Arithmetic right shift (`2'b10`) fills vacated upper bits with `data_i[W-1]`. Whenever `amount_i >= W`, outputs the fill word (`0` for logical modes, `{W{data_i[W-1]}}` for arithmetic right). The reserved mode `2'b11` always returns `0`.\n\n## Clock and Reset\nNone. Combinational operation with no internal state or reset.\n\n## Latency and Throughput\n0 clock cycles latency; combinational evaluation every cycle (throughput 1).\n\n## Error Cases\nReserved `mode_i == 2'b11` outputs `0`. Invalid `W` outside `[1..64]` is rejected before RTL execution.\n\n## Worked Example\nFor 4-bit `data_i=4'b1000` shifted right by `amount_i=1`: logical right (`mode_i=2'b01`) returns `4'b0100`; arithmetic right (`mode_i=2'b10`) returns `4'b1100`.\n\n## Boundary Case\nShift amount `amount_i >= W` produces the full fill word (`0` in logical modes or `4'b1111`/`4'b0000` in arithmetic right), and `mode_i=2'b11` returns `0` even for non-zero `data_i`.",
+      "contract": {
+        "protocol": "combinational",
+        "timing": {
+          "latency": "0",
+          "throughput": "1",
+          "reset": "none"
+        },
+        "parameters": [
+          {
+            "name": "W",
+            "rtl_type": "int unsigned",
+            "default_value": "32",
+            "min_value": 1,
+            "max_value": 64,
+            "constraint": "[1..64]",
+            "description": "Data width in bits"
+          }
+        ],
+        "ports": [
+          {
+            "name": "data_i",
+            "direction": "in",
+            "width_expr": "W-1:0",
+            "description": "Input data word"
+          },
+          {
+            "name": "amount_i",
+            "direction": "in",
+            "width_expr": "((((W+1))<=1 ? 1 : $clog2(W+1)) - 1):0",
+            "description": "Shift amount (0..W+)"
+          },
+          {
+            "name": "mode_i",
+            "direction": "in",
+            "width_expr": "1:0",
+            "description": "00=LSL, 01=LSR, 10=ASR, 11=reserved (0)"
+          },
+          {
+            "name": "data_o",
+            "direction": "out",
+            "width_expr": "W-1:0",
+            "description": "Shifted output word"
+          }
+        ]
+      },
+      "default_implementation_id": "shift_comb",
+      "implementations": [
+        {
+          "id": "shift_comb",
+          "name": "Combinational barrel shifter",
+          "notes": "Combinational barrel shifter supporting logical left, logical right, arithmetic right, saturating shift-amount fill for amount_i >= W, and zero output on reserved mode 2'b11.",
+          "release": {
+            "id": "shift_comb",
+            "category": "logic",
+            "key": "8e5e691a5d8ae78fd4b8c1a20536d366aab2fded73b3c4e6f9c0e209a3ce1700",
+            "version": "1.0.0",
+            "package_sha256": "sha256:d87712f239eac8b88cc2b4359419ad2a59e1eb9da51dad71a53ecba1b6454da2"
+          }
+        }
+      ]
+    },
+    {
+      "id": "compare",
+      "name": "Compare",
+      "category": "arithmetic",
+      "summary": "Compare two W-bit operands and assert exactly one of less, equal, and greater",
+      "contract_version": "1.0.0",
+      "narrative": "## Purpose\nCompare two W-bit operands according to `SIGNED` and assert exactly one of less-than, equal, or greater-than.\n\n## Port Directions and Widths\n- `a_i` (in, `W-1:0`): First operand.\n- `b_i` (in, `W-1:0`): Second operand.\n- `lt_o` (out, 1-bit scalar): High iff `a_i < b_i`.\n- `eq_o` (out, 1-bit scalar): High iff `a_i == b_i`.\n- `gt_o` (out, 1-bit scalar): High iff `a_i > b_i`.\n\n## Parameter Defaults and Legal Values\n- `W` (`int unsigned`, default `32`, legal `[1..64]`): Operand width in bits.\n- `SIGNED` (`int unsigned`, default `0`, legal `[0..1]`): `0` for unsigned comparison, `1` for signed two's-complement comparison.\n\n## Numeric and State Behavior\nPurely combinational comparison. Exactly one of `{lt_o, eq_o, gt_o}` is high for every input pair.\n\n## Clock and Reset\nNone. Combinational operation with no internal state or reset.\n\n## Latency and Throughput\n0 clock cycles latency; combinational evaluation every cycle (throughput 1).\n\n## Error Cases\nInvalid `W` outside `[1..64]` or `SIGNED` outside `{0, 1}` is rejected before RTL execution.\n\n## Worked Example\nAt `W=4` comparing `4'b1111` against `4'b0001`: `SIGNED=1` (`-1 < +1`) asserts `lt_o=1`; `SIGNED=0` (`15 > 1`) asserts `gt_o=1`.\n\n## Boundary Case\nEquality (`a_i == b_i`) and signed extremes (`-2**(W-1)` vs `2**(W-1)-1`, and `W=1, SIGNED=1` comparing `-1` (`1'b1`) vs `0` (`1'b0`)).",
+      "contract": {
+        "protocol": "combinational",
+        "timing": {
+          "latency": "0",
+          "throughput": "1",
+          "reset": "none"
+        },
+        "parameters": [
+          {
+            "name": "W",
+            "rtl_type": "int unsigned",
+            "default_value": "32",
+            "min_value": 1,
+            "max_value": 64,
+            "constraint": "[1..64]",
+            "description": "Operand width in bits"
+          },
+          {
+            "name": "SIGNED",
+            "rtl_type": "int unsigned",
+            "default_value": "0",
+            "min_value": 0,
+            "max_value": 1,
+            "constraint": "[0..1]",
+            "description": "0 for unsigned, 1 for signed two's complement"
+          }
+        ],
+        "ports": [
+          {
+            "name": "a_i",
+            "direction": "in",
+            "width_expr": "W-1:0",
+            "description": "First operand"
+          },
+          {
+            "name": "b_i",
+            "direction": "in",
+            "width_expr": "W-1:0",
+            "description": "Second operand"
+          },
+          {
+            "name": "lt_o",
+            "direction": "out",
+            "width_expr": null,
+            "description": "Less-than indicator (a_i < b_i)"
+          },
+          {
+            "name": "eq_o",
+            "direction": "out",
+            "width_expr": null,
+            "description": "Equality indicator (a_i == b_i)"
+          },
+          {
+            "name": "gt_o",
+            "direction": "out",
+            "width_expr": null,
+            "description": "Greater-than indicator (a_i > b_i)"
+          }
+        ]
+      },
+      "default_implementation_id": "compare_comb",
+      "implementations": [
+        {
+          "id": "compare_comb",
+          "name": "Combinational comparator",
+          "notes": "Combinational magnitude and signed two's-complement comparator asserting one-hot lt_o, eq_o, or gt_o.",
+          "release": {
+            "id": "compare_comb",
+            "category": "arithmetic",
+            "key": "b29e77577b65de07f3b719f0c11d3adaf24f60997268e515d5b403fce38734e7",
+            "version": "1.0.0",
+            "package_sha256": "sha256:d435a4f3ad2c7bed8c50da66abd2be0c939495cc4ae4fb6ee25ab14e6c4809da"
+          }
+        }
+      ]
+    },
+    {
+      "id": "multiplexer",
+      "name": "Multiplexer",
+      "category": "logic",
+      "summary": "Select one of N packed W-bit lanes, returning zero on out-of-range select",
+      "contract_version": "1.0.0",
+      "narrative": "## Purpose\nSelect one of `N` packed W-bit lanes according to `sel_i`, returning zero when `sel_i` is outside `[0..N-1]`.\n\n## Port Directions and Widths\n- `data_i` (in, `(N*W)-1:0`): Packed input lanes with lane 0 occupying the least-significant bits `[W-1:0]` and lane `j` at `[j*W +: W]`.\n- `sel_i` (in, `L(N)-1:0`): Lane selection index.\n- `data_o` (out, `W-1:0`): Selected W-bit lane, or zero when `sel_i >= N`.\n\n## Parameter Defaults and Legal Values\n- `W` (`int unsigned`, default `32`, legal `[1..64]`): Bit width of each data lane.\n- `N` (`int unsigned`, default `4`, legal `[2..16]`): Number of packed input lanes.\n\n## Numeric and State Behavior\nPurely combinational packed-lane multiplexer. For `sel_i < N`, extracts `data_i[sel_i*W +: W]`. For `sel_i >= N` (possible when `N` is not a power of two), drives `data_o` to zero.\n\n## Clock and Reset\nNone. Combinational operation with no internal state or reset.\n\n## Latency and Throughput\n0 clock cycles latency; combinational evaluation every cycle (throughput 1).\n\n## Error Cases\nAn out-of-range `sel_i >= N` produces zero rather than aliasing or raising an exception. Invalid `W` outside `[1..64]` or `N` outside `[2..16]` is rejected before RTL execution.\n\n## Worked Example\nFor `N=3`, `W=8`, and packed lanes `[4, 9, 2]` (lane 0 = `4`, lane 1 = `9`, lane 2 = `2`, packed as `(2 << 16) | (9 << 8) | 4`), `sel_i=1` outputs `9`.\n\n## Boundary Case\nWith `N=3` (`sel_i` is 2 bits wide), the invalid selection `sel_i=3` outputs `0`.",
+      "contract": {
+        "protocol": "combinational",
+        "timing": {
+          "latency": "0",
+          "throughput": "1",
+          "reset": "none"
+        },
+        "parameters": [
+          {
+            "name": "W",
+            "rtl_type": "int unsigned",
+            "default_value": "32",
+            "min_value": 1,
+            "max_value": 64,
+            "constraint": "[1..64]",
+            "description": "Lane bit width"
+          },
+          {
+            "name": "N",
+            "rtl_type": "int unsigned",
+            "default_value": "4",
+            "min_value": 2,
+            "max_value": 16,
+            "constraint": "[2..16]",
+            "description": "Number of packed lanes"
+          }
+        ],
+        "ports": [
+          {
+            "name": "data_i",
+            "direction": "in",
+            "width_expr": "(N*W)-1:0",
+            "description": "Packed input lanes (lane 0 at LSBs)"
+          },
+          {
+            "name": "sel_i",
+            "direction": "in",
+            "width_expr": "(((N)<=1 ? 1 : $clog2(N)) - 1):0",
+            "description": "Lane select index"
+          },
+          {
+            "name": "data_o",
+            "direction": "out",
+            "width_expr": "W-1:0",
+            "description": "Selected lane output or zero if out-of-range"
+          }
+        ]
+      },
+      "default_implementation_id": "multiplexer_comb",
+      "implementations": [
+        {
+          "id": "multiplexer_comb",
+          "name": "Packed-lane combinational multiplexer",
+          "notes": "Combinational LSB-first packed-vector multiplexer returning zero on out-of-range selections.",
+          "release": {
+            "id": "multiplexer_comb",
+            "category": "logic",
+            "key": "e00b94792b11d8ed29494a4027094d6409ea935d1520f30adeb5bb204e086cd2",
+            "version": "1.0.0",
+            "package_sha256": "sha256:df7b3ce7637f5797b6029bda807c1a7647697c14a0ce60300ddd5814ee5343bc"
+          }
+        }
+      ]
+    },
+    {
+      "id": "register",
+      "name": "Register",
+      "category": "sequential",
+      "summary": "Capture a W-bit input when enabled, hold when disabled, and clear on reset",
+      "contract_version": "1.0.0",
+      "narrative": "## Purpose\nCapture a W-bit input on a rising clock edge when enable is high, hold the output when enable is low, and clear to zero on reset.\n\n## Port Directions and Widths\n- `clk_i` (in, 1-bit scalar): Rising-edge clock.\n- `rst_ni` (in, 1-bit scalar): Active-low asynchronous reset.\n- `en_i` (in, 1-bit scalar): Capture enable.\n- `d_i` (in, `W-1:0`): Input data word.\n- `q_o` (out, `W-1:0`): Registered output word.\n\n## Parameter Defaults and Legal Values\n- `W` (`int unsigned`, default `32`, legal `[1..64]`): Register width in bits.\n\n## Numeric and State Behavior\nHolds one W-bit register `q_o`. On rising `clk_i` when `rst_ni=1`: if `en_i=1`, captures `d_i`; if `en_i=0`, preserves the existing `q_o` regardless of changes on `d_i`.\n\n## Clock and Reset\nUpdates on `posedge clk_i` with asynchronous active-low `rst_ni`. Reset clears `q_o` to zero and takes precedence over `en_i`.\n\n## Latency and Throughput\n1 clock cycle latency from accepted input (`en_i=1`) to `q_o`; throughput 1 update per clock edge.\n\n## Error Cases\nInvalid `W` outside `[1..64]` is rejected before RTL execution.\n\n## Worked Example\nDrive `d_i=0x5A, en_i=1` before a rising edge -> `q_o` becomes `0x5A`. Next, set `en_i=0` and change `d_i=0xA5` across rising edges -> `q_o` holds `0x5A`.\n\n## Boundary Case\nAsserting `rst_ni=0` while `en_i=1` and `d_i != 0` clears `q_o` to zero.",
+      "contract": {
+        "protocol": "clocked",
+        "timing": {
+          "latency": "1",
+          "throughput": "1",
+          "reset": "async active-low"
+        },
+        "parameters": [
+          {
+            "name": "W",
+            "rtl_type": "int unsigned",
+            "default_value": "32",
+            "min_value": 1,
+            "max_value": 64,
+            "constraint": "[1..64]",
+            "description": "Register width in bits"
+          }
+        ],
+        "ports": [
+          {
+            "name": "clk_i",
+            "direction": "in",
+            "width_expr": null,
+            "description": "Rising-edge clock"
+          },
+          {
+            "name": "rst_ni",
+            "direction": "in",
+            "width_expr": null,
+            "description": "Asynchronous active-low reset"
+          },
+          {
+            "name": "en_i",
+            "direction": "in",
+            "width_expr": null,
+            "description": "Capture enable"
+          },
+          {
+            "name": "d_i",
+            "direction": "in",
+            "width_expr": "W-1:0",
+            "description": "Input data word"
+          },
+          {
+            "name": "q_o",
+            "direction": "out",
+            "width_expr": "W-1:0",
+            "description": "Registered output word"
+          }
+        ]
+      },
+      "default_implementation_id": "register_dff",
+      "implementations": [
+        {
+          "id": "register_dff",
+          "name": "Enabled D flip-flop register",
+          "notes": "Standard D flip-flop register with synchronous capture enable and asynchronous active-low reset.",
+          "release": {
+            "id": "register_dff",
+            "category": "sequential",
+            "key": "96ebf17fbb7bfc564c4d62873d264dddcdca212ed9e1de754de4ec8ce3221247",
+            "version": "1.0.0",
+            "package_sha256": "sha256:439049403e19422299519660b2218cbf2073e39e5fd0ad7cf04dc5faee4bafa6"
+          }
+        }
+      ]
+    },
+    {
+      "id": "arbiter",
+      "name": "Arbiter",
+      "category": "sequential",
+      "summary": "Choose one requester from N using round-robin or fixed lowest-index priority",
+      "contract_version": "1.0.0",
+      "narrative": "## Purpose\nSelect one requester from `N` request lines using either round-robin (default) or fixed lowest-index priority, emitting a one-hot grant and grant-valid indicator.\n\n## Port Directions and Widths\n- `clk_i` (in, 1-bit scalar): Rising-edge clock.\n- `rst_ni` (in, 1-bit scalar): Active-low reset.\n- `req_i` (in, `N-1:0`): Bitmask of active requesters.\n- `advance_i` (in, 1-bit scalar): Grant acceptance handshake; round-robin priority advances only when `valid_o && advance_i`.\n- `grant_o` (out, `N-1:0`): One-hot grant output (all zero when idle or during reset).\n- `valid_o` (out, 1-bit scalar): High when `rst_ni=1` and at least one bit of `req_i` is high.\n\n## Parameter Defaults and Legal Values\n- `N` (`int unsigned`, default `4`, legal `[1..16]`): Number of request lines.\n- `ROUND_ROBIN` (`int unsigned`, default `1`, legal `[0..1]`): `1` for round-robin priority, `0` for fixed lowest-index priority.\n\n## Numeric and State Behavior\nEvaluates `grant_o` and `valid_o` combinationally from `req_i` and the registered round-robin pointer `ptr_q`. When `ROUND_ROBIN=0`, always selects the lowest asserted bit in `req_i`. When `ROUND_ROBIN=1`, searches cyclically starting from `ptr_q` (reset `0`) and advances `ptr_q` to `(granted_index + 1) mod N` on a rising edge only when `valid_o && advance_i` is true; stalled (`advance_i=0`) or idle (`req_i=0`) cycles hold `ptr_q`.\n\n## Clock and Reset\nPriority state updates on `posedge clk_i` with asynchronous active-low `rst_ni`. When `rst_ni=0`, `grant_o` and `valid_o` are cleared to zero and `ptr_q` resets to `0`.\n\n## Latency and Throughput\n0 clock cycles combinational grant latency from `req_i`; up to 1 accepted grant per clock edge (throughput 1).\n\n## Error Cases\nInvalid `N` outside `[1..16]` or `ROUND_ROBIN` outside `{0, 1}` is rejected before RTL execution.\n\n## Worked Example\nWith `N=4, ROUND_ROBIN=1` and continuously asserted `req_i=4'b0011` and `advance_i=1`: the first accepted grant is `4'b0001` (index 0, advancing pointer to 1); the next accepted grant is `4'b0010` (index 1, advancing pointer to 2, which wraps across unused indices 2 and 3 back to 0 on subsequent cycles).\n\n## Boundary Case\nIdle (`req_i=0`), stalled grant (`advance_i=0` keeps priority pointer unchanged), `N=1`, and asserting `rst_ni=0` mid-request clears `grant_o`/`valid_o` and restores initial priority `0`.",
+      "contract": {
+        "protocol": "clocked_arbiter",
+        "timing": {
+          "latency": "0",
+          "throughput": "1",
+          "reset": "async active-low"
+        },
+        "parameters": [
+          {
+            "name": "N",
+            "rtl_type": "int unsigned",
+            "default_value": "4",
+            "min_value": 1,
+            "max_value": 16,
+            "constraint": "[1..16]",
+            "description": "Number of request lines"
+          },
+          {
+            "name": "ROUND_ROBIN",
+            "rtl_type": "int unsigned",
+            "default_value": "1",
+            "min_value": 0,
+            "max_value": 1,
+            "constraint": "[0..1]",
+            "description": "1 for round-robin (default), 0 for fixed lowest-index"
+          }
+        ],
+        "ports": [
+          {
+            "name": "clk_i",
+            "direction": "in",
+            "width_expr": null,
+            "description": "Rising-edge clock"
+          },
+          {
+            "name": "rst_ni",
+            "direction": "in",
+            "width_expr": null,
+            "description": "Active-low reset"
+          },
+          {
+            "name": "req_i",
+            "direction": "in",
+            "width_expr": "N-1:0",
+            "description": "Requester mask"
+          },
+          {
+            "name": "advance_i",
+            "direction": "in",
+            "width_expr": null,
+            "description": "Grant accepted handshake"
+          },
+          {
+            "name": "grant_o",
+            "direction": "out",
+            "width_expr": "N-1:0",
+            "description": "One-hot grant vector"
+          },
+          {
+            "name": "valid_o",
+            "direction": "out",
+            "width_expr": null,
+            "description": "Grant valid flag"
+          }
+        ]
+      },
+      "default_implementation_id": "arbiter_param",
+      "implementations": [
+        {
+          "id": "arbiter_param",
+          "name": "Parameterized fixed/round-robin arbiter",
+          "notes": "Combinational grant generation with registered round-robin priority pointer updated on accepted grants.",
+          "release": {
+            "id": "arbiter_param",
+            "category": "sequential",
+            "key": "3d653801af804f070f8dbb041291872ae3010bfac555f5c56fa7acd671d35265",
+            "version": "1.0.0",
+            "package_sha256": "sha256:fbc1464850c91067ff5bfa639f5cebeb121a237bb9e548e6a5156f9a522e4561"
+          }
+        }
+      ]
+    },
+    {
+      "id": "fifo",
+      "name": "FIFO",
+      "category": "memory",
+      "summary": "Queue W-bit words in input order on one clock with ready/valid interfaces",
+      "contract_version": "1.0.0",
+      "narrative": "## Purpose\nQueue W-bit words in FIFO order on a single clock using ready/valid handshake interfaces and report current occupancy.\n\n## Port Directions and Widths\n- `clk_i` (in, 1-bit scalar): Rising-edge clock.\n- `rst_ni` (in, 1-bit scalar): Active-low asynchronous reset.\n- `s_valid_i` (in, 1-bit scalar): Input stream valid.\n- `s_data_i` (in, `W-1:0`): Input word.\n- `s_ready_o` (out, 1-bit scalar): Input ready (`rst_ni && level_o < DEPTH`).\n- `m_valid_o` (out, 1-bit scalar): Output valid (`level_o > 0`).\n- `m_data_o` (out, `W-1:0`): Oldest queued word (`0` when empty).\n- `m_ready_i` (in, 1-bit scalar): Downstream ready.\n- `level_o` (out, `C(DEPTH)-1:0`): Number of stored words (`0..DEPTH`).\n\n## Parameter Defaults and Legal Values\n- `W` (`int unsigned`, default `32`, legal `[1..64]`): Word width in bits.\n- `DEPTH` (`int unsigned`, default `4`, legal `[1..256]`): Queue capacity in words.\n\n## Numeric and State Behavior\nNo combinational fall-through. A word accepted into an empty FIFO (`s_valid_i && s_ready_o`) becomes visible at `m_data_o` and `m_valid_o` after the rising edge. While `m_ready_i=0`, `m_valid_o` and `m_data_o` hold steady without losing or reordering data. Because `s_ready_o` reflects `level_o < DEPTH`, a full FIFO does not accept a new push on the same edge it pops; space becomes visible after that edge.\n\n## Clock and Reset\nUpdates pointers and occupancy on `posedge clk_i` with asynchronous active-low `rst_ni`. Reset empties the FIFO (`level_o=0`, `m_valid_o=0`).\n\n## Latency and Throughput\n1 clock cycle minimum latency from input transfer to earliest output visibility; sustained throughput 1 word per edge (except full-to-empty-slot boundary).\n\n## Error Cases\nInvalid `W` outside `[1..64]` or `DEPTH` outside `[1..256]` is rejected before RTL execution.\n\n## Worked Example\nFor `DEPTH=4`, pushing `0x11` then `0x22` without popping results in `m_valid_o=1`, `m_data_o=0x11`, and `level_o=2`; popping once advances `m_data_o` to `0x22` and `level_o=1`.\n\n## Boundary Case\n`DEPTH=1` (alternating push/pop cadence), pointer wrap across non-power-of-two `DEPTH=3`, stall output stability (`m_ready_i=0`), and reset while occupied.",
+      "contract": {
+        "protocol": "ready_valid",
+        "timing": {
+          "latency": "1",
+          "throughput": "1",
+          "reset": "async active-low"
+        },
+        "parameters": [
+          {
+            "name": "W",
+            "rtl_type": "int unsigned",
+            "default_value": "32",
+            "min_value": 1,
+            "max_value": 64,
+            "constraint": "[1..64]",
+            "description": "Data width in bits"
+          },
+          {
+            "name": "DEPTH",
+            "rtl_type": "int unsigned",
+            "default_value": "4",
+            "min_value": 1,
+            "max_value": 256,
+            "constraint": "[1..256]",
+            "description": "FIFO capacity in words"
+          }
+        ],
+        "ports": [
+          {
+            "name": "clk_i",
+            "direction": "in",
+            "width_expr": null,
+            "description": "Rising-edge clock"
+          },
+          {
+            "name": "rst_ni",
+            "direction": "in",
+            "width_expr": null,
+            "description": "Asynchronous active-low reset"
+          },
+          {
+            "name": "s_valid_i",
+            "direction": "in",
+            "width_expr": null,
+            "description": "Input stream valid"
+          },
+          {
+            "name": "s_data_i",
+            "direction": "in",
+            "width_expr": "W-1:0",
+            "description": "Input stream data"
+          },
+          {
+            "name": "s_ready_o",
+            "direction": "out",
+            "width_expr": null,
+            "description": "Input stream ready"
+          },
+          {
+            "name": "m_valid_o",
+            "direction": "out",
+            "width_expr": null,
+            "description": "Output stream valid"
+          },
+          {
+            "name": "m_data_o",
+            "direction": "out",
+            "width_expr": "W-1:0",
+            "description": "Output stream data"
+          },
+          {
+            "name": "m_ready_i",
+            "direction": "in",
+            "width_expr": null,
+            "description": "Output stream ready"
+          },
+          {
+            "name": "level_o",
+            "direction": "out",
+            "width_expr": "(((DEPTH+1)<=1 ? 1 : $clog2(DEPTH+1)) - 1):0",
+            "description": "Current occupancy count"
+          }
+        ]
+      },
+      "default_implementation_id": "fifo_sync_ring",
+      "implementations": [
+        {
+          "id": "fifo_sync_ring",
+          "name": "Single-clock ring-buffer FIFO",
+          "notes": "Single-clock ring-buffer FIFO with non-fall-through registered storage and explicit occupancy level_o.",
+          "release": {
+            "id": "fifo_sync_ring",
+            "category": "memory",
+            "key": "5fed96c7536b7efd105d5f5f56167432b62e7f521b18d41fef8b74f778fdb790",
+            "version": "1.0.0",
+            "package_sha256": "sha256:1e4982fe75662c37add39daa11fadf4c0152a54831dffda00a6a9f7a91bba537"
+          }
+        }
+      ]
+    },
+    {
+      "id": "single_port_ram",
+      "name": "Single-port RAM",
+      "category": "memory",
+      "summary": "Synchronous single-port RAM with registered reads and out-of-range address protection",
+      "contract_version": "1.0.0",
+      "narrative": "## Purpose\nProvide synchronous single-port word read/write storage indexed by one address with out-of-range address error flagging.\n\n## Port Directions and Widths\n- `clk_i` (in, 1-bit scalar): Rising-edge clock.\n- `rst_ni` (in, 1-bit scalar): Active-low asynchronous reset for response flags and output register.\n- `en_i` (in, 1-bit scalar): Port access enable.\n- `we_i` (in, 1-bit scalar): Write enable (`1` = write, `0` = read) when `en_i=1`.\n- `addr_i` (in, `L(DEPTH)-1:0`): Word address.\n- `wdata_i` (in, `W-1:0`): Write data word.\n- `rvalid_o` (out, 1-bit scalar): Registered read valid pulse (`1` on legal read edge).\n- `rdata_o` (out, `W-1:0`): Registered read data word.\n- `addr_error_o` (out, 1-bit scalar): Out-of-range address error pulse (`en_i && addr_i >= DEPTH`).\n\n## Parameter Defaults and Legal Values\n- `W` (`int unsigned`, default `32`, legal `[1..64]`): Word bit width.\n- `DEPTH` (`int unsigned`, default `16`, legal `[2..1024]`): Number of addressable words.\n\n## Numeric and State Behavior\nOn rising `clk_i` when `rst_ni=1`: if `en_i=1` and `addr_i >= DEPTH`, pulses `addr_error_o=1`, clears `rvalid_o=0`, and leaves memory and `rdata_o` unchanged. If `en_i=1` and `addr_i < DEPTH`: `we_i=1` writes `wdata_i` into `mem[addr_i]` (`rvalid_o=0`, `addr_error_o=0`); `we_i=0` registers `mem[addr_i]` into `rdata_o` with `rvalid_o=1, addr_error_o=0`. When `en_i=0`, `rvalid_o` and `addr_error_o` clear to `0` and `rdata_o` holds. A location has a defined value after its first write.\n\n## Clock and Reset\nUpdates on `posedge clk_i` with asynchronous active-low `rst_ni`. Reset clears `rvalid_o`, `addr_error_o`, and `rdata_o` to zero without clearing stored memory words.\n\n## Latency and Throughput\n1 clock cycle read latency; 1 read or write request per clock edge (throughput 1).\n\n## Error Cases\nAn enabled access with `addr_i >= DEPTH` pulses `addr_error_o=1` and performs no memory modification or valid read. Invalid `W` outside `[1..64]` or `DEPTH` outside `[2..1024]` is rejected before RTL execution.\n\n## Worked Example\nWrite `wdata_i=0xCAFE` to `addr_i=1` (`en_i=1, we_i=1`), then read `addr_i=1` (`en_i=1, we_i=0`): the read edge produces `rvalid_o=1`, `rdata_o=0xCAFE`, `addr_error_o=0`.\n\n## Boundary Case\nWith non-power-of-two `DEPTH=3`, `addr_i=3` (`en_i=1`) pulses `addr_error_o=1, rvalid_o=0` and leaves memory unchanged; asserting `rst_ni=0` clears `rvalid_o` and `addr_error_o` while retaining written locations.",
+      "contract": {
+        "protocol": "synchronous_memory",
+        "timing": {
+          "latency": "1",
+          "throughput": "1",
+          "reset": "async active-low flags only"
+        },
+        "parameters": [
+          {
+            "name": "W",
+            "rtl_type": "int unsigned",
+            "default_value": "32",
+            "min_value": 1,
+            "max_value": 64,
+            "constraint": "[1..64]",
+            "description": "Word bit width"
+          },
+          {
+            "name": "DEPTH",
+            "rtl_type": "int unsigned",
+            "default_value": "16",
+            "min_value": 2,
+            "max_value": 1024,
+            "constraint": "[2..1024]",
+            "description": "Memory depth in words"
+          }
+        ],
+        "ports": [
+          {
+            "name": "clk_i",
+            "direction": "in",
+            "width_expr": null,
+            "description": "Rising-edge clock"
+          },
+          {
+            "name": "rst_ni",
+            "direction": "in",
+            "width_expr": null,
+            "description": "Asynchronous active-low reset (clears response flags)"
+          },
+          {
+            "name": "en_i",
+            "direction": "in",
+            "width_expr": null,
+            "description": "Port access enable"
+          },
+          {
+            "name": "we_i",
+            "direction": "in",
+            "width_expr": null,
+            "description": "Write enable (1=write, 0=read)"
+          },
+          {
+            "name": "addr_i",
+            "direction": "in",
+            "width_expr": "(((DEPTH)<=1 ? 1 : $clog2(DEPTH)) - 1):0",
+            "description": "Word address"
+          },
+          {
+            "name": "wdata_i",
+            "direction": "in",
+            "width_expr": "W-1:0",
+            "description": "Write data word"
+          },
+          {
+            "name": "rvalid_o",
+            "direction": "out",
+            "width_expr": null,
+            "description": "Registered read valid flag"
+          },
+          {
+            "name": "rdata_o",
+            "direction": "out",
+            "width_expr": "W-1:0",
+            "description": "Registered read data output"
+          },
+          {
+            "name": "addr_error_o",
+            "direction": "out",
+            "width_expr": null,
+            "description": "Illegal out-of-range address pulse"
+          }
+        ]
+      },
+      "default_implementation_id": "single_port_ram_sync",
+      "implementations": [
+        {
+          "id": "single_port_ram_sync",
+          "name": "Synchronous single-port RAM",
+          "notes": "Synchronous full-word single-port RAM with registered read response, out-of-range address error flagging, and response-only asynchronous active-low reset.",
+          "release": {
+            "id": "single_port_ram_sync",
+            "category": "memory",
+            "key": "f33cc8ce73e5607353af12daee404661140f21b87c2fad69f66cce7778b2ea0a",
+            "version": "1.0.0",
+            "package_sha256": "sha256:344a5112a3f976df6ce2c76dbf4d21e7f41a9f3f1fdd6ed8d056b16b9e76be72"
+          }
+        }
+      ]
+    }
+  ]
+}

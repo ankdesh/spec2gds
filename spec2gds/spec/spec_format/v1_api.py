@@ -74,12 +74,19 @@ from spec2gds.spec.spec_format.catalog_import import (
     origins,
     prepare_import,
 )
+from spec2gds.spec.spec_format.catalog_replacement import (
+    CatalogReplacementRequest,
+    evaluate_replacement,
+    fetch_replacement_target,
+)
 from spec2gds.spec.spec_format.circuit_adapter import (
     CircuitAdapterError,
     CircuitDesignerConnectionError,
     compile_circuit_sync_operations,
     project_source_to_circuit,
+    projected_component_id,
     publish_circuit_document,
+    refresh_circuit_source_session,
     register_circuit_source_binding,
     source_session_document_id,
 )
@@ -250,6 +257,26 @@ class CircuitSourceSyncRequest(pydantic.BaseModel):
     base_source_revision_hash: str
     candidate_document: dict[str, typing.Any] | None = None
     sv_disposition: typing.Literal["retain_reference", "remove"] | None = None
+
+
+class CircuitCatalogImportRequest(pydantic.BaseModel):
+    """Catalog import preview or commit requested by a bound Circuit service."""
+
+    request_id: str = pydantic.Field(min_length=1)
+    base_source_revision_hash: str
+    commit: bool = False
+    request: CatalogImportRequest
+
+
+_WRITABLE_DESIGN_CAPABILITIES = (
+    "topology",
+    "layout",
+    "timing",
+    "local-components",
+    "numeric-part-selects",
+    "boundary-ports",
+    "catalog-import",
+)
 
 
 class AssistantLaunchRequest(pydantic.BaseModel):
@@ -1245,10 +1272,8 @@ def create_app(require_designer_approval: bool | None = None, *, require_human_a
                 **({"editable_design_id": projection.editable_design_id} if projection.editable_design_id else {}),
                 "base_source_revision_hash": revision.source_revision_hash,
                 "writable": writable,
-                "capabilities": ([
-                    "topology", "layout", "timing", "local-components", "numeric-part-selects",
-                    "boundary-ports",
-                ] if writable and not has_fsm else ["fsm"] if writable else ["create-internal-design", "create-fsm"] if can_create else []),
+                "capabilities": (list(_WRITABLE_DESIGN_CAPABILITIES)
+                    if writable and not has_fsm else ["fsm"] if writable else ["create-internal-design", "create-fsm"] if can_create else []),
                 "omitted_bus_items": list(projection.omitted_bus_items),
                 "omitted_ports": list(projection.omitted_ports),
                 **({"message": "Select Create FSM or Create circuit topology to start." if can_create else
@@ -1409,7 +1434,7 @@ def create_app(require_designer_approval: bool | None = None, *, require_human_a
                 record["pending_internal_design"] = pending
                 record["binding"] = {**original, "writable": True, "editable_design_id": pending.design.entity_id,
                     "pending_internal_design": True, "sv_choice_required": bool(pending.sv_sections),
-                    "capabilities": ["topology", "layout", "timing", "local-components", "numeric-part-selects", "boundary-ports"],
+                    "capabilities": list(_WRITABLE_DESIGN_CAPABILITIES),
                     "omitted_bus_items": list(projection.omitted_bus_items), "omitted_ports": list(projection.omitted_ports),
                     "message": "Private internal Design draft. Save to Spec creates and assigns the Design; Cancel leaves the Spec unchanged."}
             return {"accepted": True, "source_revision_hash": session.revision.source_revision_hash,
@@ -1434,7 +1459,7 @@ def create_app(require_designer_approval: bool | None = None, *, require_human_a
             writable = projection.editable_design_id is not None and has_circuit_edit_access(record, session)
             if projection.editable_design_id:
                 record["binding"].update(writable=writable, editable_design_id=projection.editable_design_id,
-                    capabilities=["topology", "layout", "timing", "local-components", "numeric-part-selects", "boundary-ports"] if writable else [],
+                    capabilities=list(_WRITABLE_DESIGN_CAPABILITIES) if writable else [],
                     message="Opened the latest saved internal Design.")
             elif not has_circuit_edit_access(record, session):
                 record["binding"].update(writable=False, capabilities=[], message="This Component has no internal Design. Acquire Spec edit access before creating one.")
@@ -2055,30 +2080,46 @@ def create_app(require_designer_approval: bool | None = None, *, require_human_a
         status = 503 if isinstance(exc, CatalogUnavailable) else 404 if isinstance(exc, KeyError) else 409 if "Stale" in str(exc) else 422
         raise fastapi.HTTPException(status_code=status, detail=str(exc)) from exc
 
-    @app.get("/catalog/capabilities")
-    def catalog_capabilities() -> dict:
+    def _catalog_capabilities_payload() -> dict:
         try:
             return catalog.get("/capabilities")
         except (CatalogUnavailable, KeyError, ValueError) as exc:
             catalog_error(exc)
 
-    @app.get("/catalog/components")
-    def catalog_components(q: str = "", category: str = "", implementation: str = "", functional_status: str = "", limit: int = 25, offset: int = 0) -> dict:
+    def _catalog_functional_components_payload(
+        q: str = "", category: str = "", limit: int = 25, offset: int = 0
+    ) -> dict:
+        try:
+            return catalog.get(
+                "/functional-components",
+                params={"q": q, "category": category, "limit": limit, "offset": offset},
+            )
+        except (CatalogUnavailable, KeyError, ValueError) as exc:
+            catalog_error(exc)
+
+    def _catalog_functional_component_payload(fc_id: str) -> dict:
+        from urllib.parse import quote
+        try:
+            return catalog.get(f"/functional-components/{quote(fc_id, safe='')}")
+        except (CatalogUnavailable, KeyError, ValueError) as exc:
+            catalog_error(exc)
+
+    def _catalog_components_payload(
+        q: str = "", category: str = "", implementation: str = "", functional_status: str = "", limit: int = 25, offset: int = 0
+    ) -> dict:
         try:
             return catalog.get("/components", {key: value for key, value in {"q": q, "category": category, "implementation": implementation, "functional_status": functional_status, "limit": limit, "offset": offset}.items() if value != ""})
         except (CatalogUnavailable, KeyError, ValueError) as exc:
             catalog_error(exc)
 
-    @app.get("/catalog/components/{key}")
-    def catalog_component(key: str) -> dict:
+    def _catalog_component_payload(key: str) -> dict:
         from urllib.parse import quote
         try:
             return catalog.get("/components/" + quote(key, safe=""))
         except (CatalogUnavailable, KeyError, ValueError) as exc:
             catalog_error(exc)
 
-    @app.get("/catalog/components/{key}/versions/{version}")
-    def catalog_version(key: str, version: str) -> dict:
+    def _catalog_version_payload(key: str, version: str) -> dict:
         from urllib.parse import quote
         try:
             details = catalog.get(f"/components/{quote(key, safe='')}/versions/{quote(version, safe='')}")
@@ -2089,9 +2130,215 @@ def create_app(require_designer_approval: bool | None = None, *, require_human_a
         except (CatalogUnavailable, KeyError, ValueError) as exc:
             catalog_error(exc)
 
+    def _refresh_bound_circuits(
+        session: V1Session,
+        *,
+        exclude_document_id: str | None = None,
+    ) -> None:
+        """Notify active Circuit sessions bound to this Spec so idle views reload."""
+        targets = [
+            rec.get("session_document_id")
+            for rec in list(state["circuit_source_bindings"].values())
+            if rec.get("binding", {}).get("source_owner_document_key") == session.service_document_key
+            and isinstance(rec.get("session_document_id"), str)
+            and rec.get("session_document_id") != exclude_document_id
+        ]
+        if not targets:
+            return
+        cd_config = registry.config.get("circuit_designer", {}).get("service")
+        circuit_url = (
+            endpoint_url(cd_config, registry.public_host, local=True)
+            if cd_config
+            else service_urls().get("circuit_designer", {}).get("service_url")
+        )
+        if not circuit_url:
+            return
+        for doc_id in targets:
+            refresh_circuit_source_session(doc_id, service_url=circuit_url)
+
+    @app.get("/catalog/capabilities")
+    def catalog_capabilities() -> dict:
+        return _catalog_capabilities_payload()
+
+    @app.get("/catalog/functional-components")
+    def catalog_functional_components(
+        q: str = "", category: str = "", limit: int = 25, offset: int = 0
+    ) -> dict:
+        return _catalog_functional_components_payload(q=q, category=category, limit=limit, offset=offset)
+
+    @app.get("/catalog/functional-components/{fc_id}")
+    def catalog_functional_component(fc_id: str) -> dict:
+        return _catalog_functional_component_payload(fc_id)
+
+    @app.get("/catalog/components")
+    def catalog_components(q: str = "", category: str = "", implementation: str = "", functional_status: str = "", limit: int = 25, offset: int = 0) -> dict:
+        return _catalog_components_payload(q=q, category=category, implementation=implementation, functional_status=functional_status, limit=limit, offset=offset)
+
+    @app.get("/catalog/components/{key}")
+    def catalog_component(key: str) -> dict:
+        return _catalog_component_payload(key)
+
+    @app.get("/catalog/components/{key}/versions/{version}")
+    def catalog_version(key: str, version: str) -> dict:
+        return _catalog_version_payload(key, version)
+
+    @app.get("/circuit-designer/source/catalog/capabilities")
+    def circuit_catalog_capabilities(authorization: str | None = fastapi.Header(default=None)) -> dict:
+        circuit_source_record(authorization)
+        return _catalog_capabilities_payload()
+
+    @app.get("/circuit-designer/source/catalog/functional-components")
+    def circuit_catalog_functional_components(
+        q: str = "",
+        category: str = "",
+        limit: int = 25,
+        offset: int = 0,
+        authorization: str | None = fastapi.Header(default=None),
+    ) -> dict:
+        circuit_source_record(authorization)
+        return _catalog_functional_components_payload(q=q, category=category, limit=limit, offset=offset)
+
+    @app.get("/circuit-designer/source/catalog/functional-components/{fc_id}")
+    def circuit_catalog_functional_component(
+        fc_id: str,
+        authorization: str | None = fastapi.Header(default=None),
+    ) -> dict:
+        circuit_source_record(authorization)
+        return _catalog_functional_component_payload(fc_id)
+
+    @app.get("/circuit-designer/source/catalog/components")
+    def circuit_catalog_components(
+        q: str = "",
+        category: str = "",
+        implementation: str = "",
+        functional_status: str = "",
+        limit: int = 25,
+        offset: int = 0,
+        authorization: str | None = fastapi.Header(default=None),
+    ) -> dict:
+        circuit_source_record(authorization)
+        return _catalog_components_payload(q=q, category=category, implementation=implementation, functional_status=functional_status, limit=limit, offset=offset)
+
+    @app.get("/circuit-designer/source/catalog/components/{key}")
+    def circuit_catalog_component(
+        key: str,
+        authorization: str | None = fastapi.Header(default=None),
+    ) -> dict:
+        circuit_source_record(authorization)
+        return _catalog_component_payload(key)
+
+    @app.get("/circuit-designer/source/catalog/components/{key}/versions/{version}")
+    def circuit_catalog_version(
+        key: str,
+        version: str,
+        authorization: str | None = fastapi.Header(default=None),
+    ) -> dict:
+        circuit_source_record(authorization)
+        return _catalog_version_payload(key, version)
+
+    @app.post("/circuit-designer/source/catalog/import")
+    def circuit_catalog_import(
+        body: CircuitCatalogImportRequest,
+        authorization: str | None = fastapi.Header(default=None),
+    ) -> dict[str, typing.Any]:
+        """Preview or atomically commit a Catalog import from a bound Circuit session."""
+        from spec2gds.spec.spec_format.transactions import ImportCatalogPackage
+        record = circuit_source_record(authorization)
+        session = circuit_source_session(record)
+        replay_key = (record["binding"]["binding_id"], "catalog-import", body.request_id)
+        if body.commit and (replay := state["circuit_source_results"].get(replay_key)) is not None:
+            return typing.cast(dict[str, typing.Any], replay)
+        import_request = body.request.model_copy(
+            update={"expected_source_revision_hash": body.base_source_revision_hash}
+        )
+        if body.commit:
+            with session.lock:
+                if not has_circuit_edit_access(record, session):
+                    return sync_failure("source_read_only", "Spec edit access has expired.", session.revision.source_revision_hash)
+                if body.base_source_revision_hash != session.revision.source_revision_hash:
+                    return sync_failure("source_revision_conflict", "The Spec changed. Reload the latest source before importing.", session.revision.source_revision_hash)
+                if record.get("pending_internal_design") or "catalog-import" not in record["binding"].get("capabilities", []):
+                    return sync_failure("catalog_import_unavailable", "Save or discard your pending internal Design before importing from Spec Catalog.", session.revision.source_revision_hash)
+        try:
+            source, details = catalog.release(import_request)
+        except (CatalogUnavailable, KeyError, ValueError) as exc:
+            return sync_failure("catalog_release_invalid", str(exc), session.revision.source_revision_hash)
+
+        committed_session = False
+        response_payload: dict[str, typing.Any]
+        with session.lock:
+            if not body.commit:
+                try:
+                    preview, _ = prepare_import(session.revision, source, details, import_request)
+                except ValueError as exc:
+                    return sync_failure("catalog_import_invalid", str(exc), session.revision.source_revision_hash)
+                return {
+                    "accepted": True,
+                    "source_revision_hash": session.revision.source_revision_hash,
+                    "preview": preview,
+                    "diagnostics": [],
+                }
+            if not has_circuit_edit_access(record, session):
+                return sync_failure("source_read_only", "Spec edit access has expired.", session.revision.source_revision_hash)
+            if body.base_source_revision_hash != session.revision.source_revision_hash:
+                return sync_failure("source_revision_conflict", "The Spec changed while preparing import. Reload and retry.", session.revision.source_revision_hash)
+            try:
+                preview, candidate = prepare_import(session.revision, source, details, import_request)
+            except ValueError as exc:
+                return sync_failure("catalog_import_invalid", str(exc), session.revision.source_revision_hash)
+            if candidate is None or not preview.get("can_import"):
+                return {
+                    **sync_failure("catalog_import_conflict", "Resolve import conflicts before importing.", session.revision.source_revision_hash),
+                    "preview": preview,
+                }
+            if preview["reused"]:
+                authoritative = circuit_source_projection(record, session.revision)
+                response_payload = {
+                    "accepted": True,
+                    "source_revision_hash": session.revision.source_revision_hash,
+                    "document": authoritative.document,
+                    "binding": record["binding"],
+                    "root": preview["root"],
+                    "reused": True,
+                    "imported_component_id": projected_component_id(authoritative, preview["root"]["entity_id"]),
+                    "diagnostics": [],
+                }
+            else:
+                result = SpecEditTransaction(
+                    body.base_source_revision_hash,
+                    (ImportCatalogPackage(source, details, import_request),),
+                    "authoring",
+                ).apply(session.revision)
+                if not result.succeeded or result.revision is None:
+                    return sync_failure("source_sync_rejected", " · ".join(result.diagnostics), session.revision.source_revision_hash)
+                session.commit_revision(result.revision)
+                committed_session = True
+                _publish_source_event(state, session, origin="circuit-designer", affected_entities=[preview["root"]])
+                authoritative = circuit_source_projection(record, result.revision)
+                record["binding"] = {
+                    **{k: v for k, v in record["binding"].items() if k != "enclosing_component"},
+                    **circuit_container_metadata(result.revision, authoritative),
+                    "base_source_revision_hash": result.revision.source_revision_hash,
+                }
+                response_payload = {
+                    "accepted": True,
+                    "source_revision_hash": result.revision.source_revision_hash,
+                    "document": authoritative.document,
+                    "binding": record["binding"],
+                    "root": preview["root"],
+                    "reused": False,
+                    "imported_component_id": projected_component_id(authoritative, preview["root"]["entity_id"]),
+                    "diagnostics": [],
+                }
+                state["circuit_source_results"][replay_key] = response_payload
+        if committed_session:
+            _refresh_bound_circuits(session, exclude_document_id=record.get("session_document_id"))
+        return response_payload
+
     def catalog_import(request: CatalogImportRequest, owner_document_key: str | None, *, commit: bool) -> dict:
         from spec2gds.spec.spec_format.transactions import ImportCatalogPackage
         session = bound_session(owner_document_key)
+        should_refresh = False
         try:
             # Network operations do not hold the destination document lock.
             source, details = catalog.release(request)
@@ -2104,9 +2351,13 @@ def create_app(require_designer_approval: bool | None = None, *, require_human_a
                 if preview["reused"]:
                     return {"committed": False, "reused": True, "root": preview["root"], "snapshot": _snapshot(session)}
                 result = SpecEditTransaction(request.expected_source_revision_hash, (ImportCatalogPackage(source, details, request),), "authoring").apply(session.revision)
-                return {**result_or_error(result, session), "root": preview["root"], "reused": False}
+                payload = {**result_or_error(result, session), "root": preview["root"], "reused": False}
+                should_refresh = True
         except (CatalogUnavailable, KeyError, ValueError) as exc:
             catalog_error(exc)
+        if should_refresh:
+            _refresh_bound_circuits(session)
+        return payload
 
     @app.post("/catalog/imports/preview")
     def preview_catalog_import(request: CatalogImportRequest, owner_document_key: str | None = None) -> dict:
@@ -2115,6 +2366,37 @@ def create_app(require_designer_approval: bool | None = None, *, require_human_a
     @app.post("/catalog/imports")
     def commit_catalog_import(request: CatalogImportRequest, owner_document_key: str | None = None) -> dict:
         return catalog_import(request, owner_document_key, commit=True)
+
+    def catalog_replacement(
+        request: CatalogReplacementRequest, owner_document_key: str | None, *, commit: bool
+    ) -> dict[str, typing.Any]:
+        session = bound_session(owner_document_key)
+        should_refresh = False
+        try:
+            target = fetch_replacement_target(catalog, request)
+            with session.lock:
+                preview, edit_result = evaluate_replacement(session.revision, target, request)
+                if not commit:
+                    return preview
+                payload = {**result_or_error(edit_result, session), "preview": preview}
+                should_refresh = True
+        except (CatalogUnavailable, KeyError, ValueError) as exc:
+            catalog_error(exc)
+        if should_refresh:
+            _refresh_bound_circuits(session)
+        return payload
+
+    @app.post("/catalog/replacements/preview")
+    def preview_catalog_replacement(
+        request: CatalogReplacementRequest, owner_document_key: str | None = None
+    ) -> dict[str, typing.Any]:
+        return catalog_replacement(request, owner_document_key, commit=False)
+
+    @app.post("/catalog/replacements")
+    def commit_catalog_replacement(
+        request: CatalogReplacementRequest, owner_document_key: str | None = None
+    ) -> dict[str, typing.Any]:
+        return catalog_replacement(request, owner_document_key, commit=True)
 
     @app.post("/transactions")
     def transaction(request: TransactionRequest, owner_document_key: str | None = None) -> dict[str, typing.Any]:
@@ -2491,6 +2773,15 @@ def _decode_transaction_operations(document_id: str, raw_operations: list[dict[s
             if not isinstance(old_name, str) or not isinstance(new_name, str):
                 raise ValueError("Instance IDs must be text.")
             operations.append(RenameInstance(entity(raw["design"]), old_name, new_name))
+        elif kind == "replace_instance_component":
+            from spec2gds.spec.spec_format.transactions import ReplaceInstanceComponent
+            operations.append(
+                ReplaceInstanceComponent(
+                    entity(raw["design"]),
+                    str(raw["instance_name"]),
+                    str(raw["component_vlnv"]),
+                )
+            )
         elif kind == "reorder_instances":
             operations.append(ReorderInstances(entity(raw["design"]), tuple(raw["instance_names"])))
         elif kind == "upsert_connection":

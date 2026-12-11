@@ -107,4 +107,23 @@ describe("HTTP circuit designer client", () => {
     expect((await client.commit("fixture_simple", batch, "lease_1")).status).toBe("accepted");
     expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ batch, lease_id: "lease_1" });
   });
+
+  test("forwards source catalog browse and import requests", async () => {
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(response({ total: 1, items: [{ id: "multiply" }] }))
+      .mockResolvedValueOnce(response({ accepted: true, source_revision_hash: "sha256:next", diagnostics: [], imported_component_id: "mul" }));
+    const client = new HttpCircuitDesignerBackend({ baseUrl: "http://example.test/circuit/v1", fetch });
+
+    const listed = await client.browseSourceCatalog<{ total: number }>("fixture_simple", "functional-components?q=mul");
+    expect(listed.total).toBe(1);
+    expect(fetch.mock.calls[0][0]).toBe("http://example.test/circuit/v1/documents/fixture_simple/source/catalog/functional-components?q=mul");
+
+    const imported = await client.importSourceCatalog("fixture_simple", "req-1", { component_key: "k" }, true);
+    expect(imported.imported_component_id).toBe("mul");
+    expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({
+      request_id: "req-1",
+      commit: true,
+      request: { component_key: "k" },
+    });
+  });
 });

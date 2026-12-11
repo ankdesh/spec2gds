@@ -76,5 +76,6 @@ export function App() {
     source={source}
     telemetry={telemetry}
     tools={tools}
+    catalogUiUrl={catalogUrl}
   />;
 }

@@ -2,11 +2,13 @@
  * Circuit preview and source preview have different validation scopes. Only an
  * explicit source commit may save the package; failed responses preserve the
  * authored base revision so callers cannot treat uncertainty as a fresh save. */
-import type {
-  CircuitDocument,
-  CircuitOperationBatch,
-  CircuitSourceBindingV1,
-  CircuitSourceSyncResult,
+import {
+  CircuitBackendError,
+  type CircuitCatalogImportResponse,
+  type CircuitDocument,
+  type CircuitOperationBatch,
+  type CircuitSourceBindingV1,
+  type CircuitSourceSyncResult,
 } from "@spec2gds/circuit-core";
 
 export type { CircuitSourceBindingV1, CircuitSourceSyncResult } from "@spec2gds/circuit-core";
@@ -31,6 +33,50 @@ export class HttpSourceDesignProvider {
     private readonly token: string,
     private readonly fetchImpl: typeof fetch = fetch,
   ) {}
+
+  async browseCatalog(pathAndQuery: string): Promise<Record<string, unknown>> {
+    return this.requestCatalogJson(`catalog/${pathAndQuery}`, {
+      method: "GET",
+      failureContext: "from catalog",
+    });
+  }
+
+  async importCatalog(
+    _binding: CircuitSourceBindingV1,
+    body: { request_id: string; base_source_revision_hash: string; commit: boolean; request: Record<string, unknown> },
+  ): Promise<CircuitCatalogImportResponse> {
+    return await this.requestCatalogJson("catalog/import", {
+      method: "POST",
+      body,
+      failureContext: "during catalog import",
+    }) as unknown as CircuitCatalogImportResponse;
+  }
+
+  private async requestCatalogJson(
+    relativePath: string,
+    options: { method: "GET" | "POST"; body?: Record<string, unknown>; failureContext: string },
+  ): Promise<Record<string, unknown>> {
+    const endpoint = new URL(relativePath, `${this.callback.toString().replace(/\/?$/, "/")}`);
+    const response = await this.fetchImpl(endpoint, {
+      method: options.method,
+      headers: {
+        ...(options.body ? { "Content-Type": "application/json" } : {}),
+        Accept: "application/json",
+        Authorization: `Bearer ${this.token}`,
+      },
+      ...(options.body ? { body: JSON.stringify(options.body) } : {}),
+    });
+    const payload = await response.json().catch(() => undefined) as Record<string, unknown> | undefined;
+    if (!response.ok || !payload) {
+      const detail = typeof payload?.detail === "string"
+        ? payload.detail
+        : Array.isArray(payload?.detail)
+          ? payload.detail.map((d) => (d && typeof d === "object" && "msg" in d ? String(d.msg) : JSON.stringify(d))).join("; ")
+          : `Spec service returned HTTP ${response.status} ${options.failureContext}.`;
+      throw new CircuitBackendError("provider_failed", detail);
+    }
+    return payload;
+  }
 
   async renew(): Promise<Record<string, unknown>> {
     const response = await this.fetchImpl(new URL("renew", `${this.callback.toString().replace(/\/?$/, "/")}`), {

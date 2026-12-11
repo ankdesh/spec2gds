@@ -563,4 +563,108 @@ describe("Circuit Designer REST service", () => {
       } else expect(svg).not.toContain('data-design-frame=');
     }
   });
+
+  it("proxies Spec Catalog browse/import via source provider and rejects commit during active edit lease", async () => {
+    const providerCalls: string[] = [];
+    let currentDoc = simpleDocumentFixture();
+    const provider = createServer(async (req, res) => {
+      const url = new URL(req.url ?? "/", "http://127.0.0.1");
+      providerCalls.push(`${req.method} ${url.pathname}${url.search}`);
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(chunk as Buffer);
+      if (url.pathname === "/source/catalog/functional-components") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ total: 1, items: [{ id: "multiply", name: "Multiply", category: "arithmetic", summary: "Mul", contract_version: "1.0.0", implementation_count: 1 }] }));
+        return;
+      }
+      if (url.pathname === "/source/catalog/import") {
+        const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as { commit: boolean };
+        if (!body.commit) {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ accepted: true, source_revision_hash: "sha256:base", preview: { can_import: true, reused: false, root: { document_id: "spec", entity_kind: "component", entity_id: "comp_new" }, conflicts: [], warnings: [] }, diagnostics: [] }));
+          return;
+        }
+        currentDoc = {
+          ...currentDoc,
+          components: [...currentDoc.components, {
+            id: "catalog_mul",
+            label: "Multiply",
+            origin: "provider",
+            editable: false,
+            terminals: [],
+            parameters: [],
+            appearance: { renderer_key: "generic", properties: { functional_component_id: "multiply", implementation_id: "multiply_operator" } },
+          }],
+        };
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({
+          accepted: true,
+          source_revision_hash: "sha256:after_import",
+          document: currentDoc,
+          binding: {
+            schema_version: 1, binding_id: "b1", source_document_id: "spec",
+            source_entity: { document_id: "spec", entity_id: "design_top", entity_kind: "design" },
+            editable_design_id: "design_top", base_source_revision_hash: "sha256:after_import", writable: true,
+            capabilities: ["topology", "catalog-import"], omitted_bus_items: [], omitted_ports: [],
+          },
+          reused: false,
+          imported_component_id: "catalog_mul",
+          diagnostics: [],
+        }));
+        return;
+      }
+      res.writeHead(404).end();
+    });
+    await new Promise<void>((resolve) => provider.listen(0, "127.0.0.1", () => resolve()));
+    const providerPort = (provider.address() as { port: number }).port;
+    try {
+      service = new CircuitDesignerService({ backend: new EphemeralCircuitSessionBackend({ documents: [simpleDocumentFixture()] }) });
+      const port = await service.listen();
+      const base = `http://127.0.0.1:${port}/api/circuit-designer/v1/documents/fixture_simple`;
+      const reg = await fetch(`${base}/source-binding`, {
+        method: "PUT", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          callback_url: `http://127.0.0.1:${providerPort}/source/`,
+          token: "catalog-token",
+          binding: {
+            schema_version: 1, binding_id: "b1", source_document_id: "spec",
+            source_entity: { document_id: "spec", entity_id: "design_top", entity_kind: "design" },
+            editable_design_id: "design_top", base_source_revision_hash: "sha256:base", writable: true,
+            capabilities: ["topology", "catalog-import"], omitted_bus_items: [], omitted_ports: [],
+          },
+        }),
+      });
+      expect(reg.status).toBe(200);
+
+      const listRes = await fetch(`${base}/source/catalog/functional-components?q=mul`);
+      expect(listRes.status).toBe(200);
+      expect((await listRes.json() as { total: number }).total).toBe(1);
+
+      const leaseRes = await fetch(`${base}/lock`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ owner_id: "ui" }),
+      });
+      const lease = await leaseRes.json() as { lease_id: string };
+
+      const blocked = await fetch(`${base}/source/catalog/import`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ request_id: "r1", commit: true, request: { component_key: "k", version: "1.0.0", package_sha256: "sha256:a" } }),
+      });
+      expect(blocked.status).toBe(423);
+
+      await fetch(`${base}/lock/${encodeURIComponent(lease.lease_id)}`, { method: "DELETE" });
+
+      const committed = await fetch(`${base}/source/catalog/import`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ request_id: "r2", commit: true, request: { component_key: "k", version: "1.0.0", package_sha256: "sha256:a" } }),
+      });
+      expect(committed.status).toBe(200);
+      const body = await committed.json() as { accepted: boolean; imported_component_id: string; snapshot: { document: { components: Array<{ id: string }> } } };
+      expect(body.accepted).toBe(true);
+      expect(body.imported_component_id).toBe("catalog_mul");
+      expect(body.snapshot.document.components.some((c) => c.id === "catalog_mul")).toBe(true);
+      expect(providerCalls).toContain("GET /source/catalog/functional-components?q=mul");
+    } finally {
+      await new Promise<void>((resolve) => provider.close(() => resolve()));
+    }
+  });
 });

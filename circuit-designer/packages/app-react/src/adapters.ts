@@ -3,6 +3,14 @@
  * injected so the shell need not assume browser storage or Spec API addresses.
  * Adapter implementations must preserve revision/receipt semantics. */
 import type {
+  CircuitCatalogCapabilities,
+  CircuitCatalogComponentSummary,
+  CircuitCatalogFunctionalComponentDetail,
+  CircuitCatalogFunctionalComponentItem,
+  CircuitCatalogImportPreview,
+  CircuitCatalogImportRequestPayload,
+  CircuitCatalogImportResponse,
+  CircuitCatalogVersionDetails,
   CircuitDesignerBackend,
   CircuitDesignerPreferencesV1,
   CircuitDocument,
@@ -75,6 +83,53 @@ export interface CircuitSourceSaveResult {
   lease?: EditLease;
 }
 
+export interface CircuitSourceCatalogImportClientResult {
+  accepted: boolean;
+  revision: string;
+  diagnostics: Diagnostic[];
+  preview?: CircuitCatalogImportPreview;
+  state?: CircuitSourceState;
+  snapshot?: CircuitSnapshot;
+  root?: CircuitCatalogImportResponse["root"];
+  reused?: boolean;
+  importedComponentId?: string | null;
+}
+
+export interface CircuitSourceCatalogAdapter {
+  capabilities(documentId: string): Promise<CircuitCatalogCapabilities>;
+  listFunctionalComponents(
+    documentId: string,
+    params?: { q?: string; category?: string; limit?: number; offset?: number },
+  ): Promise<{ total: number; items: CircuitCatalogFunctionalComponentItem[] }>;
+  getFunctionalComponent(
+    documentId: string,
+    fcId: string,
+  ): Promise<CircuitCatalogFunctionalComponentDetail>;
+  listComponents(
+    documentId: string,
+    params?: { q?: string; category?: string; implementation?: string; functional_status?: string; limit?: number; offset?: number },
+  ): Promise<{ total: number; items: CircuitCatalogComponentSummary[] }>;
+  getComponent(
+    documentId: string,
+    key: string,
+  ): Promise<{ key: string; versions: Array<CircuitCatalogComponentSummary | { version: string }> }>;
+  getVersion(
+    documentId: string,
+    key: string,
+    version: string,
+  ): Promise<CircuitCatalogVersionDetails>;
+  previewImport(
+    documentId: string,
+    requestId: string,
+    request: CircuitCatalogImportRequestPayload,
+  ): Promise<CircuitSourceCatalogImportClientResult>;
+  importPackage(
+    documentId: string,
+    requestId: string,
+    request: CircuitCatalogImportRequestPayload,
+  ): Promise<CircuitSourceCatalogImportClientResult>;
+}
+
 export interface CircuitSourceAdapter {
   checkAccess?(documentId: string): Promise<boolean>;
   launchChildDesign?(documentId: string, instanceId: string): Promise<string>;
@@ -84,6 +139,7 @@ export interface CircuitSourceAdapter {
   discardInternalDesign?(documentId: string, leaseId: string, requestId: string): Promise<CircuitSourceSaveResult>;
   reload(documentId: string): Promise<CircuitSourceSaveResult>;
   recover?(documentId: string, expectedLeaseId: string, clientId: string): Promise<CircuitEditRecovery & { state?: CircuitSourceState }>;
+  catalog?: CircuitSourceCatalogAdapter;
 }
 
 export interface CircuitToolContext {

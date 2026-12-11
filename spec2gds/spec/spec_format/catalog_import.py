@@ -48,6 +48,10 @@ class CatalogImportRequest(StrictModel):
     expected_source_revision_hash: str
     renames: dict[str, str] = pydantic.Field(default_factory=dict)
     renamed_copy: bool = False
+    functional_component_id: str | None = None
+    contract_version: str | None = None
+    implementation_id: str | None = None
+    selected_via_default: bool | None = None
 
 
 class CatalogOriginRecord(StrictModel):
@@ -66,6 +70,10 @@ class CatalogOriginRecord(StrictModel):
     narrative_fingerprint: str
     metadata: dict[str, Any]
     evidence: list[dict[str, Any]]
+    functional_component_id: str | None = None
+    contract_version: str | None = None
+    implementation_id: str | None = None
+    selected_via_default: bool | None = None
 
 
 class CatalogOriginIndex(StrictModel):
@@ -246,6 +254,31 @@ def _subtree_fingerprint(revision: SpecRevision, ref: EntityRef) -> str:
         (e.ref.entity_kind, e.vlnv, _fingerprint(revision, e.ref)) for e in _closure(revision, ref)
     )
     return sha256_digest(json.dumps(values, sort_keys=True).encode())
+
+
+def origin_hardware_unchanged(revision: SpecRevision, record: dict) -> bool:
+    """Return True when the imported hardware entities match their recorded origin fingerprints."""
+    try:
+        package = revision.to_package()
+        for entity_id, fingerprint in record["fingerprints"].items():
+            entry = next(
+                e for e in package.manifest.documents if e.entity_id == entity_id
+            )
+            if (
+                _fingerprint(
+                    revision,
+                    EntityRef(
+                        document_id=revision.document_id,
+                        entity_id=entity_id,
+                        entity_kind=entry.kind,
+                    ),
+                )
+                != fingerprint
+            ):
+                return False
+        return True
+    except (KeyError, StopIteration, etree.LxmlError):
+        return False
 
 
 def _unchanged(revision: SpecRevision, record: dict) -> bool:
@@ -597,6 +630,16 @@ def prepare_import(
         block_ids.append(wrapper.block_id)
     validate_package_names(target)
     candidate = SpecRevision.from_package(target)
+    meta = details.get("metadata") or {}
+    if request.functional_component_id is not None and meta.get("functional_component_id") not in (None, request.functional_component_id):
+        raise ValueError("Requested functional_component_id does not match catalog package metadata.")
+    if request.contract_version is not None and meta.get("contract_version") not in (None, request.contract_version):
+        raise ValueError("Requested contract_version does not match catalog package metadata.")
+    if request.implementation_id is not None and meta.get("implementation_id") not in (None, request.implementation_id):
+        raise ValueError("Requested implementation_id does not match catalog package metadata.")
+    fc_id = request.functional_component_id if request.functional_component_id is not None else meta.get("functional_component_id")
+    c_ver = request.contract_version if request.contract_version is not None else meta.get("contract_version")
+    impl_id = request.implementation_id if request.implementation_id is not None else meta.get("implementation_id")
     copied_refs = list(refs.values())
     record = {
         "component_key": request.component_key,
@@ -623,6 +666,10 @@ def prepare_import(
         ),
         "metadata": details["metadata"],
         "evidence": details.get("evidence", []),
+        "functional_component_id": fc_id,
+        "contract_version": c_ver,
+        "implementation_id": impl_id,
+        "selected_via_default": request.selected_via_default,
     }
     target.files[ORIGIN_PATH] = (
         json.dumps({"schema_version": 1, "imports": [*records, record]}, indent=2, sort_keys=True)

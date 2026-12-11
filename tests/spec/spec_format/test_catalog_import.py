@@ -25,7 +25,7 @@ from spec2gds.spec.spec_format.transactions import (
 CATALOG = Path(__file__).resolve().parents[3] / "spec_catalog_service/catalog"
 
 
-def release(component="barrel_shift", category="logic"):
+def release(component="shift_comb", category="logic"):
     raw = (CATALOG / category / component / "1.0.0" / f"{component}.spec").read_bytes()
     source = bounded_package(raw)
     package = source.to_package()
@@ -86,7 +86,7 @@ def test_import_reopen_reuse_and_changed_local_copy(tmp_path):
 
 def test_transaction_import_and_second_distinct_release():
     destination = SpecRevision.from_package(SpecPackage.create(title="Two definitions"))
-    for component in ("barrel_shift", "mux"):
+    for component in ("shift_comb", "multiplexer_comb"):
         source, details = release(component)
         operation = ImportCatalogPackage(source, details, request(destination, details))
         result = SpecEditTransaction(

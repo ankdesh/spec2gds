@@ -2,2100 +2,232 @@
   "schema_version": 1,
   "entries": [
     {
-      "id": "mux",
+      "id": "add_sub_operator",
+      "phase": 1,
+      "category": "arithmetic",
+      "version": "1.0.0",
+      "path": "arithmetic/add_sub_operator/1.0.0/add_sub_operator.spec",
+      "contract": "docs/spec-catalog/contracts/functional-components.md#add_sub",
+      "dependencies": [],
+      "status": "delivered",
+      "releases": [
+        {
+          "version": "1.0.0",
+          "path": "arithmetic/add_sub_operator/1.0.0/add_sub_operator.spec",
+          "package_sha256": "sha256:eaef1869d6f5dacd86b57cc8ee7d13a16345d4e53e5ccab11371a6c01e94bb18",
+          "evidence_path": "arithmetic/add_sub_operator/1.0.0/evidence.json",
+          "evidence_sha256": "sha256:24004d01d991a197c51131bd0e2697521924b5c102b1c7b52ae2c435214a535a"
+        }
+      ]
+    },
+    {
+      "id": "add_sub_carry_chain",
+      "phase": 1,
+      "category": "arithmetic",
+      "version": "1.0.0",
+      "path": "arithmetic/add_sub_carry_chain/1.0.0/add_sub_carry_chain.spec",
+      "contract": "docs/spec-catalog/contracts/functional-components.md#add_sub",
+      "dependencies": [],
+      "status": "delivered",
+      "releases": [
+        {
+          "version": "1.0.0",
+          "path": "arithmetic/add_sub_carry_chain/1.0.0/add_sub_carry_chain.spec",
+          "package_sha256": "sha256:86cd18234a5b940fcfcaf584a6fba5774383e6357bdd7a9b3a3c7ffc72d37ff1",
+          "evidence_path": "arithmetic/add_sub_carry_chain/1.0.0/evidence.json",
+          "evidence_sha256": "sha256:4a66a4a0cbb09d0570c6abddb7dfad562b3c9ca68fdcae487290b7c5a6e51101"
+        }
+      ]
+    },
+    {
+      "id": "multiply_operator",
+      "phase": 1,
+      "category": "arithmetic",
+      "version": "1.0.0",
+      "path": "arithmetic/multiply_operator/1.0.0/multiply_operator.spec",
+      "contract": "docs/spec-catalog/contracts/functional-components.md#multiply",
+      "dependencies": [],
+      "status": "delivered",
+      "releases": [
+        {
+          "version": "1.0.0",
+          "path": "arithmetic/multiply_operator/1.0.0/multiply_operator.spec",
+          "package_sha256": "sha256:9ecdc1ea58c8aa871fb603ee1101bda29c8b03be14eafc5fb2412382d360a598",
+          "evidence_path": "arithmetic/multiply_operator/1.0.0/evidence.json",
+          "evidence_sha256": "sha256:b789c6ece9e24a83fc01f1b705ec82dc1e1fc929e671413b5636f42866aa79c4"
+        }
+      ]
+    },
+    {
+      "id": "multiply_shift_add",
+      "phase": 1,
+      "category": "arithmetic",
+      "version": "1.0.0",
+      "path": "arithmetic/multiply_shift_add/1.0.0/multiply_shift_add.spec",
+      "contract": "docs/spec-catalog/contracts/functional-components.md#multiply",
+      "dependencies": [],
+      "status": "delivered",
+      "releases": [
+        {
+          "version": "1.0.0",
+          "path": "arithmetic/multiply_shift_add/1.0.0/multiply_shift_add.spec",
+          "package_sha256": "sha256:5aea52c2a9b03e1f972b1a0330a0645f7a36fe69f3ac408e60580680b55cedf7",
+          "evidence_path": "arithmetic/multiply_shift_add/1.0.0/evidence.json",
+          "evidence_sha256": "sha256:9b175fe3216a2918d1fd601f0212dc7c2b0fbcab12784d5c149f32be4a226f6d"
+        }
+      ]
+    },
+    {
+      "id": "divide_comb",
+      "phase": 1,
+      "category": "arithmetic",
+      "version": "1.0.0",
+      "path": "arithmetic/divide_comb/1.0.0/divide_comb.spec",
+      "contract": "docs/spec-catalog/contracts/functional-components.md#divide",
+      "dependencies": [],
+      "status": "delivered",
+      "releases": [
+        {
+          "version": "1.0.0",
+          "path": "arithmetic/divide_comb/1.0.0/divide_comb.spec",
+          "package_sha256": "sha256:af66f4d9b65f9b9eebd4c674f11188755f7dde3cec7d67915e8dff5f8b083f91",
+          "evidence_path": "arithmetic/divide_comb/1.0.0/evidence.json",
+          "evidence_sha256": "sha256:eedb1ba171f0183ae244e42e9782722b4be607683e545f56479af71ac74bf3ab"
+        }
+      ]
+    },
+    {
+      "id": "shift_comb",
       "phase": 1,
       "category": "logic",
       "version": "1.0.0",
-      "path": "logic/mux/1.0.0/mux.spec",
-      "contract": "docs/spec-catalog/contracts/phase-1.md#mux",
+      "path": "logic/shift_comb/1.0.0/shift_comb.spec",
+      "contract": "docs/spec-catalog/contracts/functional-components.md#shift",
       "dependencies": [],
       "status": "delivered",
       "releases": [
         {
           "version": "1.0.0",
-          "path": "logic/mux/1.0.0/mux.spec",
-          "package_sha256": "sha256:2aa7972dba4c9e4d74a2893c9401b92a9d1fdec7ac5e0598890f735ea77e6ca3",
-          "evidence_path": "logic/mux/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:99ea88d598da60a2f9fc628c517ecaf6acb47347ce86936ec57bfd6d55da0f6d"
+          "path": "logic/shift_comb/1.0.0/shift_comb.spec",
+          "package_sha256": "sha256:d87712f239eac8b88cc2b4359419ad2a59e1eb9da51dad71a53ecba1b6454da2",
+          "evidence_path": "logic/shift_comb/1.0.0/evidence.json",
+          "evidence_sha256": "sha256:0ceac089cf4c4890b1fa1693bc531f4500bb2ce64f6d4142ec9179b2d57c1ab7"
         }
       ]
     },
     {
-      "id": "demux",
+      "id": "compare_comb",
+      "phase": 1,
+      "category": "arithmetic",
+      "version": "1.0.0",
+      "path": "arithmetic/compare_comb/1.0.0/compare_comb.spec",
+      "contract": "docs/spec-catalog/contracts/functional-components.md#compare",
+      "dependencies": [],
+      "status": "delivered",
+      "releases": [
+        {
+          "version": "1.0.0",
+          "path": "arithmetic/compare_comb/1.0.0/compare_comb.spec",
+          "package_sha256": "sha256:d435a4f3ad2c7bed8c50da66abd2be0c939495cc4ae4fb6ee25ab14e6c4809da",
+          "evidence_path": "arithmetic/compare_comb/1.0.0/evidence.json",
+          "evidence_sha256": "sha256:fc670390eba19243dc7b65ff30075e3e4878702c266578887882fb71d22bd9c7"
+        }
+      ]
+    },
+    {
+      "id": "multiplexer_comb",
       "phase": 1,
       "category": "logic",
       "version": "1.0.0",
-      "path": "logic/demux/1.0.0/demux.spec",
-      "contract": "docs/spec-catalog/contracts/phase-1.md#demux",
+      "path": "logic/multiplexer_comb/1.0.0/multiplexer_comb.spec",
+      "contract": "docs/spec-catalog/contracts/functional-components.md#multiplexer",
       "dependencies": [],
       "status": "delivered",
       "releases": [
         {
           "version": "1.0.0",
-          "path": "logic/demux/1.0.0/demux.spec",
-          "package_sha256": "sha256:3752b746663b9a4de0112573bd0584af6dc61d39d51aedaa429a8e24488168f0",
-          "evidence_path": "logic/demux/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:24ba22fe46fa105cf47b04436a9af8ed03d5e1516bea1542841673a9350bffe3"
+          "path": "logic/multiplexer_comb/1.0.0/multiplexer_comb.spec",
+          "package_sha256": "sha256:df7b3ce7637f5797b6029bda807c1a7647697c14a0ce60300ddd5814ee5343bc",
+          "evidence_path": "logic/multiplexer_comb/1.0.0/evidence.json",
+          "evidence_sha256": "sha256:fba2781b8380c9e7bd2a812517fad11c631d5218bef54f4bf54a3120347db17a"
         }
       ]
     },
     {
-      "id": "priority_mux",
+      "id": "register_dff",
       "phase": 1,
-      "category": "logic",
+      "category": "sequential",
       "version": "1.0.0",
-      "path": "logic/priority_mux/1.0.0/priority_mux.spec",
-      "contract": "docs/spec-catalog/contracts/phase-1.md#priority_mux",
+      "path": "sequential/register_dff/1.0.0/register_dff.spec",
+      "contract": "docs/spec-catalog/contracts/functional-components.md#register",
       "dependencies": [],
       "status": "delivered",
       "releases": [
         {
           "version": "1.0.0",
-          "path": "logic/priority_mux/1.0.0/priority_mux.spec",
-          "package_sha256": "sha256:8a67c8c1c74554574347576a27aea7852631ac96e570e682f37dae6be01c7683",
-          "evidence_path": "logic/priority_mux/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:7fde2fef185ab9c0284e6c08a910cbb2d21903e02b247612d5e6354d5a7e270f"
+          "path": "sequential/register_dff/1.0.0/register_dff.spec",
+          "package_sha256": "sha256:439049403e19422299519660b2218cbf2073e39e5fd0ad7cf04dc5faee4bafa6",
+          "evidence_path": "sequential/register_dff/1.0.0/evidence.json",
+          "evidence_sha256": "sha256:531d7b85b1a34bac986cc5e9318e40c90e0c23d654f837a9d63b879717eeb379"
         }
       ]
     },
     {
-      "id": "binary_decoder",
+      "id": "arbiter_param",
       "phase": 1,
-      "category": "logic",
+      "category": "sequential",
       "version": "1.0.0",
-      "path": "logic/binary_decoder/1.0.0/binary_decoder.spec",
-      "contract": "docs/spec-catalog/contracts/phase-1.md#binary_decoder",
+      "path": "sequential/arbiter_param/1.0.0/arbiter_param.spec",
+      "contract": "docs/spec-catalog/contracts/functional-components.md#arbiter",
       "dependencies": [],
       "status": "delivered",
       "releases": [
         {
           "version": "1.0.0",
-          "path": "logic/binary_decoder/1.0.0/binary_decoder.spec",
-          "package_sha256": "sha256:88eb5d5612ac9c10e96b10de4d4084a326b14e6227c5db357810f5221f12415e",
-          "evidence_path": "logic/binary_decoder/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:9563a4e8a91ad2d321b74254ecbb0126b1928cc408d038e90d6270cb449b5a01"
+          "path": "sequential/arbiter_param/1.0.0/arbiter_param.spec",
+          "package_sha256": "sha256:fbc1464850c91067ff5bfa639f5cebeb121a237bb9e548e6a5156f9a522e4561",
+          "evidence_path": "sequential/arbiter_param/1.0.0/evidence.json",
+          "evidence_sha256": "sha256:c9d4728c29000c7a4e1ef456d225eec5a790594f86b6af69f43f18114d97c628"
         }
       ]
     },
     {
-      "id": "onehot_encoder",
+      "id": "fifo_sync_ring",
       "phase": 1,
-      "category": "logic",
+      "category": "memory",
       "version": "1.0.0",
-      "path": "logic/onehot_encoder/1.0.0/onehot_encoder.spec",
-      "contract": "docs/spec-catalog/contracts/phase-1.md#onehot_encoder",
+      "path": "memory/fifo_sync_ring/1.0.0/fifo_sync_ring.spec",
+      "contract": "docs/spec-catalog/contracts/functional-components.md#fifo",
       "dependencies": [],
       "status": "delivered",
       "releases": [
         {
           "version": "1.0.0",
-          "path": "logic/onehot_encoder/1.0.0/onehot_encoder.spec",
-          "package_sha256": "sha256:79b0b607e6b0d14b4191fe755cf7b79743bd23466abe0926d260b035a69dc50f",
-          "evidence_path": "logic/onehot_encoder/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:6e59aa68f9816daf8d5114583593a81d7620ee5dcca2cd5c94ac3359cf0e7560"
+          "path": "memory/fifo_sync_ring/1.0.0/fifo_sync_ring.spec",
+          "package_sha256": "sha256:1e4982fe75662c37add39daa11fadf4c0152a54831dffda00a6a9f7a91bba537",
+          "evidence_path": "memory/fifo_sync_ring/1.0.0/evidence.json",
+          "evidence_sha256": "sha256:876db5c8d2fbf04205ea7c6b6930e5dc32faa8d7d0113ba0c2e84a8e6325d4be"
         }
       ]
     },
     {
-      "id": "priority_encoder",
+      "id": "single_port_ram_sync",
       "phase": 1,
-      "category": "logic",
+      "category": "memory",
       "version": "1.0.0",
-      "path": "logic/priority_encoder/1.0.0/priority_encoder.spec",
-      "contract": "docs/spec-catalog/contracts/phase-1.md#priority_encoder",
+      "path": "memory/single_port_ram_sync/1.0.0/single_port_ram_sync.spec",
+      "contract": "docs/spec-catalog/contracts/functional-components.md#single_port_ram",
       "dependencies": [],
       "status": "delivered",
       "releases": [
         {
           "version": "1.0.0",
-          "path": "logic/priority_encoder/1.0.0/priority_encoder.spec",
-          "package_sha256": "sha256:df5f4ee8fda134ae034b013457b7ce82fc34ac2a50c9e20297939457119eb3c6",
-          "evidence_path": "logic/priority_encoder/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:04515cdc2c6bcc91c334a2de4522e3aa55ba95eb3578fa6cd9b32b512f4a98f1"
+          "path": "memory/single_port_ram_sync/1.0.0/single_port_ram_sync.spec",
+          "package_sha256": "sha256:344a5112a3f976df6ce2c76dbf4d21e7f41a9f3f1fdd6ed8d056b16b9e76be72",
+          "evidence_path": "memory/single_port_ram_sync/1.0.0/evidence.json",
+          "evidence_sha256": "sha256:5ad7b11091263a1618680869a95be218b3559456fd3fccabb650af7d4f011cde"
         }
       ]
-    },
-    {
-      "id": "onehot_checker",
-      "phase": 1,
-      "category": "logic",
-      "version": "1.0.0",
-      "path": "logic/onehot_checker/1.0.0/onehot_checker.spec",
-      "contract": "docs/spec-catalog/contracts/phase-1.md#onehot_checker",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "logic/onehot_checker/1.0.0/onehot_checker.spec",
-          "package_sha256": "sha256:81526abeac8dc5a6b2e44383e58022ab0070f35c8aeef501018a996c53a058a3",
-          "evidence_path": "logic/onehot_checker/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:c3d6383ec30cadbb5c9500aa3b7200ac4de4eb200b5ae0258a5b77912085d7e7"
-        }
-      ]
-    },
-    {
-      "id": "leading_zero_count",
-      "phase": 1,
-      "category": "logic",
-      "version": "1.0.0",
-      "path": "logic/leading_zero_count/1.0.0/leading_zero_count.spec",
-      "contract": "docs/spec-catalog/contracts/phase-1.md#leading_zero_count",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "logic/leading_zero_count/1.0.0/leading_zero_count.spec",
-          "package_sha256": "sha256:31d15c7b090a14677f46d196f033a298598e7e3f9fa4ad942e9eade03e898246",
-          "evidence_path": "logic/leading_zero_count/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:494447764818efabdaccd1cd75a57abdc968659bed59a2a447dbe4ce47827704"
-        }
-      ]
-    },
-    {
-      "id": "trailing_zero_count",
-      "phase": 1,
-      "category": "logic",
-      "version": "1.0.0",
-      "path": "logic/trailing_zero_count/1.0.0/trailing_zero_count.spec",
-      "contract": "docs/spec-catalog/contracts/phase-1.md#trailing_zero_count",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "logic/trailing_zero_count/1.0.0/trailing_zero_count.spec",
-          "package_sha256": "sha256:b9caec1991a821524548f4585222573bba8e9ddcf03da335f4e8889d75caec06",
-          "evidence_path": "logic/trailing_zero_count/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:0c7876eaf65d580c449e5a8797aeded7d17e24f857c60bfff24dc0830610e726"
-        }
-      ]
-    },
-    {
-      "id": "population_count",
-      "phase": 1,
-      "category": "logic",
-      "version": "1.0.0",
-      "path": "logic/population_count/1.0.0/population_count.spec",
-      "contract": "docs/spec-catalog/contracts/phase-1.md#population_count",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "logic/population_count/1.0.0/population_count.spec",
-          "package_sha256": "sha256:180855b1b517a435bc91c6dad931de295df31defc1d3c1cf1fdf73c88634cc30",
-          "evidence_path": "logic/population_count/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:913fcc70a50cc5eb99e6df400a4a76d59e77ec537edc7e5d363ce62b181dfea6"
-        }
-      ]
-    },
-    {
-      "id": "bit_reverse",
-      "phase": 1,
-      "category": "logic",
-      "version": "1.0.0",
-      "path": "logic/bit_reverse/1.0.0/bit_reverse.spec",
-      "contract": "docs/spec-catalog/contracts/phase-1.md#bit_reverse",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "logic/bit_reverse/1.0.0/bit_reverse.spec",
-          "package_sha256": "sha256:5711fe2d6e66f0c133ce89fea6d667efe833c67c4433cc9198445aa626ce616c",
-          "evidence_path": "logic/bit_reverse/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:ebc59e168d0e7c2454e71871037ad61c43c337cbe1e1451828f81f969f00c111"
-        }
-      ]
-    },
-    {
-      "id": "byte_reverse",
-      "phase": 1,
-      "category": "logic",
-      "version": "1.0.0",
-      "path": "logic/byte_reverse/1.0.0/byte_reverse.spec",
-      "contract": "docs/spec-catalog/contracts/phase-1.md#byte_reverse",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "logic/byte_reverse/1.0.0/byte_reverse.spec",
-          "package_sha256": "sha256:ff587f48ca578d818c4a6c972313558f04520b1868c0167b2c4c6271c5b32a57",
-          "evidence_path": "logic/byte_reverse/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:5a782402ae1ace9b2f0adcb723de812078544aa1384ab1dc8f4271707b058502"
-        }
-      ]
-    },
-    {
-      "id": "barrel_shift",
-      "phase": 1,
-      "category": "logic",
-      "version": "1.0.0",
-      "path": "logic/barrel_shift/1.0.0/barrel_shift.spec",
-      "contract": "docs/spec-catalog/contracts/phase-1.md#barrel_shift",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "logic/barrel_shift/1.0.0/barrel_shift.spec",
-          "package_sha256": "sha256:2bb26dc0d1788ab0fa59c763bf35883e40cb0925d915ad67f8179c8abdef4af5",
-          "evidence_path": "logic/barrel_shift/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:aaa0c2eded7c505d2b754475b5b988d82df557b0a22e7144fec93f9766d94d0e"
-        }
-      ]
-    },
-    {
-      "id": "rotate",
-      "phase": 1,
-      "category": "logic",
-      "version": "1.0.0",
-      "path": "logic/rotate/1.0.0/rotate.spec",
-      "contract": "docs/spec-catalog/contracts/phase-1.md#rotate",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "logic/rotate/1.0.0/rotate.spec",
-          "package_sha256": "sha256:3b9b0a1c6418c51a523355c5982aaa108e0566fb301afb3d0fa25bc01de5de42",
-          "evidence_path": "logic/rotate/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:3792a331a979046457eff64607c35dbb1c95e6506bd798314c2415f8da215100"
-        }
-      ]
-    },
-    {
-      "id": "sign_extend",
-      "phase": 1,
-      "category": "logic",
-      "version": "1.0.0",
-      "path": "logic/sign_extend/1.0.0/sign_extend.spec",
-      "contract": "docs/spec-catalog/contracts/phase-1.md#sign_extend",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "logic/sign_extend/1.0.0/sign_extend.spec",
-          "package_sha256": "sha256:5c55d54a131ab8a77c6731cb696a998c45b67768f39866088aca26a719c3f5af",
-          "evidence_path": "logic/sign_extend/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:9a8d8a404e03021b928cc03b363c969d27eb509554aa503849ec0a14b6c9a562"
-        }
-      ]
-    },
-    {
-      "id": "zero_extend",
-      "phase": 1,
-      "category": "logic",
-      "version": "1.0.0",
-      "path": "logic/zero_extend/1.0.0/zero_extend.spec",
-      "contract": "docs/spec-catalog/contracts/phase-1.md#zero_extend",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "logic/zero_extend/1.0.0/zero_extend.spec",
-          "package_sha256": "sha256:9871f4dce819e94997ef7bc7ceddb3fcb6dfd8319e9af28992aa5479de8fb548",
-          "evidence_path": "logic/zero_extend/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:b103c142332213cf06cd302fb62709b6f123b83f4ecafecf9cb206ea24bd9815"
-        }
-      ]
-    },
-    {
-      "id": "bit_mask",
-      "phase": 1,
-      "category": "logic",
-      "version": "1.0.0",
-      "path": "logic/bit_mask/1.0.0/bit_mask.spec",
-      "contract": "docs/spec-catalog/contracts/phase-1.md#bit_mask",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "logic/bit_mask/1.0.0/bit_mask.spec",
-          "package_sha256": "sha256:42c25b5ea934b29fcadcd6b4699334a7d5108f6fbc3f05a3bd6df624ae6ee20b",
-          "evidence_path": "logic/bit_mask/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:7af7d904169b76adefcf421afefe3eba6bd5a5335df881ae1d85791f8b29f30e"
-        }
-      ]
-    },
-    {
-      "id": "register",
-      "phase": 1,
-      "category": "state",
-      "version": "1.0.0",
-      "path": "state/register/1.0.0/register.spec",
-      "contract": "docs/spec-catalog/contracts/phase-1.md#register",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "state/register/1.0.0/register.spec",
-          "package_sha256": "sha256:f4abd70112c168d6fd67df105332ed74b024c1ce6263853bd22669d678d057ec",
-          "evidence_path": "state/register/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:dc06b28f98a991aad71bf33bbd6f7bef74acd489e6d94ef5d2fe12c87af05e3e"
-        }
-      ]
-    },
-    {
-      "id": "register_enable",
-      "phase": 1,
-      "category": "state",
-      "version": "1.0.0",
-      "path": "state/register_enable/1.0.0/register_enable.spec",
-      "contract": "docs/spec-catalog/contracts/phase-1.md#register_enable",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "state/register_enable/1.0.0/register_enable.spec",
-          "package_sha256": "sha256:86c079831b4dc83774ef5591e81c1e9477c1ce35253ec6263b00fd720124e317",
-          "evidence_path": "state/register_enable/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:9e4f9bfbdc837b25136e8ca584c553339e585fef8178d5c44cc15ebab6460738"
-        }
-      ]
-    },
-    {
-      "id": "register_sync_reset",
-      "phase": 1,
-      "category": "state",
-      "version": "1.0.0",
-      "path": "state/register_sync_reset/1.0.0/register_sync_reset.spec",
-      "contract": "docs/spec-catalog/contracts/phase-1.md#register_sync_reset",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "state/register_sync_reset/1.0.0/register_sync_reset.spec",
-          "package_sha256": "sha256:ce17c5d0a77f68c10a5feeadd99d89d87f0b7ac9be925852f6c06fff4681e3cd",
-          "evidence_path": "state/register_sync_reset/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:f471bf25f74a84710fc91e46c8d35d8b957b5d256bda2969bc6494207ca592e1"
-        }
-      ]
-    },
-    {
-      "id": "register_async_reset",
-      "phase": 1,
-      "category": "state",
-      "version": "1.0.0",
-      "path": "state/register_async_reset/1.0.0/register_async_reset.spec",
-      "contract": "docs/spec-catalog/contracts/phase-1.md#register_async_reset",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "state/register_async_reset/1.0.0/register_async_reset.spec",
-          "package_sha256": "sha256:efb66c0b1183ec2ca6892a7d4937fd61b4711416e9146cc3d751526c5b6b43ea",
-          "evidence_path": "state/register_async_reset/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:685d91654a16fe7d45b673a0295c6871c8d7574d0b4c10a580a20edd5d49f110"
-        }
-      ]
-    },
-    {
-      "id": "shift_register",
-      "phase": 1,
-      "category": "state",
-      "version": "1.0.0",
-      "path": "state/shift_register/1.0.0/shift_register.spec",
-      "contract": "docs/spec-catalog/contracts/phase-1.md#shift_register",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "state/shift_register/1.0.0/shift_register.spec",
-          "package_sha256": "sha256:86e67f806b009b0b2e764a3bc76d18f646d61ef649bc13474bc2b59a8e3ff829",
-          "evidence_path": "state/shift_register/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:02bef5d17e57a5015a319a06b9e87654415dc95501bd537fc7e7ec22f252c135"
-        }
-      ]
-    },
-    {
-      "id": "pipeline_delay",
-      "phase": 1,
-      "category": "state",
-      "version": "1.0.0",
-      "path": "state/pipeline_delay/1.0.0/pipeline_delay.spec",
-      "contract": "docs/spec-catalog/contracts/phase-1.md#pipeline_delay",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "state/pipeline_delay/1.0.0/pipeline_delay.spec",
-          "package_sha256": "sha256:6c47295016e557b686070fef5092f87124f03168bf05cde61bc78b1a4ed14098",
-          "evidence_path": "state/pipeline_delay/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:ee340ed0c56ed943dca3904fe42d1c569fb0673655f4ee4e2abf32e05b4f135c"
-        }
-      ]
-    },
-    {
-      "id": "counter_up",
-      "phase": 1,
-      "category": "state",
-      "version": "1.0.0",
-      "path": "state/counter_up/1.0.0/counter_up.spec",
-      "contract": "docs/spec-catalog/contracts/phase-1.md#counter_up",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "state/counter_up/1.0.0/counter_up.spec",
-          "package_sha256": "sha256:a4692bff185b536dab6e1c48748e2dad73eb1052e126ea951daead9326e87215",
-          "evidence_path": "state/counter_up/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:ae3cde9004a6a9dbacff39406867cb9a073e0ccfcb712472777ab5f1455cb323"
-        }
-      ]
-    },
-    {
-      "id": "counter_up_down",
-      "phase": 1,
-      "category": "state",
-      "version": "1.0.0",
-      "path": "state/counter_up_down/1.0.0/counter_up_down.spec",
-      "contract": "docs/spec-catalog/contracts/phase-1.md#counter_up_down",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "state/counter_up_down/1.0.0/counter_up_down.spec",
-          "package_sha256": "sha256:f8b0242f95f268d6b123644c1cd7fdc2a38b7b41b82acbe8ffbec5e436c60558",
-          "evidence_path": "state/counter_up_down/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:7f0d5d954c7223facda129011eda455c084c61e6e53b3066789abeb50b922b12"
-        }
-      ]
-    },
-    {
-      "id": "counter_saturating",
-      "phase": 1,
-      "category": "state",
-      "version": "1.0.0",
-      "path": "state/counter_saturating/1.0.0/counter_saturating.spec",
-      "contract": "docs/spec-catalog/contracts/phase-1.md#counter_saturating",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "state/counter_saturating/1.0.0/counter_saturating.spec",
-          "package_sha256": "sha256:6e020ca6acf2325166bda2618d20e005f3fe2e36ce044467175a6ed1c8b8474b",
-          "evidence_path": "state/counter_saturating/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:ffeae1e1f64d23f8b7a35d0f24b8e933e3f24275f8d0fc4468c525dbacc6cbce"
-        }
-      ]
-    },
-    {
-      "id": "counter_modulo",
-      "phase": 1,
-      "category": "state",
-      "version": "1.0.0",
-      "path": "state/counter_modulo/1.0.0/counter_modulo.spec",
-      "contract": "docs/spec-catalog/contracts/phase-1.md#counter_modulo",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "state/counter_modulo/1.0.0/counter_modulo.spec",
-          "package_sha256": "sha256:5ae7ce467dc09a2900d943a0d81537684a0b97263113d9e3d00cc4c34de5db74",
-          "evidence_path": "state/counter_modulo/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:4b3a5d5f8bbe440c8eae32e8abbbcf2964c7fc441e4c88bcacbe7777031c6bde"
-        }
-      ]
-    },
-    {
-      "id": "edge_detector",
-      "phase": 1,
-      "category": "state",
-      "version": "1.0.0",
-      "path": "state/edge_detector/1.0.0/edge_detector.spec",
-      "contract": "docs/spec-catalog/contracts/phase-1.md#edge_detector",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "state/edge_detector/1.0.0/edge_detector.spec",
-          "package_sha256": "sha256:f2d2a3bee7b9d426eb0cfe994b825c5846268fdca047f581fe85561d1007d6ab",
-          "evidence_path": "state/edge_detector/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:63ce0d5e410f037de68430c2a1936a31fb5ce3fd2161294f676ddd2ceb6da52d"
-        }
-      ]
-    },
-    {
-      "id": "pulse_stretcher",
-      "phase": 1,
-      "category": "state",
-      "version": "1.0.0",
-      "path": "state/pulse_stretcher/1.0.0/pulse_stretcher.spec",
-      "contract": "docs/spec-catalog/contracts/phase-1.md#pulse_stretcher",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "state/pulse_stretcher/1.0.0/pulse_stretcher.spec",
-          "package_sha256": "sha256:74a3c022f1dd885187da977ad36d65dcbe670642d05e6774121a994f42d9fdf9",
-          "evidence_path": "state/pulse_stretcher/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:5bf1b7e010a08993305d0e8783a361e7ccee204be390f5f4dccf95bad9916349"
-        }
-      ]
-    },
-    {
-      "id": "timer",
-      "phase": 1,
-      "category": "state",
-      "version": "1.0.0",
-      "path": "state/timer/1.0.0/timer.spec",
-      "contract": "docs/spec-catalog/contracts/phase-1.md#timer",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "state/timer/1.0.0/timer.spec",
-          "package_sha256": "sha256:ccf25e0360151f5acf88bd326abf4f21b02411f41e60cf1243e77721596e0c3f",
-          "evidence_path": "state/timer/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:324a2d1e7d4ef8974cbe05f86d83913a1184420f5b87825a172b56f076381226"
-        }
-      ]
-    },
-    {
-      "id": "binary_to_gray",
-      "phase": 1,
-      "category": "logic",
-      "version": "1.0.0",
-      "path": "logic/binary_to_gray/1.0.0/binary_to_gray.spec",
-      "contract": "docs/spec-catalog/contracts/phase-1.md#binary_to_gray",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "logic/binary_to_gray/1.0.0/binary_to_gray.spec",
-          "package_sha256": "sha256:32477158dd7b89d781f3ca6c76122b6dccd9b2d0276869d054ae05537b9ddddb",
-          "evidence_path": "logic/binary_to_gray/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:ba782507ded7bfbe748304c1013dd8774ccbf401549c697a11452f27523416e2"
-        }
-      ]
-    },
-    {
-      "id": "gray_to_binary",
-      "phase": 1,
-      "category": "logic",
-      "version": "1.0.0",
-      "path": "logic/gray_to_binary/1.0.0/gray_to_binary.spec",
-      "contract": "docs/spec-catalog/contracts/phase-1.md#gray_to_binary",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "logic/gray_to_binary/1.0.0/gray_to_binary.spec",
-          "package_sha256": "sha256:5f343c95cad2e305d3c4601f52f237a59614c9e729a496c5a4e117e289479709",
-          "evidence_path": "logic/gray_to_binary/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:1a6495b844a01cb798ceea808be93c5dc90d5c4abe5bd4ae845bb35aa3129a27"
-        }
-      ]
-    },
-    {
-      "id": "fifo_sync",
-      "phase": 2,
-      "category": "storage",
-      "version": "1.0.0",
-      "path": "storage/fifo_sync/1.0.0/fifo_sync.spec",
-      "contract": "docs/spec-catalog/contracts/phase-2.md#fifo_sync",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "storage/fifo_sync/1.0.0/fifo_sync.spec",
-          "package_sha256": "sha256:9d7b22738f054a4dd0c0f6d6c4ee5973f26e555db4d8821fc5bf61d281b342c1",
-          "evidence_path": "storage/fifo_sync/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:69cdd99384eb87bd51e1b741cf59853182ebcebc8cfed387accc560ea05d3bc8"
-        }
-      ]
-    },
-    {
-      "id": "fifo_fallthrough",
-      "phase": 2,
-      "category": "storage",
-      "version": "1.0.0",
-      "path": "storage/fifo_fallthrough/1.0.0/fifo_fallthrough.spec",
-      "contract": "docs/spec-catalog/contracts/phase-2.md#fifo_fallthrough",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "storage/fifo_fallthrough/1.0.0/fifo_fallthrough.spec",
-          "package_sha256": "sha256:b497adeea8103e19b3f59a1596e812e3575a3f012c5e35bc1b11920d85eebd3a",
-          "evidence_path": "storage/fifo_fallthrough/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:ae0c2e12a6585978892837e1e64e6e8548425b09bc3f8464c2e7c1ed8e2984ba"
-        }
-      ]
-    },
-    {
-      "id": "fifo_async",
-      "phase": 2,
-      "category": "storage",
-      "version": "1.0.0",
-      "path": "storage/fifo_async/1.0.0/fifo_async.spec",
-      "contract": "docs/spec-catalog/contracts/phase-2.md#fifo_async",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "storage/fifo_async/1.0.0/fifo_async.spec",
-          "package_sha256": "sha256:c30e4e52f28448136dbf9088af8f61751466c66be392c28f856080115538a44c",
-          "evidence_path": "storage/fifo_async/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:6db5722a43dec038a87990b2c9b7a931d2f743f5e7dac4fa92b2d08849eb1c0a"
-        }
-      ]
-    },
-    {
-      "id": "fifo_packet",
-      "phase": 2,
-      "category": "storage",
-      "version": "1.0.0",
-      "path": "storage/fifo_packet/1.0.0/fifo_packet.spec",
-      "contract": "docs/spec-catalog/contracts/phase-2.md#fifo_packet",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "storage/fifo_packet/1.0.0/fifo_packet.spec",
-          "package_sha256": "sha256:82d73d03add5a9b0ae5d2686d239d35ba4b62899b283c5052878839ff9fa9a92",
-          "evidence_path": "storage/fifo_packet/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:f3ce409908748925b4f7df03ce0e86209c2f7449074188a60f24e21a016ba0e7"
-        }
-      ]
-    },
-    {
-      "id": "lifo_stack",
-      "phase": 2,
-      "category": "storage",
-      "version": "1.0.0",
-      "path": "storage/lifo_stack/1.0.0/lifo_stack.spec",
-      "contract": "docs/spec-catalog/contracts/phase-2.md#lifo_stack",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "storage/lifo_stack/1.0.0/lifo_stack.spec",
-          "package_sha256": "sha256:f1cb82de5946d1d841f07a8a1249d3c96acce8e6d081b861ba66b274e7aec1ed",
-          "evidence_path": "storage/lifo_stack/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:a64142b2bb2f3eb5e6ca179b77d3dcce249fe34ff7b5f4f8b2428e5fc02668a4"
-        }
-      ]
-    },
-    {
-      "id": "ring_buffer",
-      "phase": 2,
-      "category": "storage",
-      "version": "1.0.0",
-      "path": "storage/ring_buffer/1.0.0/ring_buffer.spec",
-      "contract": "docs/spec-catalog/contracts/phase-2.md#ring_buffer",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "storage/ring_buffer/1.0.0/ring_buffer.spec",
-          "package_sha256": "sha256:d490d3a0ce92a3debf76a7ddb9b9ed3aacbb7794c4031822460f366dba2fc4ad",
-          "evidence_path": "storage/ring_buffer/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:cbc4c9e082f0f7084be57af0186bf9a1e9f233a09d0b8c07f49c66fe2b152126"
-        }
-      ]
-    },
-    {
-      "id": "ram_1rw",
-      "phase": 2,
-      "category": "storage",
-      "version": "1.0.0",
-      "path": "storage/ram_1rw/1.0.0/ram_1rw.spec",
-      "contract": "docs/spec-catalog/contracts/phase-2.md#ram_1rw",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "storage/ram_1rw/1.0.0/ram_1rw.spec",
-          "package_sha256": "sha256:af4988e7294753b4e80ef7e3ae039dfd90619064853a8d6e3b7df241030b3ca7",
-          "evidence_path": "storage/ram_1rw/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:62d433397dd50fe91145b713fcfe95c7a1954970b681406fb80db5387d6bbb72"
-        }
-      ]
-    },
-    {
-      "id": "ram_1r1w",
-      "phase": 2,
-      "category": "storage",
-      "version": "1.0.0",
-      "path": "storage/ram_1r1w/1.0.0/ram_1r1w.spec",
-      "contract": "docs/spec-catalog/contracts/phase-2.md#ram_1r1w",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "storage/ram_1r1w/1.0.0/ram_1r1w.spec",
-          "package_sha256": "sha256:c93c0dec1974ab7147c1210a39e3e001dce2e77a6feaabf370fd84f8734fb44d",
-          "evidence_path": "storage/ram_1r1w/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:e898eb6e4ac2d9692ddff4701a53705e8a0b5cfaa4c4c82d256f9fe14986c0db"
-        }
-      ]
-    },
-    {
-      "id": "ram_2rw",
-      "phase": 2,
-      "category": "storage",
-      "version": "1.0.0",
-      "path": "storage/ram_2rw/1.0.0/ram_2rw.spec",
-      "contract": "docs/spec-catalog/contracts/phase-2.md#ram_2rw",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "storage/ram_2rw/1.0.0/ram_2rw.spec",
-          "package_sha256": "sha256:63957e599d1d36afab2b873b8e1a291f7579e418917065670e2a1be9e371441b",
-          "evidence_path": "storage/ram_2rw/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:f1e436134ec3f97763ee8bd4ebd30d65957361c21df7dbcf6a02e211df7a678b"
-        }
-      ]
-    },
-    {
-      "id": "rom",
-      "phase": 2,
-      "category": "storage",
-      "version": "1.0.0",
-      "path": "storage/rom/1.0.0/rom.spec",
-      "contract": "docs/spec-catalog/contracts/phase-2.md#rom",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "storage/rom/1.0.0/rom.spec",
-          "package_sha256": "sha256:c99793cbe7636f654684bd249858356318e54de6a90cf0b2942f3f6cf7803a67",
-          "evidence_path": "storage/rom/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:d31ee2ee1effcf0b69aa1978f93f1a34270d8a33e36417ae0ae79db472fb8b65"
-        }
-      ]
-    },
-    {
-      "id": "register_file_2r1w",
-      "phase": 2,
-      "category": "storage",
-      "version": "1.0.0",
-      "path": "storage/register_file_2r1w/1.0.0/register_file_2r1w.spec",
-      "contract": "docs/spec-catalog/contracts/phase-2.md#register_file_2r1w",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "storage/register_file_2r1w/1.0.0/register_file_2r1w.spec",
-          "package_sha256": "sha256:72b1dcbd4caebf15ca73e5c37c81f89996a21f6fe23f1c7039b2d98f0e098600",
-          "evidence_path": "storage/register_file_2r1w/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:35e30e074d298f0cb160c89eaa1fa39e6642388c78b916ba531fd8a09a746d6a"
-        }
-      ]
-    },
-    {
-      "id": "cam_binary",
-      "phase": 2,
-      "category": "storage",
-      "version": "1.0.0",
-      "path": "storage/cam_binary/1.0.0/cam_binary.spec",
-      "contract": "docs/spec-catalog/contracts/phase-2.md#cam_binary",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "storage/cam_binary/1.0.0/cam_binary.spec",
-          "package_sha256": "sha256:596e0526dc26ecec6977367dd08f7416e09142a57661d8c3521f627a5f81fd21",
-          "evidence_path": "storage/cam_binary/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:48127758985d67ace545086b1344dacfc0980ce13dcc364024d1aa4d170e922b"
-        }
-      ]
-    },
-    {
-      "id": "stream_register",
-      "phase": 2,
-      "category": "streams",
-      "version": "1.0.0",
-      "path": "streams/stream_register/1.0.0/stream_register.spec",
-      "contract": "docs/spec-catalog/contracts/phase-2.md#stream_register",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "streams/stream_register/1.0.0/stream_register.spec",
-          "package_sha256": "sha256:8aa3980ab78d0ec98adc6a951d851c568ce2da853a4e222bd3370692f134241e",
-          "evidence_path": "streams/stream_register/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:cc924b0b60329650da40a00e27aa7fbfea954c131181635971d0c8ed9ab19c3e"
-        }
-      ]
-    },
-    {
-      "id": "stream_skid_buffer",
-      "phase": 2,
-      "category": "streams",
-      "version": "1.0.0",
-      "path": "streams/stream_skid_buffer/1.0.0/stream_skid_buffer.spec",
-      "contract": "docs/spec-catalog/contracts/phase-2.md#stream_skid_buffer",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "streams/stream_skid_buffer/1.0.0/stream_skid_buffer.spec",
-          "package_sha256": "sha256:426d0b5a9d4761207157a41f4f1ad1ee34d3da030a70ad811f9b2b4f5e3b225f",
-          "evidence_path": "streams/stream_skid_buffer/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:1985af56cc1569128601b6a5c11bb1a9a4b848d86f59d8489ad0e405babc3e17"
-        }
-      ]
-    },
-    {
-      "id": "stream_spill_buffer",
-      "phase": 2,
-      "category": "streams",
-      "version": "1.0.0",
-      "path": "streams/stream_spill_buffer/1.0.0/stream_spill_buffer.spec",
-      "contract": "docs/spec-catalog/contracts/phase-2.md#stream_spill_buffer",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "streams/stream_spill_buffer/1.0.0/stream_spill_buffer.spec",
-          "package_sha256": "sha256:83fd198b4c7df7bbfaa5f1502ddfe83f43f9313da283b0e98c74147feab71005",
-          "evidence_path": "streams/stream_spill_buffer/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:a3b6ab1ebd797afe3fc662e98930af55be8bf82b10cb747f64d3d916f2addd1d"
-        }
-      ]
-    },
-    {
-      "id": "stream_half_buffer",
-      "phase": 2,
-      "category": "streams",
-      "version": "1.0.0",
-      "path": "streams/stream_half_buffer/1.0.0/stream_half_buffer.spec",
-      "contract": "docs/spec-catalog/contracts/phase-2.md#stream_half_buffer",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "streams/stream_half_buffer/1.0.0/stream_half_buffer.spec",
-          "package_sha256": "sha256:1b9a103faab318e0371b3d9e420376cb997b682656239ccf06c5ceac65395f30",
-          "evidence_path": "streams/stream_half_buffer/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:293c00c54eef7ec42b3537926d54bcbef381d2a6c55c278e51077224883d5826"
-        }
-      ]
-    },
-    {
-      "id": "stream_mux",
-      "phase": 2,
-      "category": "streams",
-      "version": "1.0.0",
-      "path": "streams/stream_mux/1.0.0/stream_mux.spec",
-      "contract": "docs/spec-catalog/contracts/phase-2.md#stream_mux",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "streams/stream_mux/1.0.0/stream_mux.spec",
-          "package_sha256": "sha256:362d5a5398e18a041d96a0689e3515f7a85f8f8d64f005b7b20c022dfb4c34a2",
-          "evidence_path": "streams/stream_mux/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:aef364b6d22ceb54dd7927efce5dd45624597b11b2741d7e063b13f034d48adc"
-        }
-      ]
-    },
-    {
-      "id": "stream_demux",
-      "phase": 2,
-      "category": "streams",
-      "version": "1.0.0",
-      "path": "streams/stream_demux/1.0.0/stream_demux.spec",
-      "contract": "docs/spec-catalog/contracts/phase-2.md#stream_demux",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "streams/stream_demux/1.0.0/stream_demux.spec",
-          "package_sha256": "sha256:9a30512a4148cb70456d91bb6018c79b0a37639d6e64a55d728acfd5cb164f0b",
-          "evidence_path": "streams/stream_demux/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:ad2b83aa7a06564086135c27ef287ecfad9de3cc1ddcfd6e75fe664b609d6dd6"
-        }
-      ]
-    },
-    {
-      "id": "stream_fork",
-      "phase": 2,
-      "category": "streams",
-      "version": "1.0.0",
-      "path": "streams/stream_fork/1.0.0/stream_fork.spec",
-      "contract": "docs/spec-catalog/contracts/phase-2.md#stream_fork",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "streams/stream_fork/1.0.0/stream_fork.spec",
-          "package_sha256": "sha256:030ea9b98b325c2f29e15fe3260d3a1f92817465a5db0c6570f68ab68c48d4aa",
-          "evidence_path": "streams/stream_fork/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:b617238d97e6ac110bee5878e18340e696939b622c3af502cbeaca3e800357e4"
-        }
-      ]
-    },
-    {
-      "id": "stream_join",
-      "phase": 2,
-      "category": "streams",
-      "version": "1.0.0",
-      "path": "streams/stream_join/1.0.0/stream_join.spec",
-      "contract": "docs/spec-catalog/contracts/phase-2.md#stream_join",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "streams/stream_join/1.0.0/stream_join.spec",
-          "package_sha256": "sha256:80862806ba96ceb21a930e5f77aa83376316a0042602eee2cb4d1b85899bc70d",
-          "evidence_path": "streams/stream_join/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:e13bb9b61aa4136e7cf30eb82f13fa6478ade875fd0724af8ac0d9014d853c8c"
-        }
-      ]
-    },
-    {
-      "id": "stream_upsizer",
-      "phase": 2,
-      "category": "streams",
-      "version": "1.0.0",
-      "path": "streams/stream_upsizer/1.0.0/stream_upsizer.spec",
-      "contract": "docs/spec-catalog/contracts/phase-2.md#stream_upsizer",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "streams/stream_upsizer/1.0.0/stream_upsizer.spec",
-          "package_sha256": "sha256:c4d38739a46398f2cbd77dfb39a3b98ece9f57cfc455ae1fb6973b0d13e0c03c",
-          "evidence_path": "streams/stream_upsizer/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:d529942811a50b3bd65fa4a973e86e95d1103c6787e34fed4b36af8831a6c824"
-        }
-      ]
-    },
-    {
-      "id": "stream_downsizer",
-      "phase": 2,
-      "category": "streams",
-      "version": "1.0.0",
-      "path": "streams/stream_downsizer/1.0.0/stream_downsizer.spec",
-      "contract": "docs/spec-catalog/contracts/phase-2.md#stream_downsizer",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "streams/stream_downsizer/1.0.0/stream_downsizer.spec",
-          "package_sha256": "sha256:c051d3349223796a4514a134b4025fa3cca6ad1f264550cc4ae2781a42965640",
-          "evidence_path": "streams/stream_downsizer/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:dd153a2b7b9033b03909070c0aa55e9b2e3894d252c3b7bf3947869d73ac8aa1"
-        }
-      ]
-    },
-    {
-      "id": "stream_credit_adapter",
-      "phase": 2,
-      "category": "streams",
-      "version": "1.0.0",
-      "path": "streams/stream_credit_adapter/1.0.0/stream_credit_adapter.spec",
-      "contract": "docs/spec-catalog/contracts/phase-2.md#stream_credit_adapter",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "streams/stream_credit_adapter/1.0.0/stream_credit_adapter.spec",
-          "package_sha256": "sha256:d72e654dbf8fe61dff98218af773dae4a5881066d1c00d66f7f27c374a045d10",
-          "evidence_path": "streams/stream_credit_adapter/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:9ead282dac604126f68050fa43ef91fe4ae2c3bb7c58bc3fc6af764cf8b65893"
-        }
-      ]
-    },
-    {
-      "id": "stream_rate_limiter",
-      "phase": 2,
-      "category": "streams",
-      "version": "1.0.0",
-      "path": "streams/stream_rate_limiter/1.0.0/stream_rate_limiter.spec",
-      "contract": "docs/spec-catalog/contracts/phase-2.md#stream_rate_limiter",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "streams/stream_rate_limiter/1.0.0/stream_rate_limiter.spec",
-          "package_sha256": "sha256:1823d5104f33cfb86dab8e8686b7d1d8ec8e5a29d4de61bab95f04bc1b30238f",
-          "evidence_path": "streams/stream_rate_limiter/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:2ac7b206d9d989fd092e76a97ec1b0842f32a331d4eb6c40bf1582d53d1db3ab"
-        }
-      ]
-    },
-    {
-      "id": "cdc_level_sync",
-      "phase": 2,
-      "category": "cdc_reset",
-      "version": "1.0.0",
-      "path": "cdc_reset/cdc_level_sync/1.0.0/cdc_level_sync.spec",
-      "contract": "docs/spec-catalog/contracts/phase-2.md#cdc_level_sync",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "cdc_reset/cdc_level_sync/1.0.0/cdc_level_sync.spec",
-          "package_sha256": "sha256:baccd805bee3b6fd90322bbd0f34c057de649545c48120737a2692b84bb40338",
-          "evidence_path": "cdc_reset/cdc_level_sync/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:92b0703af2a43b480ed18b988829ebda90a8a308bfce97d44b0cd5390dc18b06"
-        }
-      ]
-    },
-    {
-      "id": "cdc_pulse_toggle",
-      "phase": 2,
-      "category": "cdc_reset",
-      "version": "1.0.0",
-      "path": "cdc_reset/cdc_pulse_toggle/1.0.0/cdc_pulse_toggle.spec",
-      "contract": "docs/spec-catalog/contracts/phase-2.md#cdc_pulse_toggle",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "cdc_reset/cdc_pulse_toggle/1.0.0/cdc_pulse_toggle.spec",
-          "package_sha256": "sha256:5b821d5d6c7c4e35405aa84915df54f063bef4abab7604eada6af202ea078e9f",
-          "evidence_path": "cdc_reset/cdc_pulse_toggle/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:29378f13f0782ecc19105009f8660275143874020c8246ecdf523ee8dff309c1"
-        }
-      ]
-    },
-    {
-      "id": "cdc_pulse_handshake",
-      "phase": 2,
-      "category": "cdc_reset",
-      "version": "1.0.0",
-      "path": "cdc_reset/cdc_pulse_handshake/1.0.0/cdc_pulse_handshake.spec",
-      "contract": "docs/spec-catalog/contracts/phase-2.md#cdc_pulse_handshake",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "cdc_reset/cdc_pulse_handshake/1.0.0/cdc_pulse_handshake.spec",
-          "package_sha256": "sha256:d9b41c0ac7b5216fafd15d01a81bea284a738362a946c357fc90cb028b30227f",
-          "evidence_path": "cdc_reset/cdc_pulse_handshake/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:2688512c456590e629ebc6c32b735055f58884e0ac50a4d98454827f71a7bb17"
-        }
-      ]
-    },
-    {
-      "id": "cdc_bus_handshake",
-      "phase": 2,
-      "category": "cdc_reset",
-      "version": "1.0.0",
-      "path": "cdc_reset/cdc_bus_handshake/1.0.0/cdc_bus_handshake.spec",
-      "contract": "docs/spec-catalog/contracts/phase-2.md#cdc_bus_handshake",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "cdc_reset/cdc_bus_handshake/1.0.0/cdc_bus_handshake.spec",
-          "package_sha256": "sha256:0efb723c1adfe8426a4c6e84b3849313b08fbc47878113b30fac615ac8eb4810",
-          "evidence_path": "cdc_reset/cdc_bus_handshake/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:1c886fbd23ed423f366299c88ee55b0f7cf91b4c93a79c4be8fe694140ef4a09"
-        }
-      ]
-    },
-    {
-      "id": "reset_sync",
-      "phase": 2,
-      "category": "cdc_reset",
-      "version": "1.0.0",
-      "path": "cdc_reset/reset_sync/1.0.0/reset_sync.spec",
-      "contract": "docs/spec-catalog/contracts/phase-2.md#reset_sync",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "cdc_reset/reset_sync/1.0.0/reset_sync.spec",
-          "package_sha256": "sha256:86b88b194f3a2d8eff76ffbf39d4a94c73d329620808654bbb6412094d603a58",
-          "evidence_path": "cdc_reset/reset_sync/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:01c72daae7edaa19c1105cf2d57bdbe1aac5969ba0426420168f419e6079b82c"
-        }
-      ]
-    },
-    {
-      "id": "reset_stretcher",
-      "phase": 2,
-      "category": "cdc_reset",
-      "version": "1.0.0",
-      "path": "cdc_reset/reset_stretcher/1.0.0/reset_stretcher.spec",
-      "contract": "docs/spec-catalog/contracts/phase-2.md#reset_stretcher",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "cdc_reset/reset_stretcher/1.0.0/reset_stretcher.spec",
-          "package_sha256": "sha256:dd672b31350d857e2e0078532226cf512c9e42c4d81bd1eba7bf4d9b8b0ae2fb",
-          "evidence_path": "cdc_reset/reset_stretcher/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:a9ae928816c64c10353ed7246de0d62197a1fa78f3fee9a8f63a0d633cb2194a"
-        }
-      ]
-    },
-    {
-      "id": "reset_sequencer",
-      "phase": 2,
-      "category": "cdc_reset",
-      "version": "1.0.0",
-      "path": "cdc_reset/reset_sequencer/1.0.0/reset_sequencer.spec",
-      "contract": "docs/spec-catalog/contracts/phase-2.md#reset_sequencer",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "cdc_reset/reset_sequencer/1.0.0/reset_sequencer.spec",
-          "package_sha256": "sha256:066cbbc235b449982f2fee0b60a53e73dc1973b3541e1f14e2e7f3b860b2723a",
-          "evidence_path": "cdc_reset/reset_sequencer/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:b1005a5e24e253d35157943a4854cf495235c581e3733ad49edfb04bdff2acf4"
-        }
-      ]
-    },
-    {
-      "id": "input_deglitch",
-      "phase": 2,
-      "category": "cdc_reset",
-      "version": "1.0.0",
-      "path": "cdc_reset/input_deglitch/1.0.0/input_deglitch.spec",
-      "contract": "docs/spec-catalog/contracts/phase-2.md#input_deglitch",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "cdc_reset/input_deglitch/1.0.0/input_deglitch.spec",
-          "package_sha256": "sha256:249eeabc96ea6ba87a572aded125adac7914adf8b7b00bfdd8bd5d3e87df9516",
-          "evidence_path": "cdc_reset/input_deglitch/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:41e0f9bf525cd78c0a2538d2333336a1a96dfa5aa3378de11d963b5c64c7d496"
-        }
-      ]
-    },
-    {
-      "id": "add_sub",
-      "phase": 3,
-      "category": "arithmetic_dsp",
-      "version": "1.0.0",
-      "path": "arithmetic_dsp/add_sub/1.0.0/add_sub.spec",
-      "contract": "docs/spec-catalog/contracts/phase-3.md#add_sub",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "arithmetic_dsp/add_sub/1.0.0/add_sub.spec",
-          "package_sha256": "sha256:b2c0a60ac59ef9ebde19ba10ab3f9184c45fa36c9dc1fd772adfa1a595ad16bc",
-          "evidence_path": "arithmetic_dsp/add_sub/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:c094045049798afae08b9d11a2a3b7d1d478e63c3861c2b4059a126102976f9d"
-        }
-      ]
-    },
-    {
-      "id": "saturating_add_sub",
-      "phase": 3,
-      "category": "arithmetic_dsp",
-      "version": "1.0.0",
-      "path": "arithmetic_dsp/saturating_add_sub/1.0.0/saturating_add_sub.spec",
-      "contract": "docs/spec-catalog/contracts/phase-3.md#saturating_add_sub",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "arithmetic_dsp/saturating_add_sub/1.0.0/saturating_add_sub.spec",
-          "package_sha256": "sha256:2990e786e6e96cc0831d5d8d55981073ab42825df895f0e508227a479da0705a",
-          "evidence_path": "arithmetic_dsp/saturating_add_sub/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:c0f2ae4d4b0e060e9517a56e30569e288e3bd89d68042f706e398f189316e48c"
-        }
-      ]
-    },
-    {
-      "id": "comparator",
-      "phase": 3,
-      "category": "arithmetic_dsp",
-      "version": "1.0.0",
-      "path": "arithmetic_dsp/comparator/1.0.0/comparator.spec",
-      "contract": "docs/spec-catalog/contracts/phase-3.md#comparator",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "arithmetic_dsp/comparator/1.0.0/comparator.spec",
-          "package_sha256": "sha256:f7b3022a5e5dd594430c39f24dcb0df4f00b963042b6263d754360b9db186414",
-          "evidence_path": "arithmetic_dsp/comparator/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:549860976bdcf8c7b851309b11a3e177c4ad08cc39311ca5e90a77a3251ae0d9"
-        }
-      ]
-    },
-    {
-      "id": "min_max",
-      "phase": 3,
-      "category": "arithmetic_dsp",
-      "version": "1.0.0",
-      "path": "arithmetic_dsp/min_max/1.0.0/min_max.spec",
-      "contract": "docs/spec-catalog/contracts/phase-3.md#min_max",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "arithmetic_dsp/min_max/1.0.0/min_max.spec",
-          "package_sha256": "sha256:82519565184b75dea79543e4bc5daab13b21a9cc8905559255ee271b8f2b92a9",
-          "evidence_path": "arithmetic_dsp/min_max/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:429eb594493d2aa2c971366913ce0b8a031d053033b57173e32c5dc774263a74"
-        }
-      ]
-    },
-    {
-      "id": "absolute_value",
-      "phase": 3,
-      "category": "arithmetic_dsp",
-      "version": "1.0.0",
-      "path": "arithmetic_dsp/absolute_value/1.0.0/absolute_value.spec",
-      "contract": "docs/spec-catalog/contracts/phase-3.md#absolute_value",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "arithmetic_dsp/absolute_value/1.0.0/absolute_value.spec",
-          "package_sha256": "sha256:d5e1a19c4efecff42297ed843c07e10a8082b3cc79d89a41f5da61141eb3bc8b",
-          "evidence_path": "arithmetic_dsp/absolute_value/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:6eba6b78423c90bc026e29211d8d61e03fc709741d90bc250e0c67f623d434c0"
-        }
-      ]
-    },
-    {
-      "id": "multiplier_comb",
-      "phase": 3,
-      "category": "arithmetic_dsp",
-      "version": "1.0.0",
-      "path": "arithmetic_dsp/multiplier_comb/1.0.0/multiplier_comb.spec",
-      "contract": "docs/spec-catalog/contracts/phase-3.md#multiplier_comb",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "arithmetic_dsp/multiplier_comb/1.0.0/multiplier_comb.spec",
-          "package_sha256": "sha256:a97e379bf7bb9e2d3b27266bdcfe7a143be6ff4c8192e980fbba3336b8545f57",
-          "evidence_path": "arithmetic_dsp/multiplier_comb/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:fccf80c5d3cf18458774d5def0a4d37cbd06f6a68beb697a1fe354a74744d523"
-        }
-      ]
-    },
-    {
-      "id": "multiplier_pipeline",
-      "phase": 3,
-      "category": "arithmetic_dsp",
-      "version": "1.0.0",
-      "path": "arithmetic_dsp/multiplier_pipeline/1.0.0/multiplier_pipeline.spec",
-      "contract": "docs/spec-catalog/contracts/phase-3.md#multiplier_pipeline",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "arithmetic_dsp/multiplier_pipeline/1.0.0/multiplier_pipeline.spec",
-          "package_sha256": "sha256:8857ca0afbab96f11ceb5da541b855033dad666db26e485646be6dc7251eeadc",
-          "evidence_path": "arithmetic_dsp/multiplier_pipeline/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:058325c9512f6dae9b5e7b90338807afb2708a2dc299e898a72b4dc427fbfa92"
-        }
-      ]
-    },
-    {
-      "id": "multiplier_iterative",
-      "phase": 3,
-      "category": "arithmetic_dsp",
-      "version": "1.0.0",
-      "path": "arithmetic_dsp/multiplier_iterative/1.0.0/multiplier_iterative.spec",
-      "contract": "docs/spec-catalog/contracts/phase-3.md#multiplier_iterative",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "arithmetic_dsp/multiplier_iterative/1.0.0/multiplier_iterative.spec",
-          "package_sha256": "sha256:1bd0ec0a4d868303783f6e86164278877d730dac25f038735a034c2a4e85f42e",
-          "evidence_path": "arithmetic_dsp/multiplier_iterative/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:b47eeece39a5b3c0e0b37fcef7f67be18dcf38c83cf06d67f5f14a175ab3efb9"
-        }
-      ]
-    },
-    {
-      "id": "mac",
-      "phase": 3,
-      "category": "arithmetic_dsp",
-      "version": "1.0.0",
-      "path": "arithmetic_dsp/mac/1.0.0/mac.spec",
-      "contract": "docs/spec-catalog/contracts/phase-3.md#mac",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "arithmetic_dsp/mac/1.0.0/mac.spec",
-          "package_sha256": "sha256:47d3fd43a394513e09b03300432301b6a4b60093ac945782a00d04eff70fdfea",
-          "evidence_path": "arithmetic_dsp/mac/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:50778a09fc86c7567dfd8594b2647c0bc52a211ca30856645c5544e556aac362"
-        }
-      ]
-    },
-    {
-      "id": "divider_iterative",
-      "phase": 3,
-      "category": "arithmetic_dsp",
-      "version": "1.0.0",
-      "path": "arithmetic_dsp/divider_iterative/1.0.0/divider_iterative.spec",
-      "contract": "docs/spec-catalog/contracts/phase-3.md#divider_iterative",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "arithmetic_dsp/divider_iterative/1.0.0/divider_iterative.spec",
-          "package_sha256": "sha256:172d6d19ba0045e146660e1757f673602f4946ec7e8e60864fd442b14ce52297",
-          "evidence_path": "arithmetic_dsp/divider_iterative/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:3013f8de1e56140cd87730365c43376f13d45d07c6183c7aedfb7c8e95a3f702"
-        }
-      ]
-    },
-    {
-      "id": "divider_pipeline",
-      "phase": 3,
-      "category": "arithmetic_dsp",
-      "version": "1.0.0",
-      "path": "arithmetic_dsp/divider_pipeline/1.0.0/divider_pipeline.spec",
-      "contract": "docs/spec-catalog/contracts/phase-3.md#divider_pipeline",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "arithmetic_dsp/divider_pipeline/1.0.0/divider_pipeline.spec",
-          "package_sha256": "sha256:301e9c5f58cbc43a2e9a60015923e6ac59b3e107dfdb955aff1aaa944ea10ac9",
-          "evidence_path": "arithmetic_dsp/divider_pipeline/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:b6d575086da360c35cd1be89728303c996c7d19fff953e35aaf9ba8b5fc00712"
-        }
-      ]
-    },
-    {
-      "id": "integer_sqrt",
-      "phase": 3,
-      "category": "arithmetic_dsp",
-      "version": "1.0.0",
-      "path": "arithmetic_dsp/integer_sqrt/1.0.0/integer_sqrt.spec",
-      "contract": "docs/spec-catalog/contracts/phase-3.md#integer_sqrt",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "arithmetic_dsp/integer_sqrt/1.0.0/integer_sqrt.spec",
-          "package_sha256": "sha256:836386639393311ebfab572ecfcf9cf93de81d436611924269298ab7d3b8ab71",
-          "evidence_path": "arithmetic_dsp/integer_sqrt/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:c8b6d05bfec7d6f79b880bf8c04ab7517a13973434ffda1077970f63d135bd0f"
-        }
-      ]
-    },
-    {
-      "id": "fixed_round",
-      "phase": 3,
-      "category": "arithmetic_dsp",
-      "version": "1.0.0",
-      "path": "arithmetic_dsp/fixed_round/1.0.0/fixed_round.spec",
-      "contract": "docs/spec-catalog/contracts/phase-3.md#fixed_round",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "arithmetic_dsp/fixed_round/1.0.0/fixed_round.spec",
-          "package_sha256": "sha256:9a7420658f78b8fa8b0a40b40a360e33325b60c95b57819b8ddb5e01f5afb95b",
-          "evidence_path": "arithmetic_dsp/fixed_round/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:436416a4102d10cda803950cd35c423e6c6928b04f6886d710714ad803ee70dd"
-        }
-      ]
-    },
-    {
-      "id": "fixed_saturate",
-      "phase": 3,
-      "category": "arithmetic_dsp",
-      "version": "1.0.0",
-      "path": "arithmetic_dsp/fixed_saturate/1.0.0/fixed_saturate.spec",
-      "contract": "docs/spec-catalog/contracts/phase-3.md#fixed_saturate",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "arithmetic_dsp/fixed_saturate/1.0.0/fixed_saturate.spec",
-          "package_sha256": "sha256:b8f8e5a4cc72ae41b554834f1f5183ea71fc17ed059898a7872899db24643d11",
-          "evidence_path": "arithmetic_dsp/fixed_saturate/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:c83076d3c758778483e45a17a4b3499334aeff2365a023f91854095b2c6a032f"
-        }
-      ]
-    },
-    {
-      "id": "fixed_scale",
-      "phase": 3,
-      "category": "arithmetic_dsp",
-      "version": "1.0.0",
-      "path": "arithmetic_dsp/fixed_scale/1.0.0/fixed_scale.spec",
-      "contract": "docs/spec-catalog/contracts/phase-3.md#fixed_scale",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "arithmetic_dsp/fixed_scale/1.0.0/fixed_scale.spec",
-          "package_sha256": "sha256:cc76aea3320ffdab93bcc1ecb7355e26e4be618c83a38810dd72f1f8ad37fa3a",
-          "evidence_path": "arithmetic_dsp/fixed_scale/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:86be6e3c682d85e11708bb02f5ac1066c56de561a07e5228eb862106462b7163"
-        }
-      ]
-    },
-    {
-      "id": "dot_product",
-      "phase": 3,
-      "category": "arithmetic_dsp",
-      "version": "1.0.0",
-      "path": "arithmetic_dsp/dot_product/1.0.0/dot_product.spec",
-      "contract": "docs/spec-catalog/contracts/phase-3.md#dot_product",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "arithmetic_dsp/dot_product/1.0.0/dot_product.spec",
-          "package_sha256": "sha256:ead74e68ac4f99d09e9588e1261eac6a3b2e4369d7bd3bd6208d7cd4d4cbb840",
-          "evidence_path": "arithmetic_dsp/dot_product/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:a2b0e231b3a6f9de4ab48cf4b944cea959061286290005e13d6482db83c8be70"
-        }
-      ]
-    },
-    {
-      "id": "fir_filter",
-      "phase": 3,
-      "category": "arithmetic_dsp",
-      "version": "1.0.0",
-      "path": "arithmetic_dsp/fir_filter/1.0.0/fir_filter.spec",
-      "contract": "docs/spec-catalog/contracts/phase-3.md#fir_filter",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "arithmetic_dsp/fir_filter/1.0.0/fir_filter.spec",
-          "package_sha256": "sha256:fac9ad7b589221bdb695bfe91536319584b215454a8e2f29ca4d6f73c2b04083",
-          "evidence_path": "arithmetic_dsp/fir_filter/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:54dc09457d8036e8833be83735e8ba43d0b139fbf954717c39d18739279bfdfb"
-        }
-      ]
-    },
-    {
-      "id": "cic_decimator",
-      "phase": 3,
-      "category": "arithmetic_dsp",
-      "version": "1.0.0",
-      "path": "arithmetic_dsp/cic_decimator/1.0.0/cic_decimator.spec",
-      "contract": "docs/spec-catalog/contracts/phase-3.md#cic_decimator",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "arithmetic_dsp/cic_decimator/1.0.0/cic_decimator.spec",
-          "package_sha256": "sha256:03164439c390acc9effb77916f003b4f64890250a2906e4156ef9ec3bff58133",
-          "evidence_path": "arithmetic_dsp/cic_decimator/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:f1603d3a6cf80a87afd8756ef2c5a9af2397905f2695192f6193ce5a24aa2c6f"
-        }
-      ]
-    },
-    {
-      "id": "cic_interpolator",
-      "phase": 3,
-      "category": "arithmetic_dsp",
-      "version": "1.0.0",
-      "path": "arithmetic_dsp/cic_interpolator/1.0.0/cic_interpolator.spec",
-      "contract": "docs/spec-catalog/contracts/phase-3.md#cic_interpolator",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "arithmetic_dsp/cic_interpolator/1.0.0/cic_interpolator.spec",
-          "package_sha256": "sha256:e6bf78d9b2edc419ab7c4905a1c727b2e47ff209794692d666bf98f9e4659930",
-          "evidence_path": "arithmetic_dsp/cic_interpolator/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:3ebfe5f95d91275ae750d4053902af42fc3c72a42aff2d85987d72a5495334fb"
-        }
-      ]
-    },
-    {
-      "id": "cordic_rotate",
-      "phase": 3,
-      "category": "arithmetic_dsp",
-      "version": "1.0.0",
-      "path": "arithmetic_dsp/cordic_rotate/1.0.0/cordic_rotate.spec",
-      "contract": "docs/spec-catalog/contracts/phase-3.md#cordic_rotate",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "arithmetic_dsp/cordic_rotate/1.0.0/cordic_rotate.spec",
-          "package_sha256": "sha256:73d2f850dd666f963cfec2261738410359adfbe414203f94ad6be89794015b86",
-          "evidence_path": "arithmetic_dsp/cordic_rotate/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:b0fab7d8016cb1ba746657ccddfa87a7902e2d58cc25431244428e9e2090338b"
-        }
-      ]
-    },
-    {
-      "id": "cordic_vector",
-      "phase": 3,
-      "category": "arithmetic_dsp",
-      "version": "1.0.0",
-      "path": "arithmetic_dsp/cordic_vector/1.0.0/cordic_vector.spec",
-      "contract": "docs/spec-catalog/contracts/phase-3.md#cordic_vector",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "arithmetic_dsp/cordic_vector/1.0.0/cordic_vector.spec",
-          "package_sha256": "sha256:6c0b2dce438a340d8c0b9f0494de63d8f621191a6af0aef2b53ca1d1fc0a8e44",
-          "evidence_path": "arithmetic_dsp/cordic_vector/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:a45964673822ad1a44d3fd5f620e7a1662ec883ccb3684df215203db890d3e23"
-        }
-      ]
-    },
-    {
-      "id": "parity",
-      "phase": 3,
-      "category": "integrity_control",
-      "version": "1.0.0",
-      "path": "integrity_control/parity/1.0.0/parity.spec",
-      "contract": "docs/spec-catalog/contracts/phase-3.md#parity",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "integrity_control/parity/1.0.0/parity.spec",
-          "package_sha256": "sha256:347c0b51f6e541e6d59670a8b07b3b9ef09747595001d748ef86c81d2e82a5a8",
-          "evidence_path": "integrity_control/parity/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:8aefdf6e645773fff612d4347946a5756b0b9568ae9ed2d5c82035829794e49a"
-        }
-      ]
-    },
-    {
-      "id": "crc_serial",
-      "phase": 3,
-      "category": "integrity_control",
-      "version": "1.0.0",
-      "path": "integrity_control/crc_serial/1.0.0/crc_serial.spec",
-      "contract": "docs/spec-catalog/contracts/phase-3.md#crc_serial",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "integrity_control/crc_serial/1.0.0/crc_serial.spec",
-          "package_sha256": "sha256:6577e549959822922601c31af41ae388a6c895337b668defc3357698a2f346cd",
-          "evidence_path": "integrity_control/crc_serial/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:5b17208efd3650ca0db40abd6da2f681e3bde46e4ebb86bde1089528eeff97b4"
-        }
-      ]
-    },
-    {
-      "id": "crc_parallel",
-      "phase": 3,
-      "category": "integrity_control",
-      "version": "1.0.0",
-      "path": "integrity_control/crc_parallel/1.0.0/crc_parallel.spec",
-      "contract": "docs/spec-catalog/contracts/phase-3.md#crc_parallel",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "integrity_control/crc_parallel/1.0.0/crc_parallel.spec",
-          "package_sha256": "sha256:6a6ec837de214606c33ef114d42fca1086922567f5c170fe1e0189fce1a5fe27",
-          "evidence_path": "integrity_control/crc_parallel/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:9dbfb1333b247236ca3d72db0d1efeb3e1907e3dac86197cb4080497a7382a4c"
-        }
-      ]
-    },
-    {
-      "id": "lfsr",
-      "phase": 3,
-      "category": "integrity_control",
-      "version": "1.0.0",
-      "path": "integrity_control/lfsr/1.0.0/lfsr.spec",
-      "contract": "docs/spec-catalog/contracts/phase-3.md#lfsr",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "integrity_control/lfsr/1.0.0/lfsr.spec",
-          "package_sha256": "sha256:ecaec1414ae11fff29c6e04d659d1ba6cc160d3cfd74ede11d632095417bd75e",
-          "evidence_path": "integrity_control/lfsr/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:dfcd08f120f01edf04c1f3b81adfec8dc87ad428da06106b01dd42dfe5193790"
-        }
-      ]
-    },
-    {
-      "id": "secded_encode",
-      "phase": 3,
-      "category": "integrity_control",
-      "version": "1.0.0",
-      "path": "integrity_control/secded_encode/1.0.0/secded_encode.spec",
-      "contract": "docs/spec-catalog/contracts/phase-3.md#secded_encode",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "integrity_control/secded_encode/1.0.0/secded_encode.spec",
-          "package_sha256": "sha256:82af5ec349f7df31a7e573e84c393a1dc96826f207f5fd4d9cee4dbf5451b1c3",
-          "evidence_path": "integrity_control/secded_encode/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:48685bee327a7541a0a98b211002589881b13197608d08a2cc0ab17f992988d0"
-        }
-      ]
-    },
-    {
-      "id": "secded_decode",
-      "phase": 3,
-      "category": "integrity_control",
-      "version": "1.0.0",
-      "path": "integrity_control/secded_decode/1.0.0/secded_decode.spec",
-      "contract": "docs/spec-catalog/contracts/phase-3.md#secded_decode",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "integrity_control/secded_decode/1.0.0/secded_decode.spec",
-          "package_sha256": "sha256:25dd3accd9fb8ae2257b6aefb8d603aebed89f454cef74a2970aa5e31bfa903c",
-          "evidence_path": "integrity_control/secded_decode/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:c130e819aa3f6aa5a06ef4693fa75b564db6e0c19f2c598daacde358a36d9988"
-        }
-      ]
-    },
-    {
-      "id": "watchdog",
-      "phase": 3,
-      "category": "integrity_control",
-      "version": "1.0.0",
-      "path": "integrity_control/watchdog/1.0.0/watchdog.spec",
-      "contract": "docs/spec-catalog/contracts/phase-3.md#watchdog",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "integrity_control/watchdog/1.0.0/watchdog.spec",
-          "package_sha256": "sha256:a85838aa2357d896bb5de9e57d9ea3b31bffccf48da3b133ec2574ef4de12077",
-          "evidence_path": "integrity_control/watchdog/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:8f8039121881f0ce9c846bbc2205661145ae09b9865bb48be1d462a8633c6f60"
-        }
-      ]
-    },
-    {
-      "id": "timeout_monitor",
-      "phase": 3,
-      "category": "integrity_control",
-      "version": "1.0.0",
-      "path": "integrity_control/timeout_monitor/1.0.0/timeout_monitor.spec",
-      "contract": "docs/spec-catalog/contracts/phase-3.md#timeout_monitor",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "integrity_control/timeout_monitor/1.0.0/timeout_monitor.spec",
-          "package_sha256": "sha256:068522c9522d4987a4eb53cf06708c89b49be712d692373e6e923aeb947e15db",
-          "evidence_path": "integrity_control/timeout_monitor/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:d5af4e80c0fc7e717c3f8cc0ac9b6bd83457ce28fb0dc4214d488ff9a1bbea46"
-        }
-      ]
-    },
-    {
-      "id": "interrupt_controller",
-      "phase": 3,
-      "category": "integrity_control",
-      "version": "1.0.0",
-      "path": "integrity_control/interrupt_controller/1.0.0/interrupt_controller.spec",
-      "contract": "docs/spec-catalog/contracts/phase-3.md#interrupt_controller",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "integrity_control/interrupt_controller/1.0.0/interrupt_controller.spec",
-          "package_sha256": "sha256:3461f3df91e4f8f9f9b563b2016f9083e5f2899bfe2d247b931b38e830bddf61",
-          "evidence_path": "integrity_control/interrupt_controller/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:1047bb342a5c40166d3c32dd859d9bf1d0408c0c013143b8fc851b0f9858dc56"
-        }
-      ]
-    },
-    {
-      "id": "fault_collector",
-      "phase": 3,
-      "category": "integrity_control",
-      "version": "1.0.0",
-      "path": "integrity_control/fault_collector/1.0.0/fault_collector.spec",
-      "contract": "docs/spec-catalog/contracts/phase-3.md#fault_collector",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "integrity_control/fault_collector/1.0.0/fault_collector.spec",
-          "package_sha256": "sha256:949fd0db7f048036dc9accc8d48eb829529633ac626042c84aae575f642ac949",
-          "evidence_path": "integrity_control/fault_collector/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:e2a0027b9ab53b3f0a24590e55e5b1c39de75b80dba2ff93709c0731917b81da"
-        }
-      ]
-    },
-    {
-      "id": "lockstep_compare",
-      "phase": 3,
-      "category": "integrity_control",
-      "version": "1.0.0",
-      "path": "integrity_control/lockstep_compare/1.0.0/lockstep_compare.spec",
-      "contract": "docs/spec-catalog/contracts/phase-3.md#lockstep_compare",
-      "dependencies": [],
-      "status": "delivered",
-      "releases": [
-        {
-          "version": "1.0.0",
-          "path": "integrity_control/lockstep_compare/1.0.0/lockstep_compare.spec",
-          "package_sha256": "sha256:e82060a34756ff97660c5f759c4684773f8f3730db47d851fe31593361d328e9",
-          "evidence_path": "integrity_control/lockstep_compare/1.0.0/evidence.json",
-          "evidence_sha256": "sha256:d22888fd9bf6f8ec4b98fcdeedaf88047761536bc9c706dee4d9c82e14baa634"
-        }
-      ]
-    },
-    {
-      "id": "arbiter_fixed",
-      "phase": 4,
-      "category": "buses",
-      "version": "1.0.0",
-      "path": "buses/arbiter_fixed/1.0.0/arbiter_fixed.spec",
-      "contract": "docs/spec-catalog/phase-4.md#arbiter_fixed",
-      "dependencies": [],
-      "status": "planned",
-      "releases": []
-    },
-    {
-      "id": "arbiter_round_robin",
-      "phase": 4,
-      "category": "buses",
-      "version": "1.0.0",
-      "path": "buses/arbiter_round_robin/1.0.0/arbiter_round_robin.spec",
-      "contract": "docs/spec-catalog/phase-4.md#arbiter_round_robin",
-      "dependencies": [],
-      "status": "planned",
-      "releases": []
-    },
-    {
-      "id": "arbiter_weighted",
-      "phase": 4,
-      "category": "buses",
-      "version": "1.0.0",
-      "path": "buses/arbiter_weighted/1.0.0/arbiter_weighted.spec",
-      "contract": "docs/spec-catalog/phase-4.md#arbiter_weighted",
-      "dependencies": [],
-      "status": "planned",
-      "releases": []
-    },
-    {
-      "id": "address_decoder",
-      "phase": 4,
-      "category": "buses",
-      "version": "1.0.0",
-      "path": "buses/address_decoder/1.0.0/address_decoder.spec",
-      "contract": "docs/spec-catalog/phase-4.md#address_decoder",
-      "dependencies": [],
-      "status": "planned",
-      "releases": []
-    },
-    {
-      "id": "csr_register_bank",
-      "phase": 4,
-      "category": "buses",
-      "version": "1.0.0",
-      "path": "buses/csr_register_bank/1.0.0/csr_register_bank.spec",
-      "contract": "docs/spec-catalog/phase-4.md#csr_register_bank",
-      "dependencies": [],
-      "status": "planned",
-      "releases": []
-    },
-    {
-      "id": "apb_target",
-      "phase": 4,
-      "category": "buses",
-      "version": "1.0.0",
-      "path": "buses/apb_target/1.0.0/apb_target.spec",
-      "contract": "docs/spec-catalog/phase-4.md#apb_target",
-      "dependencies": [],
-      "status": "planned",
-      "releases": []
-    },
-    {
-      "id": "axi_lite_target",
-      "phase": 4,
-      "category": "buses",
-      "version": "1.0.0",
-      "path": "buses/axi_lite_target/1.0.0/axi_lite_target.spec",
-      "contract": "docs/spec-catalog/phase-4.md#axi_lite_target",
-      "dependencies": [],
-      "status": "planned",
-      "releases": []
-    },
-    {
-      "id": "axi_lite_to_apb",
-      "phase": 4,
-      "category": "buses",
-      "version": "1.0.0",
-      "path": "buses/axi_lite_to_apb/1.0.0/axi_lite_to_apb.spec",
-      "contract": "docs/spec-catalog/phase-4.md#axi_lite_to_apb",
-      "dependencies": [],
-      "status": "planned",
-      "releases": []
-    },
-    {
-      "id": "apb_demux",
-      "phase": 4,
-      "category": "buses",
-      "version": "1.0.0",
-      "path": "buses/apb_demux/1.0.0/apb_demux.spec",
-      "contract": "docs/spec-catalog/phase-4.md#apb_demux",
-      "dependencies": [],
-      "status": "planned",
-      "releases": []
-    },
-    {
-      "id": "wishbone_target",
-      "phase": 4,
-      "category": "buses",
-      "version": "1.0.0",
-      "path": "buses/wishbone_target/1.0.0/wishbone_target.spec",
-      "contract": "docs/spec-catalog/phase-4.md#wishbone_target",
-      "dependencies": [],
-      "status": "planned",
-      "releases": []
-    },
-    {
-      "id": "axi_stream_register_slice",
-      "phase": 4,
-      "category": "buses",
-      "version": "1.0.0",
-      "path": "buses/axi_stream_register_slice/1.0.0/axi_stream_register_slice.spec",
-      "contract": "docs/spec-catalog/phase-4.md#axi_stream_register_slice",
-      "dependencies": [],
-      "status": "planned",
-      "releases": []
-    },
-    {
-      "id": "stream_packet_arbiter",
-      "phase": 4,
-      "category": "buses",
-      "version": "1.0.0",
-      "path": "buses/stream_packet_arbiter/1.0.0/stream_packet_arbiter.spec",
-      "contract": "docs/spec-catalog/phase-4.md#stream_packet_arbiter",
-      "dependencies": [],
-      "status": "planned",
-      "releases": []
-    },
-    {
-      "id": "uart_tx",
-      "phase": 4,
-      "category": "peripherals",
-      "version": "1.0.0",
-      "path": "peripherals/uart_tx/1.0.0/uart_tx.spec",
-      "contract": "docs/spec-catalog/phase-4.md#uart_tx",
-      "dependencies": [],
-      "status": "planned",
-      "releases": []
-    },
-    {
-      "id": "uart_rx",
-      "phase": 4,
-      "category": "peripherals",
-      "version": "1.0.0",
-      "path": "peripherals/uart_rx/1.0.0/uart_rx.spec",
-      "contract": "docs/spec-catalog/phase-4.md#uart_rx",
-      "dependencies": [],
-      "status": "planned",
-      "releases": []
-    },
-    {
-      "id": "spi_controller",
-      "phase": 4,
-      "category": "peripherals",
-      "version": "1.0.0",
-      "path": "peripherals/spi_controller/1.0.0/spi_controller.spec",
-      "contract": "docs/spec-catalog/phase-4.md#spi_controller",
-      "dependencies": [],
-      "status": "planned",
-      "releases": []
-    },
-    {
-      "id": "spi_target",
-      "phase": 4,
-      "category": "peripherals",
-      "version": "1.0.0",
-      "path": "peripherals/spi_target/1.0.0/spi_target.spec",
-      "contract": "docs/spec-catalog/phase-4.md#spi_target",
-      "dependencies": [],
-      "status": "planned",
-      "releases": []
-    },
-    {
-      "id": "i2c_controller",
-      "phase": 4,
-      "category": "peripherals",
-      "version": "1.0.0",
-      "path": "peripherals/i2c_controller/1.0.0/i2c_controller.spec",
-      "contract": "docs/spec-catalog/phase-4.md#i2c_controller",
-      "dependencies": [],
-      "status": "planned",
-      "releases": []
-    },
-    {
-      "id": "gpio",
-      "phase": 4,
-      "category": "peripherals",
-      "version": "1.0.0",
-      "path": "peripherals/gpio/1.0.0/gpio.spec",
-      "contract": "docs/spec-catalog/phase-4.md#gpio",
-      "dependencies": [],
-      "status": "planned",
-      "releases": []
-    },
-    {
-      "id": "pwm",
-      "phase": 4,
-      "category": "peripherals",
-      "version": "1.0.0",
-      "path": "peripherals/pwm/1.0.0/pwm.spec",
-      "contract": "docs/spec-catalog/phase-4.md#pwm",
-      "dependencies": [],
-      "status": "planned",
-      "releases": []
-    },
-    {
-      "id": "dma_address_sequencer",
-      "phase": 4,
-      "category": "ip_helpers",
-      "version": "1.0.0",
-      "path": "ip_helpers/dma_address_sequencer/1.0.0/dma_address_sequencer.spec",
-      "contract": "docs/spec-catalog/phase-4.md#dma_address_sequencer",
-      "dependencies": [],
-      "status": "planned",
-      "releases": []
-    },
-    {
-      "id": "dma_descriptor_queue",
-      "phase": 4,
-      "category": "ip_helpers",
-      "version": "1.0.0",
-      "path": "ip_helpers/dma_descriptor_queue/1.0.0/dma_descriptor_queue.spec",
-      "contract": "docs/spec-catalog/phase-4.md#dma_descriptor_queue",
-      "dependencies": [],
-      "status": "planned",
-      "releases": []
-    },
-    {
-      "id": "dma_stream_engine",
-      "phase": 4,
-      "category": "ip_helpers",
-      "version": "1.0.0",
-      "path": "ip_helpers/dma_stream_engine/1.0.0/dma_stream_engine.spec",
-      "contract": "docs/spec-catalog/phase-4.md#dma_stream_engine",
-      "dependencies": [],
-      "status": "planned",
-      "releases": []
-    },
-    {
-      "id": "stream_processing_subsystem",
-      "phase": 4,
-      "category": "ip_helpers",
-      "version": "1.0.0",
-      "path": "ip_helpers/stream_processing_subsystem/1.0.0/stream_processing_subsystem.spec",
-      "contract": "docs/spec-catalog/phase-4.md#stream_processing_subsystem",
-      "dependencies": [
-        "fifo_packet",
-        "stream_packet_arbiter",
-        "apb_target"
-      ],
-      "status": "planned",
-      "releases": []
-    },
-    {
-      "id": "sensor_capture_subsystem",
-      "phase": 4,
-      "category": "ip_helpers",
-      "version": "1.0.0",
-      "path": "ip_helpers/sensor_capture_subsystem/1.0.0/sensor_capture_subsystem.spec",
-      "contract": "docs/spec-catalog/phase-4.md#sensor_capture_subsystem",
-      "dependencies": [
-        "fir_filter",
-        "fifo_sync",
-        "apb_target"
-      ],
-      "status": "planned",
-      "releases": []
     }
   ]
 }

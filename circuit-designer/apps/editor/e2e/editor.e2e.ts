@@ -439,7 +439,7 @@ type ApiState = {
   staleNextTransaction: boolean;
 };
 
-async function mockEditorApi(page: Page, options: { topologyUnavailable?: boolean; topologyState?: "empty" | "render-error" | "unsupported" } = {}): Promise<ApiState> {
+async function mockEditorApi(page: Page, options: { topologyUnavailable?: boolean; topologyState?: "empty" | "render-error" | "unsupported"; snapshotOverride?: Record<string, unknown> } = {}): Promise<ApiState> {
   const state: ApiState = {
     activityExecutions: [],
     generatedTargets: [],
@@ -510,11 +510,11 @@ async function mockEditorApi(page: Page, options: { topologyUnavailable?: boolea
       state.currentRevision = revision;
       state.currentTitle = !path.endsWith("open") ? body.title ?? "" : snapshot.narrative.title;
       return json(!path.endsWith("open")
-        ? { ...snapshot, narrative: { ...snapshot.narrative, title: body.title ?? "" } }
-        : snapshot);
+        ? { ...snapshot, ...options.snapshotOverride, narrative: { ...snapshot.narrative, title: body.title ?? "" } }
+        : { ...snapshot, ...options.snapshotOverride });
     }
     if (path === "/documents/snapshot") {
-      return json({ ...snapshot, source_revision_hash: state.currentRevision });
+      return json({ ...snapshot, ...options.snapshotOverride, source_revision_hash: state.currentRevision });
     }
     if (path === "/assistant/history") return json({ items: [], next_cursor: null });
     if (path === "/documents/a2ui" || path === "/documents/view") {
@@ -551,7 +551,7 @@ async function mockEditorApi(page: Page, options: { topologyUnavailable?: boolea
       }
       currentBatch.source_revision_hash = state.currentRevision;
       return json(path === "/documents/view" ? {
-        snapshot: { ...snapshot, source_revision_hash: state.currentRevision, narrative: { ...snapshot.narrative, title: state.currentTitle } },
+        snapshot: { ...snapshot, ...options.snapshotOverride, source_revision_hash: state.currentRevision, narrative: { ...snapshot.narrative, title: state.currentTitle } },
         a2ui: currentBatch, activity: { executions: state.activityExecutions, artifacts: state.artifacts, proposals: state.proposals, assistant_changes: [] },
         approval_policy: "automatic", event_cursor: state.transactions.length, source_revision_hash: state.currentRevision,
       } : currentBatch);
@@ -2547,4 +2547,325 @@ test("side panel: pointer resizing persists and scrollbar space preserves the do
   await page.getByRole("button", { name: "Close side panel" }).click();
   await page.locator("#editor-diagnostics-trigger").click();
   await expect(separator).toHaveAttribute("aria-valuenow", String(maximum - 40));
+});
+
+test("hierarchical catalog: opens Functional Components mode, invalidates preview on uArch switch, and supports All releases toggle", async ({ page }) => {
+  await mockEditorApi(page);
+  const calls = { fcs: [] as URLSearchParams[], comps: [] as URLSearchParams[], imports: [] as any[] };
+  await page.route("**/api/catalog/**", async (route) => {
+    const url = new URL(route.request().url());
+    const path = url.pathname.replace(/^\/api/, "");
+    if (path === "/catalog/capabilities") {
+      return route.fulfill({
+        json: {
+          categories: ["arithmetic"],
+          hierarchy_supported: true,
+          hierarchy_categories: ["arithmetic"],
+          exact_release_categories: ["arithmetic", "logic"],
+        },
+      });
+    }
+    if (path === "/catalog/functional-components") {
+      calls.fcs.push(url.searchParams);
+      return route.fulfill({
+        json: {
+          total: 1,
+          items: [
+            {
+              id: "multiply",
+              name: "Multiply",
+              category: "arithmetic",
+              summary: "Multiply two W-bit operands",
+              contract_version: "1.0.0",
+              implementation_count: 2,
+              default_release: {
+                id: "multiply_operator",
+                category: "arithmetic",
+                key: "k-op",
+                version: "1.0.0",
+                package_sha256: "sha256:" + "a".repeat(64),
+                implementation_id: "multiply_operator",
+                implementation_name: "SystemVerilog operator",
+                functional_status: "reported_passing",
+              },
+            },
+          ],
+        },
+      });
+    }
+    if (path === "/catalog/functional-components/multiply") {
+      return route.fulfill({
+        json: {
+          id: "multiply",
+          name: "Multiply",
+          category: "arithmetic",
+          summary: "Multiply two W-bit operands",
+          contract_version: "1.0.0",
+          narrative: "## Purpose\nMultiply two operands.",
+          contract: {
+            protocol: "combinational",
+            timing: { latency: "0", throughput: "1", reset: "none" },
+            parameters: [{ name: "W", rtl_type: "int unsigned", default_value: "16", description: "Operand width" }],
+            ports: [{ name: "a_i", direction: "in", width_expr: "W-1:0", description: "Operand A" }],
+          },
+          default_implementation_id: "multiply_operator",
+          implementations: [
+            {
+              id: "multiply_operator",
+              name: "SystemVerilog operator",
+              notes: "Uses native * operator",
+              is_default: true,
+              functional_status: "reported_passing",
+              evidence_count: 1,
+              release: { id: "multiply_operator", category: "arithmetic", key: "k-op", version: "1.0.0", package_sha256: "sha256:" + "a".repeat(64) },
+            },
+            {
+              id: "multiply_shift_add",
+              name: "Shift-and-add",
+              notes: "Iterative shift-and-add combinational logic",
+              is_default: false,
+              functional_status: "reported_passing",
+              evidence_count: 1,
+              release: { id: "multiply_shift_add", category: "arithmetic", key: "k-sa", version: "1.0.0", package_sha256: "sha256:" + "b".repeat(64) },
+            },
+          ],
+        },
+      });
+    }
+    if (path === "/catalog/components") {
+      calls.comps.push(url.searchParams);
+      return route.fulfill({
+        json: {
+          total: 1,
+          items: [
+            {
+              key: "k-op",
+              id: "multiply_operator",
+              version: "1.0.0",
+              category: "arithmetic",
+              summary: "Exact multiply operator release",
+              package_sha256: "sha256:" + "a".repeat(64),
+              functional_status: "reported_passing",
+            },
+          ],
+        },
+      });
+    }
+    const compMatch = path.match(/^\/catalog\/components\/([^/]+)$/);
+    if (compMatch) {
+      const k = compMatch[1];
+      return route.fulfill({
+        json: {
+          versions: [
+            {
+              key: k,
+              id: k === "k-op" ? "multiply_operator" : "multiply_shift_add",
+              version: "1.0.0",
+              category: "arithmetic",
+              summary: "Exact release",
+              package_sha256: k === "k-op" ? "sha256:" + "a".repeat(64) : "sha256:" + "b".repeat(64),
+              functional_status: "reported_passing",
+            },
+          ],
+        },
+      });
+    }
+    const verMatch = path.match(/^\/catalog\/components\/([^/]+)\/versions\/1\.0\.0$/);
+    if (verMatch) {
+      const k = verMatch[1];
+      return route.fulfill({
+        json: {
+          key: k,
+          id: k === "k-op" ? "multiply_operator" : "multiply_shift_add",
+          version: "1.0.0",
+          category: "arithmetic",
+          summary: "Exact release",
+          package_sha256: k === "k-op" ? "sha256:" + "a".repeat(64) : "sha256:" + "b".repeat(64),
+          functional_status: "reported_passing",
+          ports: [{ name: "a_i", direction: "in", width: "W-1:0" }],
+          parameters: [{ name: "W", value: "16", rtl_type: "int unsigned", description: "Width" }],
+          metadata: { summary: "Multiply", presets: { default: { W: "16" } }, timing: { latency: "0" }, licence: "Apache-2.0", limitations: [] },
+          evidence: [],
+          usage_markdown: "# Usage",
+        },
+      });
+    }
+    if (path === "/catalog/imports/preview") {
+      return route.fulfill({
+        json: {
+          can_import: true,
+          reused: false,
+          root: componentRef,
+          definitions: [{ source_id: "multiply_operator", name: "Multiply", vlnv: "spec2gds.local:arithmetic:multiply_operator:1.0.0", reused: false }],
+          conflicts: [],
+        },
+      });
+    }
+    if (path === "/catalog/imports") {
+      calls.imports.push(route.request().postDataJSON());
+      return route.fulfill({ json: { committed: true, reused: false, root: componentRef } });
+    }
+    return route.abort();
+  });
+
+  await openSample(page);
+  await page.locator("#components").locator(":scope > .spec-section__header").getByRole("button", { name: /^Options for / }).click();
+  await page.getByRole("menuitem", { name: "Import from catalog…", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Component library", exact: true });
+  await expect(dialog.getByRole("button", { name: "Functional Components", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await dialog.locator(".spec-catalog-result").first().click();
+  await expect(dialog.getByRole("heading", { name: "Multiply", exact: true })).toBeVisible();
+  await expect(dialog.getByRole("radio", { name: /SystemVerilog operator/ })).toBeChecked();
+
+  // Review default -> switch to alternative uArch -> preview is invalidated
+  await dialog.getByRole("button", { name: "Review import", exact: true }).click();
+  await expect(dialog.getByRole("button", { name: "Import into Spec", exact: true })).toBeEnabled();
+  await dialog.getByRole("radio", { name: /Shift-and-add/ }).check();
+  await expect(dialog.getByRole("button", { name: "Import into Spec", exact: true })).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "Review import", exact: true })).toBeVisible();
+
+  // Toggle All releases mode -> queries /catalog/components -> toggle back
+  await dialog.getByRole("button", { name: "All releases", exact: true }).click();
+  await expect.poll(() => calls.comps.length).toBeGreaterThan(0);
+  await dialog.getByRole("button", { name: "Functional Components", exact: true }).click();
+  await dialog.locator(".spec-catalog-result").first().click();
+  await dialog.getByRole("button", { name: "Review import", exact: true }).click();
+  await dialog.getByRole("button", { name: "Import into Spec", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(calls.imports).toHaveLength(1);
+  expect(calls.imports[0]).toMatchObject({
+    functional_component_id: "multiply",
+    contract_version: "1.0.0",
+    implementation_id: "multiply_operator",
+    selected_via_default: true,
+  });
+});
+
+test("instance uArch replacement: previews swap, handles 409 stale refresh, and commits", async ({ page }) => {
+  const prodCompRef = { document_id: documentId, entity_id: "component_producer", entity_kind: "component" };
+  const swapOverride = {
+    components: [
+      ...snapshot.components,
+      { ref: prodCompRef, vlnv: "acme:blocks:Producer:1.0" },
+    ],
+    designs: [
+      {
+        ref: designRef,
+        vlnv: "acme:systems:Processor:1.0",
+        instances: [
+          { name: "producer_0", component_vlnv: "acme:blocks:Producer:1.0", parameter_values: [["W", "4"], ["SIGNED", "1"]] },
+        ],
+      },
+    ],
+    catalog_origins: [
+      {
+        component_key: "k-op",
+        version: "1.0.0",
+        package_sha256: "sha256:" + "a".repeat(64),
+        source_vlnv: "acme:blocks:Producer:1.0",
+        root: prodCompRef,
+        functional_component_id: "multiply",
+        contract_version: "1.0.0",
+        implementation_id: "multiply_operator",
+        selected_via_default: true,
+      },
+    ],
+  };
+  const apiState = await mockEditorApi(page, { snapshotOverride: swapOverride });
+
+  const replCalls = { previews: [] as any[], commits: [] as any[] };
+  let failStaleOnce = true;
+  await page.route("**/api/catalog/**", async (route) => {
+    const url = new URL(route.request().url());
+    const path = url.pathname.replace(/^\/api/, "");
+    if (path === "/catalog/functional-components/multiply") {
+      return route.fulfill({
+        json: {
+          id: "multiply",
+          name: "Multiply",
+          category: "arithmetic",
+          summary: "Multiply two W-bit operands",
+          contract_version: "1.0.0",
+          narrative: "Multiply",
+          contract: { protocol: "combinational", timing: { latency: "0" }, parameters: [], ports: [] },
+          default_implementation_id: "multiply_operator",
+          implementations: [
+            {
+              id: "multiply_operator",
+              name: "SystemVerilog operator",
+              notes: "Native *",
+              is_default: true,
+              functional_status: "reported_passing",
+              evidence_count: 1,
+              release: { id: "multiply_operator", category: "arithmetic", key: "k-op", version: "1.0.0", package_sha256: "sha256:" + "a".repeat(64) },
+            },
+            {
+              id: "multiply_shift_add",
+              name: "Shift-and-add",
+              notes: "Shift-and-add",
+              is_default: false,
+              functional_status: "reported_passing",
+              evidence_count: 1,
+              release: { id: "multiply_shift_add", category: "arithmetic", key: "k-sa", version: "1.0.0", package_sha256: "sha256:" + "b".repeat(64) },
+            },
+          ],
+        },
+      });
+    }
+    if (path === "/catalog/replacements/preview") {
+      const body = route.request().postDataJSON();
+      replCalls.previews.push(body);
+      return route.fulfill({
+        json: {
+          design: designRef,
+          instance_name: "producer_0",
+          functional_component_id: "multiply",
+          functional_component_name: "Multiply",
+          contract_version: "1.0.0",
+          from_implementation_id: "multiply_operator",
+          from_component_vlnv: "acme:blocks:Producer:1.0",
+          target_implementation_id: "multiply_shift_add",
+          target_implementation_name: "Shift-and-add",
+          target_component_vlnv: "spec2gds.local:arithmetic:multiply_shift_add:1.0.0",
+          import_required: true,
+          reused: false,
+          preserved_parameter_values: { W: "4", SIGNED: "1" },
+          preserved_connections_count: 3,
+          checks: ["same_functional_component"],
+        },
+      });
+    }
+    if (path === "/catalog/replacements") {
+      const body = route.request().postDataJSON();
+      replCalls.commits.push(body);
+      if (failStaleOnce) {
+        failStaleOnce = false;
+        apiState.currentRevision = "sha256:editor-test-2";
+        return route.fulfill({ status: 409, json: { detail: "Stale source revision hash" } });
+      }
+      return route.fulfill({
+        json: {
+          committed: true,
+          snapshot: { ...snapshot, ...swapOverride, source_revision_hash: apiState.currentRevision },
+          preview: { instance_name: "producer_0", target_implementation_name: "Shift-and-add" },
+        },
+      });
+    }
+    return route.abort();
+  });
+
+  await openSample(page);
+  await page.getByRole("button", { name: "Options for instance producer_0", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Change uArch implementation…", exact: true }).click();
+  const swapDialog = page.getByRole("dialog", { name: "Change uArch implementation", exact: true });
+  await expect(swapDialog.getByRole("radio", { name: /Shift-and-add/ })).toBeChecked();
+  await swapDialog.getByRole("button", { name: "Review swap", exact: true }).click();
+  await expect(swapDialog.getByRole("region", { name: "Replacement preview", exact: true })).toContainText("Preserved connections: 3");
+  await swapDialog.getByRole("button", { name: "Apply uArch swap", exact: true }).click();
+  await expect(swapDialog.getByRole("alert")).toContainText("Stale source revision hash");
+  await swapDialog.getByRole("button", { name: "Refresh Spec", exact: true }).click();
+  await swapDialog.getByRole("button", { name: "Review swap", exact: true }).click();
+  await swapDialog.getByRole("button", { name: "Apply uArch swap", exact: true }).click();
+  await expect(swapDialog).toHaveCount(0);
+  expect(replCalls.commits.at(-1).expected_source_revision_hash).toBe("sha256:editor-test-2");
 });

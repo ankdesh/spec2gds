@@ -1,12 +1,14 @@
 /* Reusable Circuit Designer application shell. */
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { DEFAULT_CLOCK_DOMAIN_ID, circuitEndpointLabel, endpointTerminalKey, terminalBitWidth, type CircuitDocument, type CircuitProposal, type CircuitTimingAnalysis, type CircuitTimingV1, type ClockDomainV1, type CycleEdgeMarkerV1 } from "@spec2gds/circuit-core";
+import type { CircuitSourceCatalogAdapter } from "./adapters";
+import { CatalogProvenance } from "./CatalogProvenance";
 import type { PortFields } from "./CircuitPortEditor";
 import { connectionSelectionLabel, connectionIssue } from "./connection-input";
 
 export type CircuitDialogId = "connect" | "catalog" | "place-instance" | "new-component" | "proposals" | "clock-settings" | "timing-analysis" | "cycle-edge" | "getting-started" | "about";
 
-function CircuitModal({ children, onClose, title }: { children: ReactNode; onClose: () => void; title: string }) {
+export function CircuitModal({ children, onClose, title }: { children: ReactNode; onClose: () => void; title: string }) {
   const dialogRef = useRef<HTMLElement>(null);
   const openerRef = useRef(document.activeElement as HTMLElement | null);
   const onCloseRef = useRef(onClose);
@@ -252,6 +254,10 @@ export interface CircuitDialogsProps {
   onCreateComponent: (name: string, ports: PortFields[]) => string | undefined;
   editable: boolean;
   catalogComponentId?: string;
+  catalogAdapter?: CircuitSourceCatalogAdapter;
+  catalogUiUrl?: string;
+  canImportFromSpecCatalog?: boolean;
+  onOpenSpecCatalogImport?: () => void;
   onPlaceInstance: (componentId: string, instanceName?: string) => boolean;
   onDecideProposal: (proposalId: string, decision: "accept" | "reject") => void;
   timing: CircuitTimingV1;
@@ -384,6 +390,13 @@ export function CircuitDialogs(props: CircuitDialogsProps) {
               </li>)}
             </ul> : <p>This Component has no ports.</p>}
           </section>
+          <CatalogProvenance
+            component={selected}
+            mode="detail"
+            documentId={props.document?.document_id}
+            catalogAdapter={props.catalogAdapter}
+            catalogUiUrl={props.catalogUiUrl}
+          />
           <details key={selected.id}>
             <summary>Technical details</summary>
             <p>{selected.parameters.length} parameters · {selected.origin}</p>
@@ -402,6 +415,16 @@ export function CircuitDialogs(props: CircuitDialogsProps) {
           </details>}
         </> : <p>No Components are available.</p>}
         <div className="circuit-dialog__actions">
+          {props.canImportFromSpecCatalog && props.onOpenSpecCatalogImport && (
+            <button
+              type="button"
+              onClick={() => {
+                props.onOpenSpecCatalogImport?.();
+              }}
+            >
+              Import from Spec Catalog…
+            </button>
+          )}
           {placing && <>
             <button type="button" onClick={props.onClose}>Cancel</button>
             <button className="primary" type="submit" disabled={!props.editable || !selected || !!nameError}>Place Instance</button>

@@ -356,7 +356,7 @@ class CatalogueIndex:
                 rel_path,
                 pkg_sha,
                 source_rev_hash,
-                json.dumps(cat_asset.model_dump(mode="json")),
+                json.dumps(cat_asset.model_dump(mode="json", exclude_none=True)),
                 now_str,
             ),
         )
@@ -443,3 +443,155 @@ class CatalogueIndex:
                 }
             )
         return items
+
+    def get_hierarchy_capabilities(self) -> dict[str, Any]:
+        """Return whether a hierarchy manifest is active and its applicable categories."""
+        conn = self._get_connection()
+        try:
+            sup_row = conn.execute("SELECT value FROM metadata WHERE key = 'hierarchy_supported'").fetchone()
+            cat_row = conn.execute("SELECT value FROM metadata WHERE key = 'hierarchy_categories'").fetchone()
+            supported = bool(sup_row and sup_row["value"] == "1")
+            categories = json.loads(cat_row["value"]) if (cat_row and supported) else []
+            return {
+                "hierarchy_supported": supported,
+                "hierarchy_categories": categories,
+            }
+        finally:
+            conn.close()
+
+    def _release_verification_status(
+        self, conn: sqlite3.Connection, release_id: str, release_version: str
+    ) -> tuple[str, int]:
+        """Return (functional_status, evidence_count) for an indexed release."""
+        rel_row = conn.execute(
+            "SELECT * FROM releases WHERE id = ? AND version = ?",
+            (release_id, release_version),
+        ).fetchone()
+        if rel_row is None:
+            return "unreported", 0
+        vrow = self._build_version_row(rel_row, conn)
+        return vrow["functional_status"], vrow["evidence_count"]
+
+    def list_functional_components(
+        self,
+        q: str | None = None,
+        category: str | None = None,
+        limit: int = 25,
+        offset: int = 0,
+    ) -> tuple[int, list[dict[str, Any]]]:
+        """Search and filter Functional Components across FC and uArch Implementation names/IDs."""
+        conn = self._get_connection()
+        try:
+            fc_rows = conn.execute(
+                "SELECT * FROM functional_components ORDER BY name ASC, id ASC"
+            ).fetchall()
+            matched: list[dict[str, Any]] = []
+            q_lower = q.strip().lower() if q and q.strip() else None
+
+            for fc in fc_rows:
+                if category and fc["category"] != category:
+                    continue
+                impl_rows = conn.execute(
+                    "SELECT * FROM uarch_implementations WHERE functional_component_id = ? ORDER BY is_default DESC, position ASC",
+                    (fc["id"],),
+                ).fetchall()
+
+                if q_lower:
+                    fc_hit = (q_lower in fc["id"].lower()) or (q_lower in fc["name"].lower())
+                    impl_hit = any(
+                        (q_lower in impl["id"].lower())
+                        or (q_lower in impl["name"].lower())
+                        or (q_lower in impl["release_id"].lower())
+                        for impl in impl_rows
+                    )
+                    if not (fc_hit or impl_hit):
+                        continue
+
+                default_impl = next(
+                    (impl for impl in impl_rows if impl["id"] == fc["default_implementation_id"]),
+                    impl_rows[0] if impl_rows else None,
+                )
+                default_pin = None
+                if default_impl is not None:
+                    f_status, _ = self._release_verification_status(
+                        conn, default_impl["release_id"], default_impl["release_version"]
+                    )
+                    default_pin = {
+                        "id": default_impl["release_id"],
+                        "category": default_impl["release_category"],
+                        "key": default_impl["release_key"],
+                        "version": default_impl["release_version"],
+                        "package_sha256": default_impl["package_sha256"],
+                        "implementation_id": default_impl["id"],
+                        "implementation_name": default_impl["name"],
+                        "functional_status": f_status,
+                    }
+
+                matched.append(
+                    {
+                        "id": fc["id"],
+                        "name": fc["name"],
+                        "category": fc["category"],
+                        "summary": fc["summary"],
+                        "contract_version": fc["contract_version"],
+                        "default_release": default_pin,
+                        "implementation_count": len(impl_rows),
+                    }
+                )
+
+            matched.sort(key=lambda item: (item["name"], item["id"]))
+            total = len(matched)
+            return total, matched[offset : offset + limit]
+        finally:
+            conn.close()
+
+    def get_functional_component(self, fc_id: str) -> dict[str, Any] | None:
+        """Return one Functional Component with Narrative, contract, and ordered uArch Implementations."""
+        conn = self._get_connection()
+        try:
+            fc = conn.execute(
+                "SELECT * FROM functional_components WHERE id = ?",
+                (fc_id,),
+            ).fetchone()
+            if fc is None:
+                return None
+            impl_rows = conn.execute(
+                "SELECT * FROM uarch_implementations WHERE functional_component_id = ? ORDER BY is_default DESC, position ASC",
+                (fc_id,),
+            ).fetchall()
+            implementations: list[dict[str, Any]] = []
+            for impl in impl_rows:
+                f_status, ev_count = self._release_verification_status(
+                    conn, impl["release_id"], impl["release_version"]
+                )
+                implementations.append(
+                    {
+                        "id": impl["id"],
+                        "name": impl["name"],
+                        "notes": impl["notes"],
+                        "is_default": bool(impl["is_default"]),
+                        "release": {
+                            "id": impl["release_id"],
+                            "category": impl["release_category"],
+                            "key": impl["release_key"],
+                            "version": impl["release_version"],
+                            "package_sha256": impl["package_sha256"],
+                        },
+                        "functional_status": f_status,
+                        "evidence_count": ev_count,
+                    }
+                )
+
+            return {
+                "id": fc["id"],
+                "name": fc["name"],
+                "category": fc["category"],
+                "summary": fc["summary"],
+                "contract_version": fc["contract_version"],
+                "narrative": fc["narrative"],
+                "contract": json.loads(fc["contract_json"]),
+                "default_implementation_id": fc["default_implementation_id"],
+                "implementations": implementations,
+            }
+        finally:
+            conn.close()

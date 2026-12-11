@@ -36,7 +36,10 @@ This document defines the canonical terminology that must be used consistently a
 - **scratch directory**: Temporary build/generation directories.
 
 ## 6. Hardware Structure vs. Content
-- **Component** / **Design**: Top-level hardware concepts (do not use the generic term "Entity").
+- **Component** / **Design**: Top-level hardware concepts (do not use the generic term "Entity"). Note that in the Spec Catalog, an imported **Component** is an editable hardware definition copied into a local Spec at import (e.g., the multiplier definition used by `u_mul0`).
+- **Functional Component**: Top-level Spec Catalog entry that describes the function, interface, and observable behavior (e.g., Multiply).
+- **uArch Implementation**: Second-level Spec Catalog entry that implements a Functional Component's contract (e.g., SystemVerilog operator or Shift-and-add).
+- **Release**: Immutable version of a uArch Implementation, pinned by key, version, and package digest (e.g., Shift-and-add `1.0.0`).
 - **Section**: The inner tabs/fields of a Component or Design (e.g., Narrative, Ports).
 
 ## 7. Processes and Generation Tools

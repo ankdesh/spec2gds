@@ -240,6 +240,15 @@ class RenameInstance:
 
 
 @dataclass(frozen=True)
+class ReplaceInstanceComponent:
+    """Replace one component instance's referenced Component VLNV in place."""
+
+    design: EntityRef
+    instance_name: str
+    component_vlnv: str
+
+
+@dataclass(frozen=True)
 class ReorderInstances:
     """Replace one design's component-instance order without changing identities."""
 
@@ -426,6 +435,7 @@ EditOperation = typing.Union[
     UpsertInstance,
     DeleteInstance,
     RenameInstance,
+    ReplaceInstanceComponent,
     ReorderInstances,
     UpsertConnection,
     DeleteConnection,
@@ -497,7 +507,7 @@ class SpecEditTransaction:
                            DeleteComponentPort, UpdateParameter, DeleteParameter)
         changed_components = {op.component.entity_id for op in self.operations if isinstance(op, interface_edits)}
         changed_designs = {op.design.entity_id for op in self.operations
-                           if isinstance(op, (SetDesignInterface, UpsertInstance, UpsertConnection))}
+                           if isinstance(op, (SetDesignInterface, UpsertInstance, ReplaceInstanceComponent, UpsertConnection))}
         if changed_components or changed_designs:
             from .design_interfaces import (
                 boundary_interface,
@@ -645,6 +655,8 @@ def _apply_operation(package: SpecPackage, operation: EditOperation) -> EntityRe
         root, entry = _design_root(package, operation.design)
         _upsert_instance(root, operation.instance, _instance_parameter_ids(package, operation.instance))
         package.add_document("design", _serialize(root))
+    elif isinstance(operation, ReplaceInstanceComponent):
+        _replace_instance_component(package, operation)
     elif isinstance(operation, DeleteInstance):
         root, _ = _design_root(package, operation.design)
         container = _child(root, "componentInstances")
@@ -1269,6 +1281,72 @@ def _upsert_instance(root: etree._Element, instance: InstanceIR, parameter_ids=N
         for name, value in instance.parameter_values:
             etree.SubElement(values, _q("configurableElementValue"), referenceId=(parameter_ids or {}).get(name, name)).text = value
     container.append(component)
+
+
+def _replace_instance_component(package: SpecPackage, operation: ReplaceInstanceComponent) -> None:
+    """Update an instance's componentRef in place while remapping parameter IDs."""
+    parts = operation.component_vlnv.split(":", 3)
+    if len(parts) != 4 or any(not p for p in parts):
+        raise ValueError(f"Invalid target component VLNV: {operation.component_vlnv!r}")
+    target_entry = next(
+        (e for e in package.manifest.documents if e.kind == "component" and e.vlnv == operation.component_vlnv),
+        None,
+    )
+    if target_entry is None:
+        raise ValueError(f"Target Component {operation.component_vlnv} is not present in the Spec.")
+    root, _ = _design_root(package, operation.design)
+    container = _child(root, "componentInstances")
+    target = _named_child(container, "componentInstance", operation.instance_name, "instanceName") if container is not None else None
+    if target is None:
+        raise KeyError(f"Design has no instance named {operation.instance_name}.")
+
+    comp_ref = _required_child(target, "componentRef")
+    old_vlnv = ":".join(comp_ref.get(attr, "") for attr in ("vendor", "library", "name", "version"))
+    old_id_to_name: dict[str, str] = {}
+    old_entry = next(
+        (e for e in package.manifest.documents if e.kind == "component" and e.vlnv == old_vlnv),
+        None,
+    )
+    if old_entry is not None:
+        old_root = ipxact.parse_xml(package.files[old_entry.path])
+        for param in old_root.xpath("./*[local-name()='parameters']/*[local-name()='parameter']"):
+            p_name = _text(param, "name")
+            old_id_to_name[param.get("parameterId") or p_name] = p_name
+            old_id_to_name.setdefault(p_name, p_name)
+
+    remapped_pairs = tuple(
+        (
+            old_id_to_name.get(str(node.get("referenceId", "")), str(node.get("referenceId", ""))),
+            str(node.text or ""),
+        )
+        for node in comp_ref.xpath("./*[local-name()='configurableElementValues']/*[local-name()='configurableElementValue']")
+    )
+    new_param_ids = _instance_parameter_ids(
+        package,
+        InstanceIR(
+            name=operation.instance_name,
+            component_vlnv=operation.component_vlnv,
+            parameter_values=remapped_pairs,
+        ),
+    )
+
+    vendor, library, name, version = parts
+    comp_ref.set("vendor", vendor)
+    comp_ref.set("library", library)
+    comp_ref.set("name", name)
+    comp_ref.set("version", version)
+    existing_values = _child(comp_ref, "configurableElementValues")
+    if existing_values is not None:
+        comp_ref.remove(existing_values)
+    if remapped_pairs:
+        values_el = etree.SubElement(comp_ref, _q("configurableElementValues"))
+        for p_name, p_val in remapped_pairs:
+            etree.SubElement(
+                values_el,
+                _q("configurableElementValue"),
+                referenceId=new_param_ids.get(p_name, p_name),
+            ).text = p_val
+    package.add_document("design", _serialize(root))
 
 
 def _upsert_connection(root: etree._Element, connection: ConnectionIR) -> None:

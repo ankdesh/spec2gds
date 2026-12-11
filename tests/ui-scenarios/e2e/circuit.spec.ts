@@ -1433,3 +1433,79 @@ test("creates, reopens, and generates RTL from a saved Mealy FSM", async ({ page
   await page.getByRole("menu").getByRole("menuitem", { name: "Generate RTL", exact: true }).click();
   await expect.poll(async () => (await stack.json("/documents/view")).activity.executions.some((item: any) => item.status === "succeeded")).toBe(true);
 });
+
+test("catalog-bridge: browses, imports from Circuit Designer palette and Place Instance, and displays Inspector provenance", async ({ page, stack }) => {
+  await stack.start("catalog");
+  try {
+    const created = await stack.json("/documents/create", { path: stack.path(), document_id: "catalog_bridge_e2e", title: "Catalog Bridge" });
+    const afterDesign = (await stack.commit([{ type: "create_entity", kind: "design", name: "Top" }], created)).snapshot;
+    const designId = afterDesign.designs[0].ref.entity_id;
+
+    await launch(page, stack, "design", designId);
+
+    // 1. Import Multiply directly from idle Component catalog dialog.
+    await menu(page, "Components", "Component catalog");
+    const catalogDialog = page.getByRole("dialog", { name: "Component catalog", exact: true });
+    await expect(catalogDialog).toBeVisible();
+    await catalogDialog.getByRole("button", { name: "Import from Spec Catalog…", exact: true }).click();
+
+    const importDialog = page.getByRole("dialog", { name: "Import from Spec Catalog", exact: true });
+    await expect(importDialog).toBeVisible();
+    await importDialog.getByRole("button", { name: /Multiply/ }).click();
+    await expect(importDialog.getByRole("button", { name: "Import into Spec", exact: true })).toBeEnabled();
+    await importDialog.getByRole("button", { name: "Import into Spec", exact: true }).click();
+
+    // Returns to Component catalog with imported Multiply selected and provenance displayed.
+    await expect(catalogDialog).toBeVisible();
+    await expect(catalogDialog.getByLabel("Spec Catalog provenance")).toContainText("Functional Component");
+    await expect(catalogDialog.getByLabel("Spec Catalog provenance")).toContainText("uArch Implementation");
+    await page.keyboard.press("Escape");
+    await expect(catalogDialog).toBeHidden();
+
+    // 2. Clean-lease flow from Place Instance: import Shift and place it immediately.
+    await circuitButton(page, "Begin editing").click();
+    await circuitButton(page, "Place Instance").click();
+    const placeDialog = instanceDialog(page);
+    await expect(placeDialog).toBeVisible();
+    await placeDialog.getByRole("button", { name: "Import from Spec Catalog…", exact: true }).click();
+
+    await expect(importDialog).toBeVisible();
+    await importDialog.getByRole("button", { name: /Shift/ }).click();
+    await expect(importDialog.getByRole("button", { name: "Import into Spec", exact: true })).toBeEnabled();
+    await importDialog.getByRole("button", { name: "Import into Spec", exact: true }).click();
+
+    // Clean lease re-acquired, returned to Place Instance with Shift pre-selected.
+    await expect(placeDialog).toBeVisible();
+    await placeDialog.getByRole("button", { name: "Place Instance", exact: true }).click();
+    await expect(page.locator(".react-flow__node")).toHaveCount(1);
+
+    // 3. Unsaved-draft guard blocks importing while canvas edits are unsaved.
+    await circuitButton(page, "Place Instance").click();
+    await expect(placeDialog).toBeVisible();
+    await placeDialog.getByRole("button", { name: "Import from Spec Catalog…", exact: true }).click();
+    await expect(importDialog).toBeVisible();
+    await expect(importDialog.getByRole("alert")).toContainText("Save to Spec or Cancel your unsaved draft");
+    await expect(importDialog.getByRole("button", { name: "Import into Spec", exact: true })).toBeDisabled();
+    await importDialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(placeDialog).toBeVisible();
+    await placeDialog.getByRole("button", { name: "Cancel", exact: true }).click();
+
+    // Select placed node, open Inspector via Panels, and verify compact Inspector provenance.
+    if (await circuitButton(page, "Panels").getAttribute("aria-expanded") !== "true") {
+      await circuitButton(page, "Panels").click();
+    }
+    await page.locator(".react-flow__node").first().click();
+    const inspector = page.getByRole("region", { name: "Inspector" });
+    await expect(inspector.getByLabel("Catalog provenance")).toContainText("Spec Catalog");
+    await expect(inspector.getByLabel("Catalog provenance")).toContainText("Functional Component");
+
+    // Save placement to Spec and confirm Spec catalog_origins and Design instances persist cleanly.
+    await circuitButton(page, "Save to Spec").click();
+    await expect(page.getByRole("status", { name: "Circuit save state" })).toHaveText("Saved");
+    const afterSave = await stack.snapshot();
+    expect(afterSave.catalog_origins.map((origin: any) => origin.functional_component_id).sort()).toEqual(["multiply", "shift"]);
+    expect(afterSave.designs[0].instances).toHaveLength(1);
+  } finally {
+    await stack.stop("catalog");
+  }
+});

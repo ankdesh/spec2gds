@@ -39,6 +39,7 @@ import { NotificationToast } from "./NotificationToast";
 import { DiagnosticsPanel } from "./DiagnosticsPanel";
 import { collectFindings } from "./diagnostics";
 import { CatalogDialog } from "./CatalogDialog";
+import { InstanceImplementationDialog } from "./InstanceImplementationDialog";
 import EditorMenuBar, { PathDialog, type EditorView } from "./EditorMenuBar";
 import { acceptsView, draftRevisions, saveBaseRevision } from "./revision-guards";
 import { browserRandomUuid } from "@spec2gds/circuit-app-react";
@@ -80,6 +81,7 @@ export default function App() {
     window.history.replaceState({}, "", url);
   }, [client]);
   const [catalogDocument, setCatalogDocument] = useState<{ key: string; revision: string } | null>(null);
+  const [replacementTarget, setReplacementTarget] = useState<{ key: string; design: EntityRef; instanceName: string } | null>(null);
   const [snapshot, setSnapshot] = useState<DocumentSnapshot | null>(null);
   const [reportSnapshot, setReportSnapshot] = useState<DocumentSnapshot | null>(null);
   const [sourceLocation, setSourceLocation] = useState<SpecSourceLocation | null>(null);
@@ -701,6 +703,10 @@ export default function App() {
         if (editing.current || commandPending.current) { setError("Save or cancel the current draft first."); return; }
         setCatalogDocument({ key: snapshot.owner_document_key, revision: snapshot.source_revision_hash });
       },
+      changeInstanceImplementation(design: EntityRef, instanceName: string) {
+        if (editing.current || commandPending.current) { setError("Save or cancel the current draft first."); return; }
+        setReplacementTarget({ key: snapshot.owner_document_key, design, instanceName });
+      },
       async updateDocumentTitle(title: string) {
         await commitEditorOperations(
           [{ type: "set_document_title", title }],
@@ -976,6 +982,21 @@ export default function App() {
           if (activeKey.current !== catalogDocument.key) throw new Error("The active Spec changed. Reopen the catalog from that Spec.");
           await loadView(); setCatalogDocument(null); setNotice(reused ? "Reused the unchanged catalog Component." : "Component imported and saved to Spec.");
           setTimeout(() => { const section = document.getElementById(`component-${root.entity_id.replaceAll("_", "-")}`) ?? document.getElementById(root.entity_id); section?.scrollIntoView({ block: "start" }); section?.querySelector<HTMLElement>("h2,h3")?.focus(); }, 100);
+        }} />}
+      {replacementTarget && snapshot && <InstanceImplementationDialog
+        key={`${replacementTarget.key}-${replacementTarget.design.entity_id}-${replacementTarget.instanceName}`}
+        client={client}
+        documentKey={replacementTarget.key}
+        snapshot={snapshot}
+        designRef={replacementTarget.design}
+        instanceName={replacementTarget.instanceName}
+        onClose={() => setReplacementTarget(null)}
+        onReplaced={async (nextSnapshot, preview) => {
+          if (activeKey.current !== replacementTarget.key) throw new Error("The active Spec changed. Reopen the instance action from that Spec.");
+          replaceSnapshot(nextSnapshot);
+          await loadView();
+          setReplacementTarget(null);
+          setNotice(`Switched ${preview.instance_name} to ${preview.target_implementation_name} and saved to Spec.`);
         }} />}
       <main className={view === "document" ? "editor-main" : "editor-main editor-main--with-panel"}>
         <div className="editor-document" id="editor-document-pane">

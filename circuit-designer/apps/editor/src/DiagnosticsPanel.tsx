@@ -62,6 +62,7 @@ export function DiagnosticsPanel({ snapshot, selectedTarget, onNavigate }: {
       {snapshot.catalog_origins?.map(origin => <section key={origin.package_sha256 + origin.root.entity_id}>
         <h3>{targetName(snapshot, origin.root)}</h3>
         <p>Imported from {origin.source_vlnv}. This is an editable local copy.</p>
+        {origin.functional_component_id && <p>Functional Component: <code>{origin.functional_component_id}</code>{origin.contract_version ? ` (v${origin.contract_version})` : ""}{origin.implementation_id ? <> · uArch: <code>{origin.implementation_id}</code></> : null}{origin.selected_via_default === true ? " (default)" : ""}</p>}
         {origin.metadata?.summary && <p>{origin.metadata.summary}</p>}
         {origin.metadata?.licence && <p>Published licence: {origin.metadata.licence}</p>}
         {origin.evidence?.map(evidence => <ul key={evidence.evidence_sha256}>{evidence.report.checks.map((check, index) => <li key={index}>{check.kind}{check.preset ? ` (${check.preset})` : ""}: {check.status} — {check.summary}</li>)}</ul>)}

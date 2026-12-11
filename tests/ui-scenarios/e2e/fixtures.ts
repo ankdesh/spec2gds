@@ -114,6 +114,13 @@ export class Stack {
     await stop(this.children.get(name)!);
     await this.start(name);
   }
+  async stop(name: string): Promise<void> {
+    const child = this.children.get(name);
+    if (child) {
+      this.children.delete(name);
+      await stop(child);
+    }
+  }
   async close(): Promise<void> {
     await Promise.all([...this.children.values()].map(stop));
     for (const [path, before] of this.sentinels) {

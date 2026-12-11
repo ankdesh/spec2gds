@@ -1417,3 +1417,163 @@ def test_diagnostic_activity_and_download_stay_bound_to_the_selected_spec(tmp_pa
         assert endpoints["executions"](owner_document_key=second["owner_document_key"])["executions"] == []
     finally:
         app.state.activity_jobs.close()
+
+
+def test_circuit_source_catalog_bridge_and_spec_refresh(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import spec2gds.spec.spec_format.v1_api as v1_api
+    from spec2gds.spec.spec_format.catalog_import import (
+        CatalogImportRequest,
+        bounded_package,
+    )
+    from spec2gds.spec.spec_format.models import sha256_digest
+
+    package_path = tmp_path / "catalog_bridge.spec"
+    write_test_package(package_path)
+    app = create_app()
+    endpoints = direct_api_endpoints(app)
+    try:
+        opened = endpoints["open_document"](OpenDocumentRequest(path=str(package_path)))
+        key = opened["owner_document_key"]
+
+        registrations: list[dict[str, object]] = []
+        refreshes: list[str] = []
+
+        monkeypatch.setattr(
+            v1_api,
+            "publish_circuit_document",
+            lambda doc, **_: type(
+                "Launch",
+                (),
+                {
+                    "document_id": doc["document_id"],
+                    "editor_url": f"http://127.0.0.1:6012?document_id={doc['document_id']}",
+                    "reused_session": False,
+                },
+            )(),
+        )
+        monkeypatch.setattr(
+            v1_api,
+            "register_circuit_source_binding",
+            lambda *_, **kwargs: registrations.append(kwargs),
+        )
+        monkeypatch.setattr(
+            v1_api,
+            "refresh_circuit_source_session",
+            lambda doc_id, **_: refreshes.append(doc_id) or True,
+        )
+
+        launched = endpoints["launch_circuit"](
+            CircuitLaunchRequest(entity_kind="design", entity_id="design_subsystem_internal"),
+            owner_document_key=key,
+        )
+        assert "catalog-import" in launched["source_binding"]["capabilities"]
+        bearer = f"Bearer {registrations[0]['token']}"
+
+        raw = (
+            Path(__file__).resolve().parents[3]
+            / "spec_catalog_service/catalog/logic/shift_comb/1.0.0/shift_comb.spec"
+        ).read_bytes()
+        source = bounded_package(raw)
+        asset = next(a for a in source.assets if a.asset_id == "library_catalogue_v1")
+        details = {
+            "metadata": json.loads(source.to_package().files[asset.path]),
+            "package_sha256": sha256_digest(raw),
+            "evidence": [],
+        }
+        monkeypatch.setattr(app.state.catalog_client, "get", lambda path, **_: {"schema_version": 1, "hierarchy_supported": True, "path": path})
+        monkeypatch.setattr(app.state.catalog_client, "release", lambda _req: (source, details))
+
+        caps = endpoints["circuit_catalog_capabilities"](authorization=bearer)
+        assert caps["hierarchy_supported"] is True
+
+        req = CatalogImportRequest(
+            component_key="k-shift",
+            version="1.0.0",
+            package_sha256=details["package_sha256"],
+            expected_source_revision_hash="",
+            functional_component_id="shift",
+            contract_version="1.0.0",
+            implementation_id="shift_comb",
+            selected_via_default=True,
+        )
+        preview = endpoints["circuit_catalog_import"](
+            v1_api.CircuitCatalogImportRequest(
+                request_id="req-preview",
+                base_source_revision_hash=launched["source_binding"]["base_source_revision_hash"],
+                commit=False,
+                request=req,
+            ),
+            authorization=bearer,
+        )
+        assert preview["accepted"] is True
+        assert preview["preview"]["can_import"] is True
+
+        stale = endpoints["circuit_catalog_import"](
+            v1_api.CircuitCatalogImportRequest(
+                request_id="req-stale",
+                base_source_revision_hash="sha256:" + "0" * 64,
+                commit=True,
+                request=req,
+            ),
+            authorization=bearer,
+        )
+        assert stale["accepted"] is False
+        assert stale["diagnostics"][0]["code"] == "source_revision_conflict"
+
+        committed = endpoints["circuit_catalog_import"](
+            v1_api.CircuitCatalogImportRequest(
+                request_id="req-commit",
+                base_source_revision_hash=launched["source_binding"]["base_source_revision_hash"],
+                commit=True,
+                request=req,
+            ),
+            authorization=bearer,
+        )
+        assert committed["accepted"] is True
+        assert committed["reused"] is False
+        assert committed["imported_component_id"]
+        imported_def = next(
+            c for c in committed["document"]["components"] if c["id"] == committed["imported_component_id"]
+        )
+        assert imported_def["appearance"]["properties"]["functional_component_id"] == "shift"
+        # Idempotent replay matches exact committed result.
+        assert (
+            endpoints["circuit_catalog_import"](
+                v1_api.CircuitCatalogImportRequest(
+                    request_id="req-commit",
+                    base_source_revision_hash=launched["source_binding"]["base_source_revision_hash"],
+                    commit=True,
+                    request=req,
+                ),
+                authorization=bearer,
+            )
+            == committed
+        )
+
+        # Spec-side catalog import triggers best-effort Circuit reload for open linked sessions.
+        raw_mux = (
+            Path(__file__).resolve().parents[3]
+            / "spec_catalog_service/catalog/logic/multiplexer_comb/1.0.0/multiplexer_comb.spec"
+        ).read_bytes()
+        src_mux = bounded_package(raw_mux)
+        asset_mux = next(a for a in src_mux.assets if a.asset_id == "library_catalogue_v1")
+        det_mux = {
+            "metadata": json.loads(src_mux.to_package().files[asset_mux.path]),
+            "package_sha256": sha256_digest(raw_mux),
+            "evidence": [],
+        }
+        monkeypatch.setattr(app.state.catalog_client, "release", lambda _req: (src_mux, det_mux))
+        endpoints["commit_catalog_import"](
+            CatalogImportRequest(
+                component_key="k-mux",
+                version="1.0.0",
+                package_sha256=det_mux["package_sha256"],
+                expected_source_revision_hash=committed["source_revision_hash"],
+            ),
+            owner_document_key=key,
+        )
+        assert launched["document_id"] in refreshes
+    finally:
+        app.state.activity_jobs.close()

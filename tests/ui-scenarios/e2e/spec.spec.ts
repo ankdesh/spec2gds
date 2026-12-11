@@ -656,9 +656,9 @@ test("catalog: browse, import, rename a copy, reopen, and generate RTL without p
     await page.locator("#components").locator(":scope > .spec-section__header").getByRole("button", { name: /^Options for / }).click();
     await page.getByRole("menuitem", { name: "Import from catalog…", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Component library", exact: true });
-    await dialog.getByLabel("Search Components").fill("barrel_shift");
-    await dialog.getByRole("button", { name: /barrel_shift/ }).click();
-    await expect(dialog.getByRole("heading", { name: "barrel_shift", exact: true })).toBeVisible();
+    await dialog.getByLabel("Search Components").fill("shift_comb");
+    await dialog.locator(".spec-catalog-result", { hasText: "Shift" }).first().click();
+    await expect(dialog.getByRole("heading", { name: "Shift", exact: true })).toBeVisible();
     return dialog;
   };
   let dialog = await browse();
@@ -671,6 +671,9 @@ test("catalog: browse, import, rename a copy, reopen, and generate RTL without p
   const first = await stack.snapshot();
   expect(first.components).toHaveLength(1);
   expect(first.catalog_origins).toHaveLength(1);
+  expect(first.catalog_origins[0].functional_component_id).toBe("shift");
+  expect(first.catalog_origins[0].implementation_id).toBe("shift_comb");
+  expect(first.catalog_origins[0].selected_via_default).toBe(true);
   const component = page.locator(`#component-${first.components[0].ref.entity_id.replaceAll("_", "-")}`);
   await expect(component.locator(".spec-sv-source")).toContainText("always_comb");
   expect(first.components[0].parameters.find((p: any) => p.name === "W").value).toBe("32");
@@ -731,7 +734,7 @@ test("catalog: browse, import, rename a copy, reopen, and generate RTL without p
     await page.setViewportSize({ width: 560, height: 760 });
     await component.scrollIntoViewIfNeeded();
     await component.locator(":scope > .spec-section__header").getByRole("button", { name: /^Options for / }).click();
-    const menu = page.getByRole("menu", { name: "Options for barrel_shift", exact: true });
+    const menu = page.getByRole("menu", { name: "Options for shift_comb", exact: true });
     await expect(menu).toBeVisible();
     expect(await menu.evaluate(e => e.scrollWidth <= e.clientWidth)).toBe(true);
     const bounds = await menu.boundingBox();
@@ -744,6 +747,108 @@ test("catalog: browse, import, rename a copy, reopen, and generate RTL without p
     await page.keyboard.press("Escape");
     await expect(component.locator(":scope > .spec-section__header").getByRole("button", { name: /^Options for / })).toBeFocused();
   }
+});
+
+test("catalog: import default Multiply, swap one instance to Shift-and-add, check Circuit, RTL, and offline reopen", async ({ page, stack }) => {
+  await stack.start("catalog");
+  await newSpec(page, stack);
+  await page.locator("#components").locator(":scope > .spec-section__header").getByRole("button", { name: /^Options for / }).click();
+  await page.getByRole("menuitem", { name: "Import from catalog…", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Component library", exact: true });
+  await dialog.getByLabel("Search Components").fill("multiply_operator");
+  await dialog.locator(".spec-catalog-result", { hasText: "Multiply" }).first().click();
+  await expect(dialog.getByRole("heading", { name: "Multiply", exact: true })).toBeVisible();
+  await dialog.getByRole("button", { name: "Review import", exact: true }).click();
+  await dialog.getByRole("button", { name: "Import into Spec", exact: true }).click();
+  await expect(dialog).not.toBeVisible();
+
+  const afterImport = await stack.snapshot();
+  const specPath = afterImport.source_path;
+  const opComp = afterImport.components[0];
+  expect(afterImport.catalog_origins[0]).toMatchObject({
+    functional_component_id: "multiply",
+    contract_version: "1.0.0",
+    implementation_id: "multiply_operator",
+    selected_via_default: true,
+  });
+
+  const designId = "design_mult_top";
+  await stack.commit([
+    { type: "create_entity", kind: "design", name: "Multiply Top", entity_id: designId, entry_design: true },
+    {
+      type: "set_design_interface",
+      design: `design:${designId}`,
+      ports: [
+        { name: "a0", direction: "in", range: "3:0" },
+        { name: "b0", direction: "in", range: "3:0" },
+        { name: "p0", direction: "out", range: "7:0" },
+        { name: "a1", direction: "in", range: "7:0" },
+        { name: "b1", direction: "in", range: "7:0" },
+        { name: "p1", direction: "out", range: "15:0" },
+      ],
+      parameters: [],
+    },
+    { type: "upsert_instance", design: `design:${designId}`, instance: { name: "u0", component_vlnv: opComp.vlnv, parameter_values: { W: "4", SIGNED: "1" } } },
+    { type: "upsert_instance", design: `design:${designId}`, instance: { name: "u1", component_vlnv: opComp.vlnv, parameter_values: { W: "8", SIGNED: "0" } } },
+    { type: "upsert_connection", design: `design:${designId}`, connection: { name: "n_a0", kind: "ad_hoc", port_endpoints: [{ instance_name: "u0", port_name: "a_i" }], external_ports: [{ port_name: "a0" }] } },
+    { type: "upsert_connection", design: `design:${designId}`, connection: { name: "n_b0", kind: "ad_hoc", port_endpoints: [{ instance_name: "u0", port_name: "b_i" }], external_ports: [{ port_name: "b0" }] } },
+    { type: "upsert_connection", design: `design:${designId}`, connection: { name: "n_p0", kind: "ad_hoc", port_endpoints: [{ instance_name: "u0", port_name: "product_o" }], external_ports: [{ port_name: "p0" }] } },
+    { type: "upsert_connection", design: `design:${designId}`, connection: { name: "n_a1", kind: "ad_hoc", port_endpoints: [{ instance_name: "u1", port_name: "a_i" }], external_ports: [{ port_name: "a1" }] } },
+    { type: "upsert_connection", design: `design:${designId}`, connection: { name: "n_b1", kind: "ad_hoc", port_endpoints: [{ instance_name: "u1", port_name: "b_i" }], external_ports: [{ port_name: "b1" }] } },
+    { type: "upsert_connection", design: `design:${designId}`, connection: { name: "n_p1", kind: "ad_hoc", port_endpoints: [{ instance_name: "u1", port_name: "product_o" }], external_ports: [{ port_name: "p1" }] } },
+  ]);
+
+  await page.reload();
+  const designSection = page.locator(`#design-${designId.replaceAll("_", "-")}`);
+  await expect(designSection).toBeVisible();
+
+  // Switch u0 to Shift-and-add while keeping u1 on SystemVerilog operator
+  await designSection.getByRole("button", { name: "Options for instance u0", exact: true }).click();
+  await page.getByRole("menu").getByRole("menuitem", { name: "Change uArch implementation…", exact: true }).click();
+  const swapDialog = page.getByRole("dialog", { name: "Change uArch implementation", exact: true });
+  await expect(swapDialog).toBeVisible();
+  await swapDialog.getByRole("radio", { name: /Shift-and-add/ }).check();
+  await swapDialog.getByRole("button", { name: "Review swap", exact: true }).click();
+  await expect(swapDialog.getByRole("region", { name: "Replacement preview", exact: true })).toContainText("Preserved connections: 3");
+  await swapDialog.getByRole("button", { name: "Apply uArch swap", exact: true }).click();
+  await expect(swapDialog).not.toBeVisible();
+
+  const afterSwap = await stack.snapshot();
+  const swappedDesign = afterSwap.designs.find((d: any) => d.ref.entity_id === designId);
+  expect(swappedDesign.instances.map((i: any) => i.name)).toEqual(["u0", "u1"]);
+  expect(swappedDesign.instances[0].component_vlnv).toContain("multiply_shift_add");
+  expect(Object.fromEntries(swappedDesign.instances[0].parameter_values)).toEqual({ W: "4", SIGNED: "1" });
+  expect(swappedDesign.instances[1].component_vlnv).toContain("multiply_operator");
+  expect(Object.fromEntries(swappedDesign.instances[1].parameter_values)).toEqual({ W: "8", SIGNED: "0" });
+  expect(swappedDesign.connections).toHaveLength(6);
+
+  // Verify Circuit Designer projection shows both instances cleanly
+  await stack.start("circuit");
+  await stack.start("circuit-ui");
+  const popupPromise = page.waitForEvent("popup");
+  await designSection.locator(":scope > .spec-section__header").getByRole("button", { name: /^Options for / }).click();
+  await page.getByRole("menu").getByRole("menuitem", { name: "Open in Circuit Designer", exact: true }).click();
+  const circuit = await popupPromise;
+  await expect(circuit.getByTestId("circuit-canvas")).toBeVisible();
+  // 2 instances (u0, u1) + 6 external boundary port nodes = 8 nodes, 6 edges
+  await expect(circuit.locator(".react-flow__node")).toHaveCount(8);
+  await expect(circuit.locator(".react-flow__edge")).toHaveCount(6);
+  await expect(circuit.locator(".react-flow__node", { hasText: "u0" })).toBeVisible();
+  await expect(circuit.locator(".react-flow__node", { hasText: "u1" })).toBeVisible();
+  await circuit.close();
+
+  // Verify RTL generation for the design passes cleanly
+  await designSection.locator(":scope > .spec-section__header").getByRole("button", { name: /^Options for / }).click();
+  await page.getByRole("menu").getByRole("menuitem", { name: "Generate RTL", exact: true }).click();
+  await expect.poll(async () => (await stack.json("/executions")).executions.filter((e: any) => e.target?.entity_id === designId).at(-1)?.status).toBe("succeeded");
+
+  // Reopen saved Spec while Catalog service is stopped offline
+  await stack.stop("catalog");
+  await openSpec(page, stack, specPath);
+  const offlineReopen = await stack.snapshot();
+  const offlineDesign = offlineReopen.designs.find((d: any) => d.ref.entity_id === designId);
+  expect(offlineDesign.instances[0].component_vlnv).toContain("multiply_shift_add");
+  expect(offlineDesign.instances[1].component_vlnv).toContain("multiply_operator");
 });
 
 test("@smoke hosted designers keep independent tabs and saved files", async ({ page, browser, stack }) => {

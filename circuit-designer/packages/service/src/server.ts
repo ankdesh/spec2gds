@@ -377,6 +377,9 @@ export class CircuitDesignerService {
       if (method === "POST" && tail[0] === "source" && tail[1] === "reload") {
         return await this.sourceReload(response, documentId);
       }
+      if (tail[0] === "source" && tail[1] === "catalog") {
+        return await this.sourceCatalogRoute(request, response, documentId, tail.slice(2), url.search, method);
+      }
       if (method === "POST" && tail[0] === "source" && tail[1] === "recover") {
         return this.jsonResponse(response, 200, await this.recoverSource(documentId, await this.json(request) as { expected_lease_id: string; owner_id: string }));
       }
@@ -597,6 +600,85 @@ export class CircuitDesignerService {
     }
     stored.binding = { ...binding, base_source_revision_hash: result.source_revision_hash };
     return this.jsonResponse(response, 200, { ...result, binding: stored.binding, snapshot: replaced.snapshot });
+  }
+
+  private isAllowedCatalogPath(segments: string[]): boolean {
+    if (segments.length === 1) {
+      return segments[0] === "capabilities" || segments[0] === "functional-components" || segments[0] === "components";
+    }
+    if (segments.length === 2) {
+      return (segments[0] === "functional-components" || segments[0] === "components") && Boolean(segments[1]);
+    }
+    if (segments.length === 4) {
+      return segments[0] === "components" && Boolean(segments[1]) && segments[2] === "versions" && Boolean(segments[3]);
+    }
+    return false;
+  }
+
+  private async sourceCatalogRoute(
+    request: IncomingMessage,
+    response: ServerResponse,
+    documentId: string,
+    segments: string[],
+    search: string,
+    method: string,
+  ): Promise<void> {
+    const stored = this.sourceBinding(documentId);
+    if (method === "GET" && this.isAllowedCatalogPath(segments)) {
+      const encoded = segments.map(segment => encodeURIComponent(segment)).join("/");
+      const result = await stored.provider.browseCatalog(`${encoded}${search}`);
+      return this.jsonResponse(response, 200, result);
+    }
+    if (method === "POST" && segments.length === 1 && segments[0] === "import") {
+      const body = await this.json(request) as {
+        request_id?: unknown;
+        commit?: unknown;
+        request?: Record<string, unknown>;
+      };
+      if (typeof body.request_id !== "string" || !body.request_id || !body.request || typeof body.request !== "object") {
+        throw new CircuitBackendError("validation_failed", "A valid catalog import request payload is required.");
+      }
+      const commit = body.commit === true;
+      if (commit) {
+        if (!stored.binding.capabilities.includes("catalog-import")) {
+          throw new CircuitBackendError("validation_failed", "Catalog import is not enabled for this Circuit binding.");
+        }
+        if (await this.backend.getLease(documentId)) {
+          throw new CircuitBackendError("lock_conflict", "Save or cancel the active draft before importing from Spec Catalog.");
+        }
+      }
+      const result = await stored.provider.importCatalog(stored.binding, {
+        request_id: body.request_id,
+        base_source_revision_hash: stored.binding.base_source_revision_hash,
+        commit,
+        request: {
+          expected_source_revision_hash: stored.binding.base_source_revision_hash,
+          ...body.request,
+        },
+      });
+      if (!commit || !result.accepted || !result.document) {
+        return this.jsonResponse(response, 200, result);
+      }
+      const binding = this.returnedSourceBinding(stored, result.binding);
+      const before = await this.backend.get(documentId);
+      if (result.source_revision_hash === stored.binding.base_source_revision_hash
+        && JSON.stringify(result.document) === JSON.stringify(before.document)) {
+        stored.binding = binding;
+        return this.jsonResponse(response, 200, { ...result, binding: stored.binding, snapshot: before });
+      }
+      const replaced = await this.backend.replace(
+        documentId,
+        result.document,
+        before.revision,
+        `source-catalog-import:${result.source_revision_hash}`,
+      );
+      if (replaced.status !== "accepted" || !replaced.snapshot) {
+        throw new CircuitBackendError("provider_failed", "Could not refresh the Circuit session after catalog import.", replaced.diagnostics);
+      }
+      stored.binding = { ...binding, base_source_revision_hash: result.source_revision_hash };
+      return this.jsonResponse(response, 200, { ...result, binding: stored.binding, snapshot: replaced.snapshot });
+    }
+    return this.error(response, 404, "not_found", "Unknown source catalog endpoint.");
   }
 
   private async internalDesignTransition(response: ServerResponse, documentId: string, action: "prepare" | "discard", body: { lease_id: string; request_id: string }): Promise<void> {

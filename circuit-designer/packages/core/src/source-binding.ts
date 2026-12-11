@@ -49,6 +49,123 @@ export interface CircuitSourceSyncResponse extends CircuitSourceSyncResult {
   lease?: import("./types.generated").EditLease;
 }
 
+export interface CircuitCatalogCapabilities {
+  schema_version?: number;
+  categories?: string[];
+  implementations?: string[];
+  functional_statuses?: string[];
+  hierarchy_supported?: boolean;
+  hierarchy_categories?: string[];
+  exact_release_categories?: string[];
+}
+
+export interface CircuitCatalogDefaultRelease {
+  id: string;
+  category: string;
+  key: string;
+  version: string;
+  package_sha256: string;
+  implementation_id?: string | null;
+  implementation_name?: string | null;
+  implementation?: string | null;
+  functional_status?: string | null;
+}
+
+export interface CircuitCatalogFunctionalComponentItem {
+  id: string;
+  name: string;
+  category: string;
+  summary: string;
+  contract_version: string;
+  implementation_count: number;
+  default_release?: CircuitCatalogDefaultRelease | null;
+}
+
+export interface CircuitCatalogUArchImplementation {
+  id: string;
+  name: string;
+  notes?: string | null;
+  is_default: boolean;
+  release: {
+    id: string;
+    category: string;
+    key: string;
+    version: string;
+    package_sha256: string;
+  };
+  functional_status: string;
+  evidence_count?: number;
+}
+
+export interface CircuitCatalogFunctionalComponentDetail {
+  id: string;
+  name: string;
+  category: string;
+  summary: string;
+  contract_version: string;
+  contract?: Record<string, unknown>;
+  narrative?: string;
+  default_implementation_id?: string | null;
+  implementations: CircuitCatalogUArchImplementation[];
+}
+
+export interface CircuitCatalogComponentSummary {
+  key: string;
+  vlnv: string;
+  id: string;
+  category: string;
+  version: string;
+  summary: string;
+  implementation: string;
+  implementation_kind?: string;
+  functional_status: string;
+}
+
+export interface CircuitCatalogVersionDetails {
+  key: string;
+  vlnv: string;
+  id: string;
+  category: string;
+  version: string;
+  summary: string;
+  implementation: string;
+  implementation_kind?: string;
+  package_sha256: string;
+  functional_status: string;
+  ports?: Array<{ name: string; direction: string; width?: number | string | null; style?: string }>;
+  parameters?: Array<{ name: string; value: string }>;
+  metadata?: Record<string, unknown>;
+}
+
+export interface CircuitCatalogImportRequestPayload {
+  component_key: string;
+  version: string;
+  package_sha256: string;
+  expected_source_revision_hash?: string;
+  renames?: Record<string, string>;
+  renamed_copy?: boolean;
+  functional_component_id?: string | null;
+  contract_version?: string | null;
+  implementation_id?: string | null;
+  selected_via_default?: boolean | null;
+}
+
+export interface CircuitCatalogImportPreview {
+  can_import: boolean;
+  reused: boolean;
+  root: { document_id: string; entity_kind: string; entity_id: string };
+  conflicts: Array<{ entity_kind: string; entity_id: string; name: string; vlnv: string }>;
+  warnings: string[];
+  dependency_count?: number;
+}
+
+export interface CircuitCatalogImportResponse extends CircuitSourceSyncResponse {
+  preview?: CircuitCatalogImportPreview;
+  root?: { document_id: string; entity_kind: string; entity_id: string };
+  reused?: boolean;
+  imported_component_id?: string | null;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }

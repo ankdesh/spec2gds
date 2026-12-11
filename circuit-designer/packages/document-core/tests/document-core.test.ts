@@ -191,4 +191,35 @@ describe("hosted edit participation", () => {
     expect(client.eventsUrl()).toContain("edit_participant_id=tab-a");
     vi.unstubAllGlobals();
   });
+
+  it("queries functional components and previews or commits catalog replacements", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ total: 1, items: [] }), { headers: { "content-type": "application/json" } }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ id: "multiply", implementations: [] }), { headers: { "content-type": "application/json" } }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ instance_name: "u0", checks: [] }), { headers: { "content-type": "application/json" } }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ committed: true, snapshot: {}, preview: {} }), { headers: { "content-type": "application/json" } }));
+    vi.stubGlobal("fetch", fetchMock);
+    const client = new SpecEditorHttpClient("/api");
+    client.bindDocument("doc-k");
+    await client.listFunctionalComponents({ q: "mult", category: "arithmetic" });
+    await client.getFunctionalComponent("multiply");
+    const req = {
+      design: { document_id: "d1", entity_kind: "design" as const, entity_id: "design_top" },
+      instance_name: "u0",
+      functional_component_id: "multiply",
+      contract_version: "1.0.0",
+      target_implementation_id: "multiply_shift_add",
+      target_component_key: "k2",
+      target_version: "1.0.0",
+      target_package_sha256: "sha256:" + "0".repeat(64),
+      expected_source_revision_hash: "sha256:" + "1".repeat(64),
+    };
+    await client.previewCatalogReplacement(req, "doc-k");
+    await client.commitCatalogReplacement(req, "doc-k");
+    expect(fetchMock).toHaveBeenNthCalledWith(1, "/api/catalog/functional-components?q=mult&category=arithmetic", undefined);
+    expect(fetchMock).toHaveBeenNthCalledWith(2, "/api/catalog/functional-components/multiply", undefined);
+    expect(fetchMock).toHaveBeenNthCalledWith(3, "/api/catalog/replacements/preview?owner_document_key=doc-k", expect.objectContaining({ method: "POST" }));
+    expect(fetchMock).toHaveBeenNthCalledWith(4, "/api/catalog/replacements?owner_document_key=doc-k", expect.objectContaining({ method: "POST" }));
+    vi.unstubAllGlobals();
+  });
 });

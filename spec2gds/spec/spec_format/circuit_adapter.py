@@ -16,6 +16,7 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass, replace
 
+from spec2gds.spec.spec_format.catalog_import import origins
 from spec2gds.spec.spec_format.circuit_layouts import (
     DesignCircuitLayoutV1,
     load_design_layout,
@@ -110,6 +111,104 @@ class _Ids:
             suffix += 1
         self._used.add(unique)
         return unique
+
+
+def _catalog_functional_status(catalog_origin: dict[str, typing.Any]) -> str:
+    """Derive canonical functional verification status from a CatalogOriginRecord."""
+    meta = catalog_origin.get("metadata") if isinstance(catalog_origin.get("metadata"), dict) else {}
+    explicit = meta.get("functional_status")
+    if isinstance(explicit, str) and explicit:
+        return explicit
+    evidence_list = catalog_origin.get("evidence") or []
+    if not isinstance(evidence_list, list) or not evidence_list:
+        return "unreported"
+    all_checks: list[dict[str, typing.Any]] = []
+    for entry in evidence_list:
+        if not isinstance(entry, dict):
+            continue
+        report = entry.get("report")
+        if not isinstance(report, dict):
+            raw = entry.get("raw_json") or entry.get("evidence_json")
+            if isinstance(raw, str):
+                try:
+                    report = json.loads(raw)
+                except ValueError:
+                    report = None
+        if isinstance(report, dict) and isinstance(report.get("checks"), list):
+            all_checks.extend(c for c in report["checks"] if isinstance(c, dict))
+    if any(c.get("status") == "fail" for c in all_checks):
+        return "reported_fail"
+    baseline_kinds = {
+        c.get("kind") for c in all_checks if c.get("preset") is None and c.get("status") == "pass"
+    }
+    if not {"package", "implementation", "determinism"}.issubset(baseline_kinds):
+        return "reported_incomplete"
+    presets = meta.get("presets") if isinstance(meta.get("presets"), dict) else {}
+    for preset_name in presets:
+        preset_kinds = {
+            c.get("kind") for c in all_checks if c.get("preset") == preset_name and c.get("status") == "pass"
+        }
+        if not {"lint", "simulation", "parameter_validation"}.issubset(preset_kinds):
+            return "reported_incomplete"
+    return "reported_pass"
+
+
+def _catalog_appearance_properties(
+    catalog_origin: dict[str, typing.Any] | None,
+) -> dict[str, str | int | float | bool]:
+    """Extract schema-compliant JsonScalar provenance properties for ComponentAppearance."""
+    if not catalog_origin:
+        return {}
+    meta = catalog_origin.get("metadata") if isinstance(catalog_origin.get("metadata"), dict) else {}
+    raw_fields: dict[str, typing.Any] = {
+        "catalog_key": catalog_origin.get("component_key"),
+        "catalog_version": catalog_origin.get("version"),
+        "functional_component_id": catalog_origin.get("functional_component_id") or meta.get("functional_component_id"),
+        "functional_component_name": meta.get("functional_component_name"),
+        "implementation_id": catalog_origin.get("implementation_id") or meta.get("implementation_id"),
+        "catalog_impl_name": meta.get("implementation_name"),
+        "catalog_impl_type": meta.get("implementation"),
+        "contract_version": catalog_origin.get("contract_version") or meta.get("contract_version"),
+        "catalog_category": meta.get("category"),
+        "functional_status": _catalog_functional_status(catalog_origin),
+        "selected_via_default": catalog_origin.get("selected_via_default"),
+    }
+    return {
+        key: value
+        for key, value in raw_fields.items()
+        if isinstance(value, (str, int, float, bool)) and value != ""
+    }
+
+
+def _attach_catalog_provenance(
+    revision: SpecRevision,
+    circuit_components: list[dict[str, typing.Any]],
+    component_entity_id_by_id: dict[str, str],
+) -> None:
+    """Populate ComponentAppearance.properties from Spec catalog-import origin records."""
+    origin_by_entity = {
+        record["root"]["entity_id"]: record
+        for record in origins(revision)
+        if isinstance(record.get("root"), dict) and isinstance(record["root"].get("entity_id"), str)
+    }
+    if not origin_by_entity:
+        return
+    for component_def in circuit_components:
+        entity_id = component_entity_id_by_id.get(component_def["id"])
+        origin = origin_by_entity.get(entity_id) if entity_id else None
+        props = _catalog_appearance_properties(origin)
+        if props:
+            existing = component_def["appearance"].get("properties", {})
+            component_def["appearance"]["properties"] = {**props, **existing}
+
+
+def projected_component_id(projection: CircuitProjection, entity_id: str) -> str | None:
+    """Return the primary non-variant Circuit component ID projected for a Spec Component."""
+    components_by_id = {c["id"]: c for c in projection.document.get("components", [])}
+    for circuit_id, source_entity_id in projection.source_map.component_entity_id_by_id.items():
+        if source_entity_id == entity_id and not components_by_id.get(circuit_id, {}).get("appearance", {}).get("properties", {}).get("source_variant"):
+            return circuit_id
+    return None
 
 
 def _terminal(port: PortIR, terminal_id: str) -> dict[str, typing.Any]:
@@ -502,6 +601,7 @@ def project_design_to_circuit(
         boundary_name_by_id={value: key for key, value in boundary_id_by_port.items()},
         net_name_by_id=net_name_by_id,
     )
+    _attach_catalog_provenance(revision, circuit_components, component_entity_id_by_id)
     layout = _project_layout(revision, design.ref, source_map)
     timing = _project_timing(revision, design.ref, source_map)
     document = {
@@ -611,7 +711,22 @@ def project_component_to_circuit(
             "fsm_interface": fsm_interface,
             **({"fsm": {"graph": graph.model_dump(mode="json"), "points": revision.fsm_layout(component_id)}} if graph else {}),
             "components": [
-                _component_definition(component, component_definition_id, terminals)
+                {
+                    **_component_definition(component, component_definition_id, terminals),
+                    "appearance": {
+                        "renderer_key": "generic",
+                        "properties": _catalog_appearance_properties(
+                            next(
+                                (
+                                    record
+                                    for record in origins(revision)
+                                    if record.get("root", {}).get("entity_id") == component.ref.entity_id
+                                ),
+                                None,
+                            )
+                        ),
+                    },
+                }
             ],
             "design": {
                 "id": design_id,
@@ -1185,3 +1300,25 @@ def register_circuit_source_binding(
         ) from exc
     except (OSError, urllib.error.URLError) as exc:
         raise CircuitDesignerConnectionError(f"Circuit Designer could not register source binding: {exc}") from exc
+
+
+def refresh_circuit_source_session(
+    document_id: str,
+    *,
+    service_url: str,
+    timeout: float = 1.5,
+) -> bool:
+    """Best-effort reload of a bound Circuit Designer session when its Spec changes."""
+    base = service_url.rstrip("/")
+    request = urllib.request.Request(
+        f"{base}/documents/{urllib.parse.quote(document_id)}/source/reload",
+        data=b"{}",
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            payload = json.loads(response.read())
+        return bool(payload.get("accepted"))
+    except (OSError, urllib.error.HTTPError, urllib.error.URLError, ValueError):
+        return False

@@ -1,7 +1,22 @@
-import { copyFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import type { Locator } from "@playwright/test";
 import { test, expect, openSpec, type Stack, root } from "./fixtures.js";
+
+function seedFixtureComponent(stack: Stack, moduleName: string, defSymbol: string, filename: string): string {
+  const dest = join(stack.directory, filename);
+  const res = spawnSync(
+    join(root, ".venv/bin/python"),
+    [
+      "-c",
+      `import sys; from spec_catalog_service.catalog.authoring import build_component_spec; from ${moduleName} import ${defSymbol}; build_component_spec(${defSymbol}).save(sys.argv[1])`,
+      dest,
+    ],
+    { env: process.env, encoding: "utf8" },
+  );
+  expect(res.status, res.stderr).toBe(0);
+  return dest;
+}
 
 async function getComponent(page: any, stack: Stack): Promise<Locator> {
   const snapshot = await stack.snapshot();
@@ -17,8 +32,7 @@ async function editText(component: Locator, text: string): Promise<void> {
 
 test.describe("Phase 2 Spec Editor Stress Scenarios", () => {
   test("Stress 1: Open fifo_sync, edit W=7, save, reopen, verify symbolic ranges and SV, generate RTL", async ({ page, stack }) => {
-    const fifoPath = join(stack.directory, "fifo_sync.spec");
-    copyFileSync(join(root, "spec_catalog_service/catalog/storage/fifo_sync/1.0.0/fifo_sync.spec"), fifoPath);
+    const fifoPath = seedFixtureComponent(stack, "spec_catalog_service.catalog.components.phase2_storage", "FIFO_SYNC_DEF", "fifo_sync.spec");
 
     await openSpec(page, stack, fifoPath);
     const initial = await stack.snapshot();
@@ -63,8 +77,7 @@ test.describe("Phase 2 Spec Editor Stress Scenarios", () => {
   });
 
   test("Stress 2: Edit SV section comment, save, reopen; attempt illegal module header with validation failure", async ({ page, stack }) => {
-    const fifoPath = join(stack.directory, "fifo_sync_sv.spec");
-    copyFileSync(join(root, "spec_catalog_service/catalog/storage/fifo_sync/1.0.0/fifo_sync.spec"), fifoPath);
+    const fifoPath = seedFixtureComponent(stack, "spec_catalog_service.catalog.components.phase2_storage", "FIFO_SYNC_DEF", "fifo_sync_sv.spec");
 
     await openSpec(page, stack, fifoPath);
     const component = await getComponent(page, stack);
@@ -103,8 +116,7 @@ test.describe("Phase 2 Spec Editor Stress Scenarios", () => {
   });
 
   test("Stress 3: Attempt DEPTH=0, require invalid configuration before qualifying RTL run", async ({ page, stack }) => {
-    const fifoPath = join(stack.directory, "fifo_sync_depth0.spec");
-    copyFileSync(join(root, "spec_catalog_service/catalog/storage/fifo_sync/1.0.0/fifo_sync.spec"), fifoPath);
+    const fifoPath = seedFixtureComponent(stack, "spec_catalog_service.catalog.components.phase2_storage", "FIFO_SYNC_DEF", "fifo_sync_depth0.spec");
 
     await openSpec(page, stack, fifoPath);
     const component = await getComponent(page, stack);
@@ -123,8 +135,7 @@ test.describe("Phase 2 Spec Editor Stress Scenarios", () => {
   });
 
   test("Stress 4: Parameter edit canceled leaves no durable change and no duplicate rows", async ({ page, stack }) => {
-    const fifoPath = join(stack.directory, "fifo_sync_cancel.spec");
-    copyFileSync(join(root, "spec_catalog_service/catalog/storage/fifo_sync/1.0.0/fifo_sync.spec"), fifoPath);
+    const fifoPath = seedFixtureComponent(stack, "spec_catalog_service.catalog.components.phase2_storage", "FIFO_SYNC_DEF", "fifo_sync_cancel.spec");
 
     await openSpec(page, stack, fifoPath);
     const initialSnap = await stack.snapshot();
@@ -149,8 +160,7 @@ test.describe("Phase 2 Spec Editor Stress Scenarios", () => {
   });
 
   test("Stress 5: reset_sync STAGES 2->3 timing check; concurrent client stale save conflict", async ({ page, context, stack }) => {
-    const rstPath = join(stack.directory, "reset_sync.spec");
-    copyFileSync(join(root, "spec_catalog_service/catalog/cdc_reset/reset_sync/1.0.0/reset_sync.spec"), rstPath);
+    const rstPath = seedFixtureComponent(stack, "spec_catalog_service.catalog.components.phase2_cdc", "RESET_SYNC_DEF", "reset_sync.spec");
 
     await openSpec(page, stack, rstPath);
     const component = await getComponent(page, stack);

@@ -75,6 +75,7 @@ export interface SpecDocumentEditController {
   addComponentPorts?(ref: EntityRef, values: ComponentPortInput[]): Promise<void>;
   verify?(ref: EntityRef): Promise<void>;
   browseCatalog?(): void;
+  changeInstanceImplementation?(design: EntityRef, instanceName: string): void;
   addComponentInstance(design: EntityRef, value: ComponentInstanceInput): Promise<void>;
   componentInstanceOptions(): ComponentInstanceOption[];
   updateEntityMetadata(ref: EntityRef, value: EntityMetadataInput): Promise<void>;
@@ -1497,6 +1498,19 @@ function InstanceActions({ row, state }: { row: DocumentTable["rows"][number]; s
       <OptionsMenu compact label={`instance ${name}`} triggerLabel={`Options for instance ${name}`} triggerRef={optionsRef}>
         <button role="menuitem" type="button" disabled={!!coordinator.activeEditorId} onClick={() => openEditor("rename")}>Rename instance…</button>
         <button role="menuitem" type="button" onClick={() => openEditor("parameters")}>Edit parameters…</button>
+        {(state.controller?.changeInstanceImplementation ?? coordinator.controller?.changeInstanceImplementation) && (
+          <button
+            role="menuitem"
+            type="button"
+            disabled={!!coordinator.activeEditorId}
+            onClick={() => {
+              const handler = state.controller?.changeInstanceImplementation ?? coordinator.controller?.changeInstanceImplementation;
+              if (state.section.entity_ref && handler) handler(state.section.entity_ref, name);
+            }}
+          >
+            Change uArch implementation…
+          </button>
+        )}
         <button role="menuitem" type="button" onClick={() => { const anchor = row.cells.component?.reference_anchor; if (anchor) document.getElementById(anchor)?.scrollIntoView({ block: "start" }); }}>View Component definition</button>
         <hr role="separator" />
         <button role="menuitem" className="spec-delete-button" type="button" onClick={() => {

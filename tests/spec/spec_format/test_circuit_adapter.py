@@ -364,3 +364,112 @@ def test_replacement_cannot_change_an_omitted_interface_connection() -> None:
     candidate["design"]["instances"][0]["component_id"] = "component_subsystem"
     with pytest.raises(CircuitAdapterError, match="omitted interface connection"):
         compile_circuit_sync_operations(revision, projection, candidate)
+
+
+def test_catalog_provenance_projects_onto_appearance_and_variants() -> None:
+    from pathlib import Path
+    from spec2gds.spec.spec_format.catalog_import import (
+        CatalogImportRequest,
+        bounded_package,
+    )
+    from spec2gds.spec.spec_format.circuit_adapter import projected_component_id
+    from spec2gds.spec.spec_format.models import sha256_digest
+    from spec2gds.spec.spec_format.transactions import ImportCatalogPackage
+
+    catalog_root = (
+        Path(__file__).resolve().parents[3]
+        / "spec_catalog_service/catalog/logic/multiplexer_comb/1.0.0/multiplexer_comb.spec"
+    )
+    raw = catalog_root.read_bytes()
+    source = bounded_package(raw)
+    asset = next(a for a in source.assets if a.asset_id == "library_catalogue_v1")
+    meta = json.loads(source.to_package().files[asset.path])
+    preset_checks = [
+        {"kind": kind, "preset": preset_name, "status": "pass"}
+        for preset_name in meta.get("presets", {})
+        for kind in ("lint", "simulation", "parameter_validation")
+    ]
+    details = {
+        "metadata": meta,
+        "package_sha256": sha256_digest(raw),
+        "evidence": [
+            {
+                "evidence_sha256": "sha256:ev",
+                "report": {
+                    "checks": [
+                        {"kind": "package", "status": "pass"},
+                        {"kind": "implementation", "status": "pass"},
+                        {"kind": "determinism", "status": "pass"},
+                        *preset_checks,
+                    ]
+                },
+            }
+        ],
+    }
+
+    destination = _direct_revision(bounds=("3", "0"))
+    # Non-catalog baseline components keep empty appearance.properties.
+    baseline_proj = project_design_to_circuit(destination, "design_direct", include_catalog=True)
+    assert all(comp["appearance"]["properties"] == {} for comp in baseline_proj.document["components"])
+
+    req = CatalogImportRequest(
+        component_key="k-mux",
+        version="1.0.0",
+        package_sha256=details["package_sha256"],
+        expected_source_revision_hash=destination.source_revision_hash,
+        functional_component_id="multiplexer",
+        contract_version="1.0.0",
+        implementation_id="multiplexer_comb",
+        selected_via_default=True,
+    )
+    imported = SpecEditTransaction(
+        destination.source_revision_hash,
+        (ImportCatalogPackage(source, details, req),),
+        "authoring",
+    ).apply(destination)
+    assert imported.succeeded and imported.revision is not None
+
+    from spec2gds.spec.spec_format.catalog_import import origins
+    from spec2gds.spec.spec_format.ir import InstanceIR
+    from spec2gds.spec.spec_format.transactions import UpsertInstance
+
+    origin_root_id = origins(imported.revision)[0]["root"]["entity_id"]
+    mux_comp = next(c for c in imported.revision.components if c.ref.entity_id == origin_root_id)
+    width_param = mux_comp.parameters[0].name
+
+    with_instance = SpecEditTransaction(
+        imported.revision.source_revision_hash,
+        (
+            UpsertInstance(
+                imported.revision.designs[0].ref,
+                InstanceIR(
+                    name="mux0",
+                    component_vlnv=mux_comp.vlnv,
+                    parameter_values=((width_param, "16"),),
+                ),
+            ),
+        ),
+        "authoring",
+    ).apply(imported.revision)
+    assert with_instance.succeeded and with_instance.revision is not None
+
+    projection = project_design_to_circuit(with_instance.revision, "design_direct", include_catalog=True)
+    primary_id = projected_component_id(projection, origin_root_id)
+    assert primary_id is not None
+    primary = next(comp for comp in projection.document["components"] if comp["id"] == primary_id)
+    assert primary["appearance"]["properties"] == {
+        "catalog_key": "k-mux",
+        "catalog_version": "1.0.0",
+        "functional_component_id": "multiplexer",
+        "implementation_id": "multiplexer_comb",
+        "catalog_impl_name": meta["implementation_name"],
+        "catalog_impl_type": "body_sv",
+        "contract_version": "1.0.0",
+        "catalog_category": "logic",
+        "functional_status": "reported_pass",
+        "selected_via_default": True,
+    }
+    mux_inst = next(inst for inst in projection.document["design"]["instances"] if inst["label"] == "mux0")
+    variant_comp = next(comp for comp in projection.document["components"] if comp["id"] == mux_inst["component_id"])
+    assert variant_comp["appearance"]["properties"]["functional_component_id"] == "multiplexer"
+    assert variant_comp["appearance"]["properties"]["functional_status"] == "reported_pass"

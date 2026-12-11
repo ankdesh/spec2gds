@@ -23,8 +23,11 @@ def test_fresh_service_indexes_all_published_releases_without_changing_bytes(tmp
             "/api/spec-catalog/v1/components?implementation=composite&limit=100"
         ).json()["total"]
         assert total_body_sv + total_composite == len(before)
-        assert total_body_sv == 64
-        assert total_composite == 32
+        assert total_body_sv == 12
+        assert total_composite == 0
+        caps = client.get("/api/spec-catalog/v1/capabilities").json()
+        assert caps["hierarchy_supported"] is True
+        assert client.get("/api/spec-catalog/v1/functional-components").json()["total"] == 10
         assert client.get("/api/spec-library/v1/health").status_code == 404
     assert before == {str(p): compute_sha256(p.read_bytes()) for p in root.rglob("*.spec")}
 

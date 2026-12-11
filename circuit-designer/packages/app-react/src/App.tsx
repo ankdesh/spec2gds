@@ -83,6 +83,8 @@ import { CircuitSidebar, type CircuitPanel } from "./CircuitSidebar";
 import { CircuitPortsPanel } from "./CircuitPortsPanel";
 import { CircuitMenuBar } from "./CircuitMenuBar";
 import { CircuitBoundaryPortDialog, CircuitConfirmationDialog, CircuitSvDispositionDialog, CircuitDialogs, FsmTransitionDialog, type CircuitDialogId } from "./CircuitDialogs";
+import { CatalogProvenance } from "./CatalogProvenance";
+import { SourceCatalogImportDialog } from "./SourceCatalogImportDialog";
 import { CircuitContextMenu } from "./CircuitActionMenu";
 import {
   buildCircuitContextMenu,
@@ -132,6 +134,7 @@ export interface CircuitDesignerAppProps {
   telemetry?: CircuitTelemetrySink;
   theme?: CircuitThemeDefinition;
   tools?: CircuitToolContribution[];
+  catalogUiUrl?: string;
   onLaunchChange?: (launch: CircuitLaunch) => void;
 }
 
@@ -145,6 +148,7 @@ export function App({
   telemetry = noopCircuitTelemetry,
   theme: hostTheme,
   tools = [],
+  catalogUiUrl,
   onLaunchChange,
 }: CircuitDesignerAppProps) {
   const [activePage, setActivePage] = useState<"canvas" | "actions">("canvas");
@@ -187,6 +191,7 @@ export function App({
   const fsmCanvasRef = useRef<CircuitDesignerCanvasHandle>(null);
   const [activePanel, setActivePanel] = useState<CircuitPanel>("inspector");
   const [catalogComponentId, setCatalogComponentId] = useState<string>();
+  const [catalogImportDialog, setCatalogImportDialog] = useState<{ returnDialog: "catalog" | "place-instance" } | null>(null);
   const savingRef = useRef(false);
   const transitioningRef = useRef(false);
   const transitionRequestRef = useRef<string>();
@@ -275,6 +280,14 @@ export function App({
   const fsmPorts = [...(document?.fsm_interface?.ports ?? []), ...(document?.fsm?.new_ports ?? [])];
   const canAddFsmPort = canEditFsm && Boolean(document?.fsm);
   const canEditCircuit = Boolean(!editingFsm && lease && (!sourceBinding || sourceBinding.writable) && !sourceBusy && !sourceSaveRef.current);
+  const canImportCatalog = Boolean(source?.catalog && sourceBinding?.capabilities.includes("catalog-import"));
+  const catalogImportBlockedReason = !canImportCatalog
+    ? undefined
+    : sourceBinding?.pendingInternalDesign
+      ? "Save to Spec or discard your pending internal Design before importing from Spec Catalog."
+      : (draftRef.current?.dirty || sourceSaveRef.current || sourceConflict || leaseLost)
+        ? "Save to Spec or Cancel your unsaved draft before importing from Spec Catalog."
+        : undefined;
   const boundaryPortsAvailable = !sourceBinding || sourceBinding.capabilities.includes("boundary-ports");
   const canAddBoundaryPort = canEditCircuit && boundaryPortsAvailable;
   const addPortDisabledReason = !lease ? "Select Begin editing first."
@@ -2070,7 +2083,7 @@ export function App({
       case "delete-selection": return Boolean(canEditCircuit && (selection.length || (invocation.target && selectionItemForTarget(invocation.target))));
       case "open-component-catalog": return Boolean(document);
       case "create-local-component": return Boolean(canEditCircuit && document);
-      case "place-instance": return Boolean(canEditCircuit && document?.components.length);
+      case "place-instance": return Boolean(canEditCircuit && (document?.components.length || canImportCatalog));
       case "review-proposals": return proposals.length > 0;
       case "open-child-design": return Boolean(snapshot && contextualInstance && (!leaseLost || sourceSaveRef.current)
         && !sourceBusy && !editingBusy && !sourceBinding?.interfacePreview
@@ -2581,6 +2594,10 @@ export function App({
             mutate({ operation_id: operationId("label"), type: "update_instance", instance: { ...selectedInstance, label } }, "Instance name updated.");
           }} disabled={!canEditCircuit} /></label>
           <p className="draw-hint">Component: {document.components.find(component => component.id === selectedInstance.component_id)?.label}</p>
+          <CatalogProvenance
+            component={document.components.find(component => component.id === selectedInstance.component_id)}
+            mode="inspector"
+          />
           <button type="button" onClick={() => { setCatalogComponentId(selectedInstance.component_id); setDialog("catalog"); }}>Component details</button>
           <p className="draw-hint">The instance name applies to this placement. The Component interface applies to every instance.</p>
           <details><summary>Technical details</summary><pre>{JSON.stringify(selectedInstance, null, 2)}</pre></details>
@@ -2627,6 +2644,14 @@ export function App({
       onCreateComponent={addLocalComponent}
       editable={canEditCircuit}
       catalogComponentId={catalogComponentId}
+      catalogAdapter={source?.catalog}
+      catalogUiUrl={catalogUiUrl}
+      canImportFromSpecCatalog={canImportCatalog}
+      onOpenSpecCatalogImport={() => {
+        const returnDialog = dialog === "place-instance" ? "place-instance" : "catalog";
+        setDialog(undefined);
+        setCatalogImportDialog({ returnDialog });
+      }}
       onRenameComponent={canEditCircuit ? (id, name) => { const component = document?.components.find(item => item.id === id); if (component) mutate({ operation_id: operationId("rename_component"), type: "update_component", component: { ...component, label: name } }, "Component renamed."); } : undefined}
       onPlaceInstance={placeInstance}
       onCreateConnection={createConnectionFromDialog}
@@ -2691,6 +2716,81 @@ export function App({
       onCreate={editingFsm ? addFsmPort : addBoundaryPort}
     />}
     {svChoice && <CircuitSvDispositionDialog onCancel={() => setSvChoice(undefined)} onSave={(choice) => void save(choice, svChoice.openInstanceName)} />}
+    {catalogImportDialog && snapshot && source?.catalog && (
+      <SourceCatalogImportDialog
+        documentId={snapshot.document.document_id}
+        catalogAdapter={source.catalog}
+        importBlockedReason={catalogImportBlockedReason}
+        onClose={() => {
+          const next = catalogImportDialog.returnDialog;
+          setCatalogImportDialog(null);
+          setDialog(next);
+        }}
+        onCommitImport={async (requestId, payload) => {
+          const activeSnapshot = currentSnapshotRef.current;
+          if (!activeSnapshot || !source?.catalog) {
+            return {
+              accepted: false,
+              revision: "",
+              diagnostics: [{ severity: "error", code: "catalog_unavailable", message: "Spec Catalog bridge is unavailable." }],
+            };
+          }
+          if (draftRef.current?.dirty || sourceBinding?.pendingInternalDesign || sourceSaveRef.current || sourceConflict || leaseLost) {
+            return {
+              accepted: false,
+              revision: sourceBinding?.revision ?? "",
+              diagnostics: [{ severity: "error", code: "lock_conflict", message: "Save to Spec or Cancel your unsaved draft before importing from Spec Catalog." }],
+            };
+          }
+          const restoreEditing = Boolean(currentLeaseRef.current || draftRef.current);
+          transitioningRef.current = true;
+          setSourceBusy(true);
+          try {
+            if (restoreEditing) {
+              await cancel(true);
+              if (currentLeaseRef.current || draftRef.current) {
+                return {
+                  accepted: false,
+                  revision: sourceBinding?.revision ?? "",
+                  diagnostics: [{ severity: "error", code: "lock_conflict", message: "Could not release the active edit session before importing." }],
+                };
+              }
+            }
+            const result = await source.catalog.importPackage(activeSnapshot.document.document_id, requestId, payload);
+            if (!result.accepted || !result.snapshot) {
+              return result;
+            }
+            currentSnapshotRef.current = result.snapshot;
+            setSnapshot(result.snapshot);
+            setDocument(result.snapshot.document);
+            if (result.state) setSourceBinding(result.state);
+            setSelection([]);
+            setLayout(undefined);
+            if (restoreEditing || catalogImportDialog.returnDialog === "place-instance") {
+              try {
+                const nextLease = await backend.acquireLease(result.snapshot.document.document_id, clientId);
+                draftRef.current = new CircuitDraft(result.snapshot.document, result.snapshot.revision);
+                setLease(nextLease);
+                currentLeaseRef.current = nextLease;
+                setRemoteLease(nextLease);
+                setLeaseLost(false);
+              } catch { /* Imported cleanly even if re-acquiring the edit lease fails. */ }
+            }
+            setCatalogComponentId(result.importedComponentId ?? undefined);
+            const returnDialog = catalogImportDialog.returnDialog;
+            setCatalogImportDialog(null);
+            setDialog(returnDialog);
+            setMessage(result.reused
+              ? "Reused the unchanged catalog Component in Spec."
+              : "Imported Component into Spec and refreshed Circuit palette.");
+            return result;
+          } finally {
+            transitioningRef.current = false;
+            setSourceBusy(false);
+          }
+        }}
+      />
+    )}
     {confirmation && <CircuitConfirmationDialog
       confirmLabel={confirmation.confirmLabel}
       destructive={confirmation.destructive}

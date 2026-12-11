@@ -178,6 +178,23 @@ export class HttpCircuitDesignerBackend implements CircuitDesignerBackend {
     return await this.sendJson(`${this.documentUrl(documentId)}/source/reload`, "POST", {}) as CircuitSourceSyncResponse;
   }
 
+  async browseSourceCatalog<T = Record<string, unknown>>(documentId: string, path: string): Promise<T> {
+    return await this.getJson(`${this.documentUrl(documentId)}/source/catalog/${path}`) as T;
+  }
+
+  async importSourceCatalog(
+    documentId: string,
+    requestId: string,
+    request: Record<string, unknown>,
+    commit: boolean,
+  ): Promise<import("@spec2gds/circuit-core").CircuitCatalogImportResponse> {
+    return await this.sendJson(`${this.documentUrl(documentId)}/source/catalog/import`, "POST", {
+      request_id: requestId,
+      commit,
+      request,
+    }) as import("@spec2gds/circuit-core").CircuitCatalogImportResponse;
+  }
+
   async transitionInternalDesign(documentId: string, action: "prepare" | "discard", leaseId: string, requestId: string): Promise<CircuitSourceSyncResponse> {
     return await this.sendJson(`${this.documentUrl(documentId)}/source/internal-design/${action}`, "POST", {
       lease_id: leaseId, request_id: requestId,

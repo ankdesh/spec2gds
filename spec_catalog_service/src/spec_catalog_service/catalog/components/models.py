@@ -42,6 +42,7 @@ class ComponentDef:
     licence: str = "NOASSERTION"
     implementation: str = "body_sv"
     contract_anchor: str = ""
+    contract_doc: str | None = None
     phase: int = 1
     parameters: list[ParamDef] = field(default_factory=list)
     ports: list[PortDef] = field(default_factory=list)
@@ -50,9 +51,22 @@ class ComponentDef:
     timing: TimingInfo = field(default_factory=lambda: TimingInfo(latency="0", throughput="1", reset="none"))
     limitations: list[str] = field(default_factory=list)
     is_stateful: bool = False
+    protocol: str | None = None
+    functional_component_id: str | None = None
+    functional_component_name: str | None = None
+    contract_version: str | None = None
+    implementation_id: str | None = None
+    implementation_name: str | None = None
+    implementation_notes: str = ""
+    shared_narrative: str = ""
+    comb_stateful_outputs: bool = False
+    check_initialized_ram: bool = False
 
     # Validation callback: returns list of error messages if parameter values violate bounds/constraints
     validate_params: Callable[[dict[str, int]], list[str]] | None = None
 
     # Reference simulator factory: creates a simulator instance for a given parameter map
     create_reference: Callable[[dict[str, int]], Any] | None = None
+
+    # Optional directed test stimulus generator (including reset tests) for a given parameter map
+    directed_vectors: Callable[[dict[str, int]], list[dict[str, int]]] | None = None

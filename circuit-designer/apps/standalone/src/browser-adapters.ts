@@ -129,5 +129,49 @@ export function createHttpSourceAdapter(backend: HttpCircuitDesignerBackend): Ci
         snapshot: result.snapshot,
       };
     },
+    catalog: {
+      capabilities: documentId => backend.browseSourceCatalog(documentId, "capabilities"),
+      listFunctionalComponents: (documentId, params = {}) => {
+        const search = new URLSearchParams(
+          Object.entries(params).filter(([, v]) => v !== undefined && v !== "").map(([k, v]) => [k, String(v)]),
+        ).toString();
+        return backend.browseSourceCatalog(documentId, `functional-components${search ? `?${search}` : ""}`);
+      },
+      getFunctionalComponent: (documentId, fcId) =>
+        backend.browseSourceCatalog(documentId, `functional-components/${encodeURIComponent(fcId)}`),
+      listComponents: (documentId, params = {}) => {
+        const search = new URLSearchParams(
+          Object.entries(params).filter(([, v]) => v !== undefined && v !== "").map(([k, v]) => [k, String(v)]),
+        ).toString();
+        return backend.browseSourceCatalog(documentId, `components${search ? `?${search}` : ""}`);
+      },
+      getComponent: (documentId, key) =>
+        backend.browseSourceCatalog(documentId, `components/${encodeURIComponent(key)}`),
+      getVersion: (documentId, key, version) =>
+        backend.browseSourceCatalog(documentId, `components/${encodeURIComponent(key)}/versions/${encodeURIComponent(version)}`),
+      previewImport: async (documentId, requestId, request) => {
+        const result = await backend.importSourceCatalog(documentId, requestId, { ...request }, false);
+        return {
+          accepted: result.accepted,
+          revision: result.source_revision_hash,
+          diagnostics: result.diagnostics,
+          preview: result.preview,
+        };
+      },
+      importPackage: async (documentId, requestId, request) => {
+        const result = await backend.importSourceCatalog(documentId, requestId, { ...request }, true);
+        return {
+          accepted: result.accepted,
+          revision: result.source_revision_hash,
+          diagnostics: result.diagnostics,
+          state: state(result.binding),
+          snapshot: result.snapshot,
+          preview: result.preview,
+          root: result.root,
+          reused: result.reused,
+          importedComponentId: result.imported_component_id,
+        };
+      },
+    },
   };
 }

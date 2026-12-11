@@ -426,14 +426,122 @@ export interface EntityActivity {
   availability: { available: boolean; diagnostics: string[] };
 }
 
+export interface CatalogCapabilities {
+  categories: string[];
+  exact_release_categories?: string[];
+  hierarchy_supported?: boolean;
+  hierarchy_categories?: string[];
+  implementations?: string[];
+  functional_statuses?: string[];
+  [key: string]: unknown;
+}
+export interface FunctionalComponentReleasePin {
+  id: string;
+  category: string;
+  key: string;
+  version: string;
+  package_sha256: string;
+  implementation_id?: string;
+  implementation_name?: string;
+  functional_status?: string;
+}
+export interface FunctionalComponentListItem {
+  id: string;
+  name: string;
+  category: string;
+  summary: string;
+  contract_version: string;
+  default_release: FunctionalComponentReleasePin | null;
+  implementation_count: number;
+}
+export interface FunctionalComponentContractParameter {
+  name: string;
+  rtl_type: string;
+  default_value: string;
+  min_value?: number | null;
+  max_value?: number | null;
+  constraint?: string | null;
+  description: string;
+}
+export interface FunctionalComponentContractPort {
+  name: string;
+  direction: "in" | "out" | "inout";
+  width_expr?: string | null;
+  description: string;
+}
+export interface FunctionalComponentContract {
+  protocol: string;
+  timing: Record<string, string>;
+  parameters: FunctionalComponentContractParameter[];
+  ports: FunctionalComponentContractPort[];
+}
+export interface UArchImplementation {
+  id: string;
+  name: string;
+  notes: string;
+  is_default: boolean;
+  release: FunctionalComponentReleasePin;
+  functional_status: string;
+  evidence_count: number;
+}
+export interface FunctionalComponentDetail {
+  id: string;
+  name: string;
+  category: string;
+  summary: string;
+  contract_version: string;
+  narrative: string;
+  contract: FunctionalComponentContract;
+  default_implementation_id: string;
+  implementations: UArchImplementation[];
+}
 export interface CatalogComponent { key: string; id: string; version: string; category: string; summary: string; package_sha256: string; functional_status: string }
 export interface CatalogVersion extends CatalogComponent {
   ports: Array<{ name: string; direction: string; width: string | number | null }>;
   parameters: ParameterInput[];
-  metadata: { summary: string; presets: Record<string, Record<string, string>>; timing: Record<string, string>; licence: string; limitations: string[] };
+  metadata: { summary: string; presets: Record<string, Record<string, string>>; timing: Record<string, string>; licence: string; limitations: string[]; protocol?: string; functional_component_id?: string; contract_version?: string; implementation_id?: string };
   evidence: unknown[]; usage_markdown: string;
 }
-export interface CatalogImportRequest { component_key: string; version: string; package_sha256: string; expected_source_revision_hash: string; renames: Record<string, string>; renamed_copy: boolean }
+export interface CatalogImportRequest {
+  component_key: string;
+  version: string;
+  package_sha256: string;
+  expected_source_revision_hash: string;
+  renames: Record<string, string>;
+  renamed_copy: boolean;
+  functional_component_id?: string | null;
+  contract_version?: string | null;
+  implementation_id?: string | null;
+  selected_via_default?: boolean | null;
+}
+export interface CatalogReplacementRequest {
+  design: EntityRef;
+  instance_name: string;
+  functional_component_id: string;
+  contract_version: string;
+  target_implementation_id: string;
+  target_component_key: string;
+  target_version: string;
+  target_package_sha256: string;
+  expected_source_revision_hash: string;
+}
+export interface CatalogReplacementPreview {
+  design: EntityRef;
+  instance_name: string;
+  functional_component_id: string;
+  functional_component_name: string;
+  contract_version: string;
+  from_implementation_id?: string | null;
+  from_component_vlnv: string;
+  target_implementation_id: string;
+  target_implementation_name: string;
+  target_component_vlnv: string;
+  import_required: boolean;
+  reused: boolean;
+  preserved_parameter_values: Record<string, string>;
+  preserved_connections_count: number;
+  checks: string[];
+}
 export interface CatalogImportPreview {
   can_import: boolean; reused: boolean; root: EntityRef;
   definitions: Array<{ source_id: string; name: string; vlnv: string; reused: boolean }>;
@@ -441,7 +549,11 @@ export interface CatalogImportPreview {
 }
 export interface CatalogOrigin {
   component_key: string; version: string; package_sha256: string; source_vlnv: string; root: EntityRef;
-  metadata?: { summary?: string; licence?: string };
+  functional_component_id?: string | null;
+  contract_version?: string | null;
+  implementation_id?: string | null;
+  selected_via_default?: boolean | null;
+  metadata?: { summary?: string; licence?: string; protocol?: string; timing?: Record<string, string> };
   evidence?: Array<{ evidence_sha256: string; report: { checks: Array<{ kind: string; status: string; preset?: string | null; summary: string }> } }>;
 }
 
@@ -598,7 +710,13 @@ export class SpecEditorHttpClient {
     });
   }
 
-  catalogCapabilities(): Promise<{ categories: string[] }> { return this.request("/catalog/capabilities"); }
+  catalogCapabilities(): Promise<CatalogCapabilities> { return this.request("/catalog/capabilities"); }
+  listFunctionalComponents(filters: Record<string, string>): Promise<{ items: FunctionalComponentListItem[]; total: number }> {
+    return this.request(`/catalog/functional-components?${new URLSearchParams(filters)}`);
+  }
+  getFunctionalComponent(fcId: string): Promise<FunctionalComponentDetail> {
+    return this.request(`/catalog/functional-components/${encodeURIComponent(fcId)}`);
+  }
   listCatalogComponents(filters: Record<string, string>): Promise<{ items: CatalogComponent[]; total: number }> {
     return this.request(`/catalog/components?${new URLSearchParams(filters)}`);
   }
@@ -609,6 +727,12 @@ export class SpecEditorHttpClient {
   }
   importCatalogComponent(value: CatalogImportRequest, key: string): Promise<{ root: EntityRef; reused: boolean }> {
     return this.request(this.documentPath("/catalog/imports", key), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(value) });
+  }
+  previewCatalogReplacement(value: CatalogReplacementRequest, key: string): Promise<CatalogReplacementPreview> {
+    return this.request(this.documentPath("/catalog/replacements/preview", key), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(value) });
+  }
+  commitCatalogReplacement(value: CatalogReplacementRequest, key: string): Promise<{ committed: boolean; snapshot: DocumentSnapshot; preview: CatalogReplacementPreview }> {
+    return this.request(this.documentPath("/catalog/replacements", key), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(value) });
   }
 
   verifyComponent(ref: EntityRef, revision: string): Promise<ComponentVerification> {
