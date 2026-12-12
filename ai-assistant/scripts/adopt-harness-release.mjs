@@ -24,7 +24,14 @@ function validateHarnessLocks(lock,label,allowLocalBundles){
   if(owned){const expected=release.packages.find(p=>p.name===packageName);if(!expected||node.version!==expected.version||node.integrity!==expected.integrity)throw new Error(`${label} lock differs from the tested archive: ${packageName}`);}
  }
 }
-for(const stage of ['application-fast','application-integration','application-regression'])if(!evidence.records.some(r=>r.name===stage&&r.code===0&&!r.sourceDirty&&r.consumerCommit===release.consumerCommit))throw new Error(`Missing consumer acceptance evidence: ${stage}`);
+for (const stage of ['application-fast', 'application-integration', 'application-release']) {
+ const verified = evidence.records.some(record => {
+  const matchesStage = record.name === stage
+   || (stage === 'application-release' && record.name === 'application-regression');
+  return matchesStage && record.code === 0 && !record.sourceDirty && record.consumerCommit === release.consumerCommit;
+ });
+ if (!verified) throw new Error(`Missing consumer acceptance evidence: ${stage}`);
+}
 // Validate every input before changing an application lock or manifest.
 for(const name of Object.keys(recipe.profiles)){
  if(!release.profiles?.[name]?.roots)throw new Error(`Release does not contain ${name}`);

@@ -49,45 +49,24 @@ interface TurnOutcome {
 class HeadlessApiDriver {
   readonly stack: CaseHarnessStack;
   readonly recordedSessions = new Set<string>();
-  private authCookie?: string;
   private readonly earlierFlows = new Map<string, Set<string>>();
 
   constructor(stack: CaseHarnessStack) {
     this.stack = stack;
   }
 
-  /** Exchange /launch redirect token for the Host HTTP session cookie via standard HTTP handshake. */
-  async ensureAuthCookie(): Promise<string> {
-    if (this.authCookie) return this.authCookie;
-    if (this.stack.assistantCookie) {
-      this.authCookie = this.stack.assistantCookie;
-      return this.authCookie;
-    }
-    const launchRes = await fetch(`${this.stack.urls.assistantUrl}/launch`, { redirect: "manual" });
-    const location = launchRes.headers.get("location");
-    assert.ok(location, `Expected redirect location from /launch, got HTTP ${launchRes.status}`);
-    const tokenUrl = new URL(location, this.stack.urls.assistantUrl);
-    const cookieRes = await fetch(tokenUrl, { redirect: "manual" });
-    const rawSetCookie = cookieRes.headers.get("set-cookie");
-    assert.ok(rawSetCookie, `Expected Set-Cookie from ${tokenUrl.pathname}?token=..., got HTTP ${cookieRes.status}`);
-    this.authCookie = rawSetCookie.split(";")[0];
-    return this.authCookie;
-  }
-
-  /** Call Assistant product APIs with the same DSH session used by its RPCs. */
+  /** Call Assistant product APIs from the configured Assistant origin. */
   async assistantJsonFetch<T = any>(url: string, body?: unknown): Promise<{ status: number; data: T }> {
     return fetchAssistant(this.stack, url, body);
   }
 
   /** Call a Typert Gateway RPC endpoint on the AI Assistant HTTP server. */
   async rpc<T = any>(endpoint: string, args: Record<string, any>): Promise<T> {
-    const cookie = await this.ensureAuthCookie();
     const rpcId = randomUUID();
     const res = await fetch(`${this.stack.urls.assistantUrl}/api/${endpoint}`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Cookie: cookie,
         Origin: this.stack.urls.assistantUrl,
       },
       body: JSON.stringify({
@@ -963,7 +942,7 @@ const HEADLESS_CASES: Record<string, HeadlessCaseFn> = {
         url: string, options: { headers: Record<string, string> },
       ) => WebSocket;
       const ws = new Socket(wsUrl, { headers: {
-        cookie: await driver.ensureAuthCookie(), origin: stack.urls.assistantUrl,
+        origin: stack.urls.assistantUrl,
       } });
       const streamId = randomUUID();
       let answeredQuestion = false;

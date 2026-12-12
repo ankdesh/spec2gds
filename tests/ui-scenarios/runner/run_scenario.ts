@@ -27,7 +27,7 @@ function option(name: string, fallback: string): string {
   return value;
 }
 const scenario = option("--scenario", "automatic");
-assert.ok(["automatic", "restricted", "live", "binding", "repeated", "architecture", "generalization", "smoke"].includes(scenario), "Unknown named scenario");
+assert.ok(["automatic", "restricted", "live", "binding", "repeated", "architecture", "generalization", "smoke", "shared-web-launch"].includes(scenario), "Unknown named scenario");
 const smokeCase = scenario === "smoke" ? option("--smoke-case", "") : "";
 if (scenario === "smoke" && !smokeCases.includes(smokeCase as SmokeCase)) throw new Error("Choose one of the three smoke cases.");
 const restricted = scenario === "restricted" || smokeCase === "restricted-description";
@@ -56,7 +56,6 @@ const failures: any[] = [], records: any[] = [];
 const evaluationStages: Record<string, any> = { creation: { status: "unverified" }, simulation: { status: "unverified" }, refinement: { status: "unverified" } };
 let evaluationStage = "creation";
 let stopping = false;
-let assistantEntryUrl: string | undefined;
 
 async function freePort(): Promise<number> {
   const server = createServer(); server.listen(0, "127.0.0.1"); await once(server, "listening");
@@ -73,10 +72,6 @@ function start(name: string, command: string, argv: string[], cwd: string, env: 
     const lines = pending.split("\n");
     if (stream === "stdout") stdoutPending = lines.pop() ?? ""; else stderrPending = lines.pop() ?? "";
     for (const line of lines) {
-      if (name === "assistant" && stream === "stdout") {
-        const match = line.match(/dsh web:\s+(https?:\/\/\S+)/);
-        if (match) assistantEntryUrl = match[1];
-      }
       log.write(line.replace(/([?&]token=)[^\s&#]+/g, "$1[REDACTED]") + "\n");
     }
   };
@@ -116,32 +111,19 @@ async function json(url: string, body?: unknown): Promise<any> {
   if (value.owner_document_key && value.edit_access) editGrants.set(value.owner_document_key, { ...value.edit_access, path: value.source_path });
   return value;
 }
-async function healthy(url: string, child: ChildProcess, options: { allowUnauthorized?: boolean } = {}): Promise<void> {
+async function healthy(url: string, child: ChildProcess): Promise<void> {
   await expect.poll(async () => {
     if (child.exitCode !== null || child.signalCode !== null) throw new Error(`Service stopped before readiness: ${url}`);
     try {
       const response = await fetch(url);
-      return response.ok || (options.allowUnauthorized === true && response.status === 401);
+      return response.ok;
     } catch { return false; }
   }, { timeout: 120_000 }).toBe(true);
 }
-async function authenticateAssistant(page: Page, assistant: string, createUnboundSession: boolean): Promise<void> {
-  await expect.poll(() => assistantEntryUrl ?? null, { timeout: 30_000 }).not.toBeNull();
-  const entry = new URL(assistantEntryUrl!);
-  assert.equal(entry.origin, assistant, "DSH signed entry must match the isolated Assistant origin");
-  // Redeem the one-time process token before the browser loads the UI. This
-  // avoids starting unauthenticated client requests that the redirect then
-  // aborts, and keeps the token out of browser navigation and its traces.
-  const login = await fetch(entry.href, { redirect: "manual" });
-  assert.equal(login.status, 303, "DSH must exchange its signed browser entry URL for a session cookie");
-  const cookie = (login.headers.getSetCookie?.()[0] ?? login.headers.get("set-cookie"))?.split(";", 1)[0];
-  assert.ok(cookie, "Authenticated DSH entry must issue a browser session cookie");
-  const separator = cookie.indexOf("=");
-  assert.ok(separator > 0, "DSH session cookie must have a name and value");
-  await page.context().addCookies([{ name: cookie.slice(0, separator), value: cookie.slice(separator + 1), url: entry.origin, httpOnly: true, sameSite: "Lax" }]);
+async function openAssistant(page: Page, assistant: string, createUnboundSession: boolean): Promise<void> {
   const startupPaths = ["/api/dynamicCordisRunner/syncInspectManifest", "/api/settings/describe", "/api/session/modelCatalog", "/spec2gds-api/workspaces"];
   const startupResponses = Promise.all(startupPaths.map(path => page.waitForResponse(response => new URL(response.url()).pathname === path, { timeout: 30_000 })));
-  await page.goto(`${entry.origin}/${createUnboundSession ? "#spec2gds_unbound=1" : ""}`, { waitUntil: "domcontentloaded" });
+  await page.goto(`${assistant}/${createUnboundSession ? "#spec2gds_unbound=1" : ""}`, { waitUntil: "domcontentloaded" });
   const responses = await startupResponses;
   for (const response of responses) assert.ok(response.ok(), `DSH startup request failed (${response.status()}): ${new URL(response.url()).pathname}`);
 }
@@ -157,6 +139,20 @@ async function openEditor(page: Page, owner: string, path: string): Promise<void
   await page.getByLabel("File path", { exact: true }).fill(path);
   await page.getByRole("button", { name: "Open Spec", exact: true }).click();
   await expect(page.locator(".spec-paper")).toBeVisible();
+}
+async function launchFromEditor(page: Page, route: string, documentId: string,
+  trigger = page.getByRole("button", { name: "AI Assistant", exact: true }),
+): Promise<Page> {
+  const [popup, response] = await Promise.all([
+    page.context().waitForEvent("page"),
+    page.context().waitForEvent("response", reply => new URL(reply.url()).pathname === route),
+    trigger.click(),
+  ]);
+  assert.equal(response.status(), 303);
+  assert.equal(new URL(response.url()).searchParams.get("document_id"), documentId);
+  await expect(popup.locator("html")).toHaveAttribute("data-spec2gds-launch", "ready", { timeout: 30_000 });
+  assert.deepEqual(await page.context().cookies(popup.url()), []);
+  return popup;
 }
 async function prompt(page: Page, message: string): Promise<void> {
   await expect(page.locator("html")).toHaveAttribute("data-spec2gds-launch", "ready", { timeout: 30_000 });
@@ -273,8 +269,8 @@ async function run(): Promise<void> {
   const assistantProcess = start("assistant", process.execPath, ["scripts/dev.mjs", "--service-config", configPath, "--no-open"], join(root, "ai-assistant"), env);
   let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
   try {
-    await Promise.all([healthy(`${owner}/health`, ownerProcess), healthy(`${assistant}/readyz`, assistantProcess, { allowUnauthorized: true })]);
-    if (presentation) {
+    await Promise.all([healthy(`${owner}/health`, ownerProcess), healthy(`${assistant}/readyz`, assistantProcess)]);
+    if (presentation || scenario === "shared-web-launch") {
       const circuitService = start("circuit-service", "npm", ["run", "service", "--", "--service-config", configPath], join(root, "circuit-designer"), env);
       const uiMode = process.env.CIRCUIT_DESIGNER_UI_MODE ?? (existsSync(join(root, "circuit-designer/apps/standalone/dist/index.html")) ? "preview" : "dev");
       const uiScript = uiMode === "dev" ? "dev:standalone" : "preview:standalone";
@@ -350,7 +346,38 @@ async function run(): Promise<void> {
       if (target && /Approve architecture|Approve and apply|Continue proposal|Create specification and continue/.test(target.textContent ?? "")) void (window as any).recordConfirmation(target.textContent);
     }));
     try {
-      await authenticateAssistant(conversation, assistant, ["automatic", "architecture", "generalization", "smoke"].includes(scenario));
+      if (scenario === "shared-web-launch") {
+        cpSync(join(root, "samples/hierarchical_add_invert8/hierarchy.spec"), packagePath);
+        const opened = await json(`${owner}/documents/open`, { path: packagePath });
+        await openEditor(editor, owner, packagePath);
+        await launchFromEditor(editor, "/launch/spec-document", opened.document_id);
+        const designId = opened.designs[0].ref.entity_id;
+        const designCard = editor.locator(`#design-${designId.replaceAll("_", "-")}`);
+        const circuitPopup = editor.context().waitForEvent("page");
+        await designCard.locator(":scope > .spec-section__header").getByRole("button", { name: /^Options for / }).click();
+        await editor.getByRole("menuitem", { name: "Open in Circuit Designer", exact: true }).click();
+        const circuit = await circuitPopup;
+        await expect(circuit.getByTestId("circuit-canvas")).toBeVisible({ timeout: 30_000 });
+        const circuitUrl = new URL(circuit.url());
+        const circuitContext = await browser.newContext();
+        try {
+          const circuitEditor = await circuitContext.newPage();
+          await circuitEditor.goto(circuitUrl.href);
+          await expect(circuitEditor.getByTestId("circuit-canvas")).toBeVisible({ timeout: 30_000 });
+          const circuitDocumentId = circuitUrl.searchParams.get("document_id");
+          assert.ok(circuitDocumentId, "Circuit Designer URL must identify its document");
+          await circuitEditor.getByRole("menuitem", { name: "Tools", exact: true }).click();
+          const circuitAssistant = await launchFromEditor(circuitEditor, "/launch/circuit", circuitDocumentId,
+            circuitEditor.getByRole("menuitem", { name: "AI Assistant", exact: true }),
+          );
+          await prompt(circuitAssistant, "Describe the current circuit without changing it.");
+          await expect(circuitAssistant.getByText("Read-only analysis is complete.", { exact: false })).toBeVisible({ timeout: 30_000 });
+        } finally {
+          await circuitContext.close();
+        }
+        return;
+      }
+      await openAssistant(conversation, assistant, ["automatic", "architecture", "generalization", "smoke"].includes(scenario));
       if (scenario === "smoke") {
         records.push({ runtime: { model: env.OPENAI_MODEL || "gpt-4o-mini",
           output_token_limit: 4096, step_limit: 6, evidence: "live-model/real-services" } });
@@ -717,6 +744,7 @@ async function run(): Promise<void> {
           await circuit.getByRole("menuitem", { name: "Begin editing", exact: true }).click();
           await expect(circuit.getByRole("status", { name: "Circuit save state" })).toHaveText("Editing · No changes");
           await capture(circuit, "08_circuit_designer_private_draft.png", "Circuit Designer", "Begin editing creates a private Circuit draft while keeping the saved Spec as its source.");
+
         }
         if (scenario === "repeated") {
           for (let index = 2; index < 100; index++) {

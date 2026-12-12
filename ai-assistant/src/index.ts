@@ -79,7 +79,6 @@ type AppContext = {
   effect(effect: () => void | (() => void)): void;
   inject(dependencies: string[], callback: (ctx: AppContext & {
     webServer: { register(route: unknown): () => void };
-    connection: { authenticatedUrl(baseUrl: string): string };
   }) => void): void;
 };
 
@@ -164,11 +163,10 @@ function bindingInput(value: Record<string, unknown>): BindingInput {
 }
 
 /**
- * Return launch data to the already-authenticated DSH browser without creating
- * another process-token URL. Fragments stay in the browser and do not reach the
+ * Send launch data to the Assistant browser in a URL fragment. Fragments do not reach the
  * owner service or HTTP logs.
  */
-export function authenticatedLaunchLocation(sessionId?: string, unbound = false): string {
+export function assistantLaunchLocation(sessionId?: string, unbound = false): string {
   if (sessionId === undefined) return unbound ? "/#spec2gds_unbound=1" : "/";
   const launch = new URLSearchParams({ spec2gds_session: sessionId });
   return `/#${launch}`;
@@ -902,7 +900,7 @@ export function apply(ctx: AppContext, rawConfig: Record<string, unknown>): void
 
     webCtx.effect(() => webCtx.webServer.register({ kind: "exact", path: "/launch", handler: (_request: any, response: any) => {
       response.writeHead(303, {
-        Location: authenticatedLaunchLocation(undefined, true),
+        Location: assistantLaunchLocation(undefined, true),
         "Cache-Control": "no-store",
         "Referrer-Policy": "no-referrer",
       });
@@ -914,7 +912,7 @@ export function apply(ctx: AppContext, rawConfig: Record<string, unknown>): void
           const url = new URL(request.url ?? route, "http://localhost");
           const result = await reserve({ domain: route === "/launch/circuit" ? "circuit" : "spec", serviceBaseUrl: url.searchParams.get("service_base_url") ?? "", documentId: url.searchParams.get("document_id") ?? "", serviceDocumentKey: url.searchParams.get("owner_document_key") ?? undefined, editContextId: url.searchParams.get("edit_context_id") || undefined, scope: route === "/launch/spec" ? "entity" : "document", entityKind: url.searchParams.get("entity_kind") ?? undefined, entityId: url.searchParams.get("entity_id") ?? undefined });
           response.writeHead(303, {
-            Location: authenticatedLaunchLocation(result.binding.sessionId),
+            Location: assistantLaunchLocation(result.binding.sessionId),
             "Cache-Control": "no-store",
             "Referrer-Policy": "no-referrer",
           });
