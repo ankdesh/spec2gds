@@ -30,8 +30,12 @@ select, input { width: 100%; border: 1px solid #aeb8b6; border-radius: 3px; back
 .example-picker strong { min-width: 150px; color: #26383e; }
 .file-input { display: none; }
 .notice { display: flex; align-items: center; gap: 7px; border-bottom: 1px solid #d5d5ce; background: #f6f5ef; padding: 0 12px; color: #526368; font: 9px ui-monospace; }
-.notice > span:last-child { margin-left: auto; overflow: hidden; max-width: 46%; color: #6a777b; text-overflow: ellipsis; white-space: nowrap; }
+.notice > .notice-message, .notice > span:last-child { margin-left: auto; overflow: hidden; max-width: 46%; color: #6a777b; text-overflow: ellipsis; white-space: nowrap; }
 .notice .source-recovery { display: flex; gap: 4px; margin-left: 4px; overflow: visible; max-width: none; }
+.notice details { position: relative; flex: none; margin-top: 0; border-top: 0; padding-top: 0; }
+.notice details summary { font-size: 10px; line-height: 18px; white-space: nowrap; color: inherit; }
+.notice details[open] > pre { position: absolute; top: calc(100% + 4px); right: 0; z-index: 30; min-width: 260px; max-width: min(480px, 70vw); margin: 0; padding: 8px 10px; border: 1px solid var(--cd-border, #c9ccc5); border-radius: 4px; background: var(--cd-surface, #fff); color: var(--cd-text, #17252b); box-shadow: 0 4px 12px rgb(15 23 42 / 0.14); }
+.notice details[open] > button { margin-left: 6px; }
 .source-recovery button { border: 1px solid #b18477; border-radius: 2px; background: #fff; padding: 2px 5px; color: #7d3f32; font-size: 8px; }
 .local-dot { width: 7px; height: 7px; border-radius: 50%; background: #2a8d77; box-shadow: 0 0 0 3px #d6ece5; }
 .workspace { display: grid; grid-template-columns: minmax(0, 1fr); min-height: 0; }

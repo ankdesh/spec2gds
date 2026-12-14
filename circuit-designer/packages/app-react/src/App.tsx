@@ -1243,7 +1243,7 @@ export function App({
     const geometry = computeNewInstanceGeometry(document, layout, instancePlacementPoint);
     const error = applyDraftOperations(
       buildCreateAndPlaceOperations({ component, instanceId, geometry, operationId }),
-      `Added Component ${componentName} and placed ${instanceId}.`,
+      `Added Component ${componentName} and placed a new Instance.`,
     );
     if (!error) {
       setSelection([{ kind: "node", id: instanceId }]);
@@ -2513,7 +2513,7 @@ export function App({
     <div className="notice">
       <span className="local-dot" />
       {activePage === "actions" ? "Actions & shortcuts" : sourceBinding?.writable ? sourceBinding.label : sourceBinding ? "Source projection" : !snapshot && parents.length ? "Read-only child Design" : "Independent document"}
-      <span>{activePage === "actions"
+      <span className="notice-message">{activePage === "actions"
         ? `Shared preference file · ${preferenceStatus === "loading" ? "loading…" : preferenceStatus === "saving" ? "saving…" : preferenceStatus === "saved" ? "saved" : "save failed"}`
         : sourceConflict ? "Review the save conflict below before saving." : layoutProgress || readableMessage}</span>
       {readableMessage !== message && <details><summary>Technical details</summary><pre>{message}</pre><button type="button" onClick={() => void navigator.clipboard.writeText(message)}>Copy details</button></details>}

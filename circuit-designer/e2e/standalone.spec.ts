@@ -1108,6 +1108,9 @@ test("@component-topology Add new component creates, auto-places non-overlapping
   const firstNode = page.locator(".react-flow__node[data-id='first_block']");
   await expect(firstNode).toBeVisible();
   await expect(firstNode).toHaveClass(/selected/);
+  await expect(page.locator(".notice")).toContainText("Added Component First Block and placed a new Instance.");
+  await expect(page.locator(".notice details")).toHaveCount(0);
+  expect((await page.locator(".notice").boundingBox())!.height).toBe(24);
 
   // 2. Second toolbar invocation picks non-overlapping coordinates.
   await page.getByRole("button", { name: "Add new component", exact: true }).click();
