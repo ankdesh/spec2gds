@@ -662,10 +662,8 @@ test("catalog: browse, import, rename a copy, reopen, and generate RTL without p
     return dialog;
   };
   let dialog = await browse();
-  await expect(dialog.getByRole("button", { name: "Review import", exact: true })).toBeEnabled();
-  await dialog.screenshot({ path: test.info().outputPath("component-library.png") });
-  await dialog.getByRole("button", { name: "Review import", exact: true }).click();
   await expect(dialog.getByRole("button", { name: "Import into Spec", exact: true })).toBeEnabled();
+  await dialog.screenshot({ path: test.info().outputPath("component-library.png") });
   await dialog.getByRole("button", { name: "Import into Spec", exact: true }).click();
   await expect(dialog).not.toBeVisible();
   const first = await stack.snapshot();
@@ -693,11 +691,11 @@ test("catalog: browse, import, rename a copy, reopen, and generate RTL without p
   expect((await stack.snapshot()).verifications[0].status).toBe("passed");
   if (await page.getByRole("button", { name: "Close side panel", exact: true }).isVisible()) await page.getByRole("button", { name: "Close side panel", exact: true }).click();
   dialog = await browse();
+  await dialog.getByRole("button", { name: "Import into Spec", exact: true }).click();
+  await expect(dialog.getByRole("heading", { name: "Import preview", exact: true })).toBeVisible();
   await dialog.getByLabel("Import as a renamed copy").check();
-  await dialog.getByRole("button", { name: "Review import", exact: true }).click();
   await expect(dialog.getByLabel(/Local name for/).first()).toBeVisible();
   await dialog.getByLabel(/Local name for/).first().fill("Local barrel shifter");
-  await dialog.getByRole("button", { name: "Review import", exact: true }).click();
   await dialog.getByRole("button", { name: "Import into Spec", exact: true }).click();
   await expect.poll(async () => (await stack.snapshot()).components.length).toBe(2);
   await openSpec(page, stack);
@@ -758,7 +756,6 @@ test("catalog: import default Multiply, swap one instance to Shift-and-add, chec
   await dialog.getByLabel("Search Components").fill("multiply_operator");
   await dialog.locator(".spec-catalog-result", { hasText: "Multiply" }).first().click();
   await expect(dialog.getByRole("heading", { name: "Multiply", exact: true })).toBeVisible();
-  await dialog.getByRole("button", { name: "Review import", exact: true }).click();
   await dialog.getByRole("button", { name: "Import into Spec", exact: true }).click();
   await expect(dialog).not.toBeVisible();
 
@@ -1349,14 +1346,10 @@ for (const theme of ["clean", "obsidian"] as const) test(`@component-topology Cl
   await circuit.getByRole("menuitem", { name: "Edit", exact: true }).click();
   await circuit.getByRole("menuitem", { name: "Begin editing", exact: true }).click();
   await circuit.getByRole("menuitem", { name: "Components", exact: true }).click();
-  await circuit.getByRole("menuitem", { name: "Create Component", exact: true }).click();
-  const create = circuit.getByRole("dialog", { name: "Create Component", exact: true });
+  await circuit.getByRole("menuitem", { name: "Add new component", exact: true }).click();
+  const create = circuit.getByRole("dialog", { name: "Add new component", exact: true });
   await create.getByLabel("Name", { exact: true }).fill("Private child");
-  await create.getByRole("button", { name: "Create Component", exact: true }).click();
-  await circuit.getByRole("button", { name: "Place Instance", exact: true }).click();
-  const place = circuit.getByRole("dialog", { name: "Place Instance", exact: true });
-  await place.getByRole("combobox", { name: "Component", exact: true }).selectOption({ label: "Private child" });
-  await place.getByRole("button", { name: "Place Instance", exact: true }).click();
+  await create.getByRole("button", { name: "Add new component", exact: true }).click();
   await expect(circuit.locator(".react-flow__node")).toHaveCount(1);
   const otherContext = await browser.newContext(); const other = await otherContext.newPage();
   try {
