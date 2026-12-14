@@ -33,9 +33,12 @@ import {
   type PersistedEntitySectionType,
 } from "./section-registry";
 import { DesignTopologyLiveView } from "./DesignTopologyLiveView";
+import { isPlainSingleParagraph, MarkdownContent, renderInlineMarkdown, safeHref } from "./markdown";
+import { buildNarrativeEditResult, findNarrativeBlockById, narrativeBlockToEditableMarkdown } from "./narrative-markdown";
 import { portInputFromRow, rowText, wireRangeError, normalizeWireRange, WIRE_RANGE_GUIDANCE } from "./port-input";
 import type { DocumentSnapshot, EditorTransactionOperation, ParameterInput } from "@spec2gds/document-core";
 export { SPEC_DOCUMENT_CATALOG_ID, PERSISTED_ENTITY_SECTION_TYPES } from "./section-registry";
+export { MarkdownContent, renderInlineMarkdown, safeHref } from "./markdown";
 
 import type {
   A2UIDocumentBatch,
@@ -1867,26 +1870,6 @@ function PortEditorCard({
   );
 }
 
-function safeHref(value: string): string | undefined {
-  if (value.startsWith("#") || value.startsWith("/assets/")) return value;
-  try {
-    const parsed = new URL(value, window.location.origin);
-    return ["http:", "https:"].includes(parsed.protocol) ? value : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-function RenameControl({ id, name, onSave }: { id: string; name: string; onSave: (name: string) => Promise<void> }) {
-  const coordinator = useContext(EditCoordinatorContext);
-  const [editing, setEditing] = useState(false);
-  const finish = () => { coordinator.finishEditor(id); setEditing(false); };
-  if (!editing) return <OptionsMenu compact label="Section" triggerLabel="Options for Section"><button role="menuitem" type="button" className="spec-text-edit" onClick={() => {
-    if (coordinator.requestEditor(id)) setEditing(true);
-  }}>Rename</button></OptionsMenu>;
-  return <RenameForm id={id} name={name} onSave={onSave} finish={finish} />;
-}
-
 function RenameForm({ id, name, onSave, finish }: {
   id: string;
   name: string;
@@ -1915,7 +1898,7 @@ function referenceLabel(block: NarrativeBlockData, ref: EntityRef) {
 }
 
 function renderInlines(block: NarrativeBlockData): React.ReactNode {
-  if (!block.inlines?.length) return block.text;
+  if (!block.inlines?.length) return renderInlineMarkdown(block.text, block.block_id);
   return block.inlines.map((inline, index) => {
     const key = `${block.block_id}-inline-${index}`;
     if (inline.type === "emphasis") return <em key={key}>{inline.text}</em>;
@@ -1929,17 +1912,15 @@ function renderInlines(block: NarrativeBlockData): React.ReactNode {
         ? <a href={href} key={key}>{inline.text}</a>
         : <span key={key}>{inline.text}</span>;
     }
-    return <Fragment key={key}>{inline.text}</Fragment>;
+    return <Fragment key={key}>{renderInlineMarkdown(inline.text, key)}</Fragment>;
   });
 }
 
-function NarrativeNode({ block }: { block: NarrativeBlockData }): React.ReactNode {
-  const coordinator = useContext(EditCoordinatorContext);
+function NarrativeNode({ block, inlineOnly = false }: { block: NarrativeBlockData; inlineOnly?: boolean }): React.ReactNode {
   if (block.type === "section") {
     return (
       <section className="spec-narrative__section" id={`narrative-block-${block.block_id}`.replaceAll("_", "-")}>
-        <h4>{block.text}</h4>
-        {coordinator.controller?.renameNarrativeSection && <RenameControl id={`${block.block_id}-rename`} name={block.text} onSave={name => coordinator.controller!.renameNarrativeSection!(block.block_id, name)} />}
+        <h4>{renderInlineMarkdown(block.text, `${block.block_id}-heading`)}</h4>
         {block.children.map((child) => <NarrativeNode block={child} key={child.block_id} />)}
       </section>
     );
@@ -1948,7 +1929,7 @@ function NarrativeNode({ block }: { block: NarrativeBlockData }): React.ReactNod
     const ListTag = block.ordered ? "ol" : "ul";
     return (
       <ListTag>
-        {block.children.map((child) => <li key={child.block_id}><NarrativeNode block={child} /></li>)}
+        {block.children.map((child) => <li key={child.block_id}><NarrativeNode block={child} inlineOnly /></li>)}
       </ListTag>
     );
   }
@@ -1959,7 +1940,9 @@ function NarrativeNode({ block }: { block: NarrativeBlockData }): React.ReactNod
           <tbody>
             {block.rows.map((row, rowIndex) => (
               <tr key={`${block.block_id}-${rowIndex}`}>
-                {row.map((cell, cellIndex) => <td key={cellIndex}>{cell}</td>)}
+                {row.map((cell, cellIndex) => (
+                  <td key={cellIndex}>{renderInlineMarkdown(cell, `${block.block_id}-cell-${rowIndex}-${cellIndex}`)}</td>
+                ))}
               </tr>
             ))}
           </tbody>
@@ -1975,7 +1958,13 @@ function NarrativeNode({ block }: { block: NarrativeBlockData }): React.ReactNod
       </figure>
     );
   }
-  return <p>{renderInlines(block)}</p>;
+  if (block.inlines?.length) {
+    return inlineOnly ? <>{renderInlines(block)}</> : <p>{renderInlines(block)}</p>;
+  }
+  if (inlineOnly && isPlainSingleParagraph(block.text)) {
+    return <>{renderInlineMarkdown(block.text, block.block_id)}</>;
+  }
+  return <MarkdownContent markdown={block.text} />;
 }
 
 export function DocumentSectionView({
@@ -2014,17 +2003,181 @@ export function DocumentSectionView({
   );
 }
 
+function NarrativeBlockEditor({
+  block,
+  editorId,
+  onDone,
+}: {
+  block: NarrativeBlockData;
+  editorId: string;
+  onDone: () => void;
+}) {
+  const coordinator = useContext(EditCoordinatorContext);
+  const sourceBlock = findNarrativeBlockById(
+    coordinator.controller?.source?.narrative?.blocks ?? [],
+    block.block_id,
+  );
+  const [initial] = useState(() => narrativeBlockToEditableMarkdown(block, sourceBlock));
+  const [title, setTitle] = useState(initial.title);
+  const [markdown, setMarkdown] = useState(initial.markdown);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    textareaRef.current?.focus();
+  }, []);
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const applyOperations = coordinator.controller?.applyOperations;
+    if (!applyOperations) return;
+    setBusy(true);
+    setError("");
+    try {
+      const result = buildNarrativeEditResult(
+        block,
+        title,
+        markdown,
+        sourceBlock,
+        initial.preservedTailBlocks,
+      );
+      if (result.kind === "delete") {
+        await applyOperations([{ type: "delete_narrative_block", block_id: result.blockId }]);
+      } else {
+        await applyOperations([{ type: "upsert_narrative_block", block: result.block }]);
+      }
+      onDone();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async () => {
+    const applyOperations = coordinator.controller?.applyOperations;
+    if (!applyOperations) return;
+    if (!window.confirm(initial.isSection ? `Delete narrative section "${initial.title || block.block_id}"?` : "Delete this narrative block?")) {
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      await applyOperations([{ type: "delete_narrative_block", block_id: block.block_id }]);
+      onDone();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const rows = Math.min(Math.max(markdown.split("\n").length + 2, 5), 18);
+
+  return (
+    <form className="spec-inline-editor spec-metadata-editor spec-narrative-editor" onSubmit={submit}>
+      {initial.isSection && (
+        <div className="spec-edit-field-wide">
+          <label htmlFor={`${editorId}-title`}>Section title</label>
+          <input
+            id={`${editorId}-title`}
+            maxLength={200}
+            required
+            disabled={busy}
+            value={title}
+            onChange={(event) => setTitle(event.target.value)}
+          />
+        </div>
+      )}
+      <div className="spec-edit-field-wide">
+        <label htmlFor={`${editorId}-body`}>{initial.isSection ? "Section Markdown" : "Narrative Markdown"}</label>
+        <textarea
+          id={`${editorId}-body`}
+          ref={textareaRef}
+          rows={rows}
+          disabled={busy}
+          value={markdown}
+          onChange={(event) => setMarkdown(event.target.value)}
+          placeholder="Write Markdown with headings (##), lists, tables, `inline code`, or fenced code blocks…"
+        />
+        <small>
+          Supports Markdown headings, lists, tables, inline <code>`code`</code>, fenced code blocks, bold/italic, and links.
+          {!initial.isSection && " Clear all text and save, or use Delete, to remove this block."}
+        </small>
+      </div>
+      {error && <p className="spec-edit-error" role="alert">{error}</p>}
+      <div className="spec-edit-actions spec-edit-field-wide">
+        <button className="spec-save-button" disabled={busy} type="submit">
+          {busy ? "Saving…" : "Save to Spec"}
+        </button>
+        <button disabled={busy} onClick={onDone} type="button">Cancel</button>
+        <button className="spec-delete-button" disabled={busy} onClick={() => void remove()} type="button">
+          Delete
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function NarrativeBlockView({ block, documentId }: { block: NarrativeBlockData; documentId: string }) {
+  const coordinator = useContext(EditCoordinatorContext);
+  const [editing, setEditing] = useState(false);
+  const editButtonRef = useRef<HTMLButtonElement>(null);
+  const editorId = `narrative-${block.block_id}`;
+  const canEdit = Boolean(coordinator.controller?.applyOperations) && block.type !== "entity_link" && block.type !== "live_view";
+
+  useEffect(() => {
+    if (editing && coordinator.activeEditorId && coordinator.activeEditorId !== editorId) {
+      setEditing(false);
+    }
+  }, [coordinator.activeEditorId, editing, editorId]);
+
+  const finishEdit = () => {
+    coordinator.finishEditor(editorId);
+    setEditing(false);
+    setTimeout(() => editButtonRef.current?.focus(), 0);
+  };
+
+  if (editing) {
+    return (
+      <div className="spec-narrative-block spec-narrative-block--editing">
+        <NarrativeBlockEditor block={block} editorId={editorId} onDone={finishEdit} />
+      </div>
+    );
+  }
+
+  return (
+    <div className="spec-narrative-block">
+      <div className="spec-narrative">
+        <NarrativeNode block={block} />
+      </div>
+      <div className="spec-narrative-actions">
+        {canEdit && (
+          <button
+            ref={editButtonRef}
+            className="spec-narrative-action"
+            type="button"
+            disabled={Boolean(coordinator.activeEditorId)}
+            onClick={() => {
+              if (coordinator.requestEditor(editorId)) {
+                setEditing(true);
+              }
+            }}
+          >
+            Edit
+          </button>
+        )}
+        <NarrativeExploreButton block={block} documentId={documentId} />
+      </div>
+    </div>
+  );
+}
+
 const NarrativeBlock = createComponentImplementation(
   NarrativeBlockApi,
   ({ props }) => (
-    <div className="spec-narrative-block">
-      <div className="spec-narrative">
-        <NarrativeNode block={props.block as NarrativeBlockData} />
-      </div>
-      <div className="spec-narrative-actions">
-        <NarrativeExploreButton block={props.block as NarrativeBlockData} documentId={props.documentId} />
-      </div>
-    </div>
+    <NarrativeBlockView block={props.block as NarrativeBlockData} documentId={props.documentId} />
   ),
 );
 

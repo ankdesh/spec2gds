@@ -87,6 +87,8 @@
 .spec-catalog-disclosure > summary { cursor: pointer; padding: .75rem; font-size: var(--spec-font-small); font-weight: 600; }
 .spec-catalog-disclosure[open] { padding: 0 .75rem .75rem; }
 .spec-catalog-disclosure[open] > summary { margin: 0 -.75rem .75rem; border-bottom: 1px solid var(--spec-line); }
+.spec-catalog-disclosure .spec-markdown { font-size: var(--spec-font-small); }
+.spec-catalog-disclosure .spec-markdown__pre { background: var(--spec-paper); padding: .65rem .8rem; }
 .spec-catalog-dialog pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
 .spec-catalog-dialog dl { margin-bottom: 0; }
 .spec-catalog-dialog dl > div { display: grid; grid-template-columns: minmax(5rem, 1fr) minmax(0, 2fr); gap: .5rem; margin-top: .4rem; }

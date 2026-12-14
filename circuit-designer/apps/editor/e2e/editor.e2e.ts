@@ -433,13 +433,14 @@ type ApiState = {
   openedPaths: string[];
   generatedTargets: Array<{ entity_kind: string; entity_id: string }>;
   transactions: Array<{ expected_source_revision_hash: string; operations: object[] }>;
+  narrativeOverrides: Record<string, Record<string, unknown> | null>;
   currentRevision: string;
   currentTitle: string;
   currentSummary?: string;
   staleNextTransaction: boolean;
 };
 
-async function mockEditorApi(page: Page, options: { topologyUnavailable?: boolean; topologyState?: "empty" | "render-error" | "unsupported"; snapshotOverride?: Record<string, unknown> } = {}): Promise<ApiState> {
+async function mockEditorApi(page: Page, options: { topologyUnavailable?: boolean; topologyState?: "empty" | "render-error" | "unsupported"; snapshotOverride?: Record<string, unknown>; extraTimerNarrative?: Record<string, unknown> } = {}): Promise<ApiState> {
   const state: ApiState = {
     activityExecutions: [],
     generatedTargets: [],
@@ -451,6 +452,7 @@ async function mockEditorApi(page: Page, options: { topologyUnavailable?: boolea
     copiedPaths: [],
     openedPaths: [],
     transactions: [],
+    narrativeOverrides: {},
     currentRevision: revision,
     currentTitle: snapshot.narrative.title,
     currentSummary: undefined,
@@ -520,6 +522,31 @@ async function mockEditorApi(page: Page, options: { topologyUnavailable?: boolea
     if (path === "/documents/a2ui" || path === "/documents/view") {
       const currentBatch = structuredClone(batch);
       const components = currentBatch.messages[1].updateComponents.components as Array<Record<string, any>>;
+      if (options.extraTimerNarrative) {
+        const extraId = "narrative-component-timer-extra";
+        components.push({
+          id: extraId,
+          component: "NarrativeBlock",
+          block: structuredClone(options.extraTimerNarrative),
+          documentId,
+        });
+        const timerSection = components.find((component) => component.id === "section-component-component_timer");
+        if (timerSection) timerSection.children.push(extraId);
+      }
+      for (const component of components) {
+        if (component.component === "NarrativeBlock" && component.block?.block_id in state.narrativeOverrides) {
+          const replacement = state.narrativeOverrides[component.block.block_id];
+          if (replacement === null) {
+            for (const sec of components) {
+              if (Array.isArray(sec.children)) {
+                sec.children = sec.children.filter((cid: string) => cid !== component.id);
+              }
+            }
+          } else {
+            component.block = structuredClone(replacement);
+          }
+        }
+      }
       const doc = components.find(component => component.component === "SpecDocument");
       doc.title = state.currentTitle;
       if (state.currentSummary !== undefined) {
@@ -566,6 +593,13 @@ async function mockEditorApi(page: Page, options: { topologyUnavailable?: boolea
           json: { detail: { diagnostics: ["Stale base revision."] } },
           status: 409,
         });
+      }
+      for (const op of body.operations as Array<Record<string, any>>) {
+        if (op.type === "upsert_narrative_block" && op.block?.block_id) {
+          state.narrativeOverrides[op.block.block_id] = op.block;
+        } else if (op.type === "delete_narrative_block" && op.block_id) {
+          state.narrativeOverrides[op.block_id] = null;
+        }
       }
       state.currentRevision = `sha256:edited-${state.transactions.length}`;
       return json({ committed: true, snapshot: { ...snapshot, source_revision_hash: state.currentRevision } });
@@ -2221,7 +2255,7 @@ test("Component library contains long content and keeps its header and action vi
       expect(descriptionBox.x + descriptionBox.width).toBeLessThanOrEqual(resultBox.x + resultBox.width);
       await result.click();
       await expect(dialog.getByRole("heading", { name: "barrel_shift", exact: true })).toBeVisible();
-      await expect(dialog.getByRole("button", { name: "Review import", exact: true })).toBeEnabled();
+      await expect(dialog.getByRole("button", { name: "Import into Spec", exact: true })).toBeEnabled();
       const contrast = await dialog.evaluate(element => {
         const luminance = (color: string) => {
           const rgb = color.match(/[\d.]+/g)!.slice(0, 3).map(Number).map(value => value / 255)
@@ -2239,7 +2273,7 @@ test("Component library contains long content and keeps its header and action vi
       const footerBefore = (await dialog.locator(".spec-catalog-footer").boundingBox())!;
       await dialog.locator(".spec-catalog-detail-scroll").evaluate(element => { element.scrollTop = element.scrollHeight; });
       await expect(dialog.getByRole("heading", { name: "Component library", exact: true })).toBeInViewport();
-      await expect(dialog.getByRole("button", { name: "Review import", exact: true })).toBeInViewport();
+      await expect(dialog.getByRole("button", { name: "Import into Spec", exact: true })).toBeInViewport();
       expect((await dialog.locator(".spec-catalog-footer").boundingBox())!.y).toBe(footerBefore.y);
       const box = (await dialog.boundingBox())!;
       expect(box.x).toBeGreaterThanOrEqual(0); expect(box.y).toBeGreaterThanOrEqual(0);
@@ -2279,7 +2313,7 @@ test("Component library filters, paginates, and preserves results on narrow scre
   await expect(longResult).toBeEnabled();
   await expect(longResult.locator("strong")).toContainText("very_long_component_identifier_");
   await longResult.click();
-  await expect(dialog.getByRole("button", { name: "Review import", exact: true })).toBeEnabled();
+  await expect(dialog.getByRole("button", { name: "Import into Spec", exact: true })).toBeEnabled();
   expect((await dialog.locator(".spec-catalog-detail-scroll").boundingBox())!.height).toBeGreaterThan(100);
   await dialog.getByRole("button", { name: "Back to results", exact: false }).click();
   await dialog.getByRole("button", { name: "Filters", exact: true }).click();
@@ -2290,31 +2324,31 @@ test("Component library filters, paginates, and preserves results on narrow scre
   await expect(dialog.getByRole("button", { name: "Filters", exact: true })).toBeVisible();
 });
 
-test("Component library reviews conflicts and invalidates import after edits or a version change", async ({ page }) => {
+test("Component library pauses on conflicts, supports rename, and clears preview after a version change", async ({ page }) => {
   const { dialog, calls } = await openCatalogFixture(page, { conflict: true });
   await dialog.locator(".spec-catalog-result").first().click();
-  await dialog.getByRole("button", { name: "Review import", exact: true }).click();
+  await dialog.getByRole("button", { name: "Import into Spec", exact: true }).click();
   await expect(dialog.getByRole("heading", { name: "Import preview", exact: true })).toBeFocused();
   await expect(dialog.getByText(/A local definition has this name/)).toBeVisible();
+  expect(calls.imports).toHaveLength(0);
   await dialog.getByLabel("Import as a renamed copy").check();
-  await dialog.getByRole("button", { name: "Review import", exact: true }).click();
-  await expect(dialog.getByRole("button", { name: "Import into Spec", exact: true })).toBeEnabled();
   await dialog.getByLabel("Local name for source-shifter").fill("Local shifter");
-  await expect(dialog.getByRole("button", { name: "Import into Spec", exact: true })).toHaveCount(0);
-  await dialog.getByLabel("Local name for source-shifter").fill("Barrel shifter");
-  await expect(dialog.getByRole("button", { name: "Import into Spec", exact: true })).toHaveCount(0);
-  await dialog.getByLabel("Local name for source-shifter").fill("Local shifter");
-  await dialog.getByRole("button", { name: "Review import", exact: true }).click();
+  await expect(dialog.getByText(/Inputs changed/)).toBeVisible();
   await dialog.getByRole("combobox", { name: "Version", exact: true }).selectOption("0.9.0");
-  await expect(dialog.getByRole("button", { name: "Import into Spec", exact: true })).toHaveCount(0);
   await expect(dialog.getByRole("region", { name: "Import preview", exact: true })).toHaveCount(0);
-  await dialog.getByRole("button", { name: "Review import", exact: true }).click();
+  await dialog.getByRole("button", { name: "Import into Spec", exact: true }).click();
+  await expect(dialog.getByRole("heading", { name: "Import preview", exact: true })).toBeFocused();
   await dialog.getByLabel("Import as a renamed copy").check();
-  await dialog.getByRole("button", { name: "Review import", exact: true }).click();
+  await dialog.getByLabel("Local name for source-shifter").fill("Local shifter");
   await dialog.getByRole("button", { name: "Import into Spec", exact: true }).click();
   await expect(dialog).toHaveCount(0);
   expect(calls.imports).toHaveLength(1);
-  expect(calls.imports[0]).toMatchObject({ version: "0.9.0", renamed_copy: true, expected_source_revision_hash: revision });
+  expect(calls.imports[0]).toMatchObject({
+    version: "0.9.0",
+    renamed_copy: true,
+    renames: { "source-shifter": "Local shifter" },
+    expected_source_revision_hash: revision,
+  });
 });
 
 test("Component library recovers list and detail failures and restores focus on close", async ({ page }) => {
@@ -2328,7 +2362,7 @@ test("Component library recovers list and detail failures and restores focus on 
   await expect(dialog.getByRole("alert")).toContainText("Component details are unavailable.");
   options.failDetails = false;
   await dialog.getByRole("button", { name: "Retry Component details", exact: true }).click();
-  await expect(dialog.getByRole("button", { name: "Review import", exact: true })).toBeEnabled();
+  await expect(dialog.getByRole("button", { name: "Import into Spec", exact: true })).toBeEnabled();
   await dialog.getByRole("button", { name: "Cancel", exact: true }).focus();
   await page.keyboard.press("Tab"); await page.keyboard.press("Tab");
   await expect(dialog.getByRole("button", { name: "Close Component library", exact: true })).toBeFocused();
@@ -2340,7 +2374,6 @@ test("Component library recovers list and detail failures and restores focus on 
 test("Component library keeps an import pending and prevents duplicate actions", async ({ page }) => {
   const { dialog, calls } = await openCatalogFixture(page);
   await dialog.locator(".spec-catalog-result").first().click();
-  await dialog.getByRole("button", { name: "Review import", exact: true }).click();
   await expect(dialog.getByRole("button", { name: "Import into Spec", exact: true })).toBeEnabled();
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
@@ -2717,19 +2750,24 @@ test("hierarchical catalog: opens Functional Components mode, invalidates previe
   await expect(dialog.getByRole("heading", { name: "Multiply", exact: true })).toBeVisible();
   await expect(dialog.getByRole("radio", { name: /SystemVerilog operator/ })).toBeChecked();
 
-  // Review default -> switch to alternative uArch -> preview is invalidated
-  await dialog.getByRole("button", { name: "Review import", exact: true }).click();
-  await expect(dialog.getByRole("button", { name: "Import into Spec", exact: true })).toBeEnabled();
+  // Verify Functional specification & Usage render formatted Markdown rather than raw <pre> text
+  const fcDetails = dialog.locator("details", { hasText: "Functional specification" });
+  await fcDetails.locator("summary").click();
+  await expect(fcDetails.locator(".spec-markdown h2")).toHaveText("Purpose");
+  const usageDetails = dialog.locator("details", { hasText: "Usage" });
+  await usageDetails.locator("summary").click();
+  await expect(usageDetails.locator(".spec-markdown h1")).toHaveText("Usage");
+
+  // Switch to alternative uArch -> back to default -> single-click Import into Spec commits immediately
   await dialog.getByRole("radio", { name: /Shift-and-add/ }).check();
-  await expect(dialog.getByRole("button", { name: "Import into Spec", exact: true })).toHaveCount(0);
-  await expect(dialog.getByRole("button", { name: "Review import", exact: true })).toBeVisible();
+  await expect(dialog.getByRole("radio", { name: /Shift-and-add/ })).toBeChecked();
+  await expect(dialog.getByRole("button", { name: "Import into Spec", exact: true })).toBeEnabled();
 
   // Toggle All releases mode -> queries /catalog/components -> toggle back
   await dialog.getByRole("button", { name: "All releases", exact: true }).click();
   await expect.poll(() => calls.comps.length).toBeGreaterThan(0);
   await dialog.getByRole("button", { name: "Functional Components", exact: true }).click();
   await dialog.locator(".spec-catalog-result").first().click();
-  await dialog.getByRole("button", { name: "Review import", exact: true }).click();
   await dialog.getByRole("button", { name: "Import into Spec", exact: true }).click();
   await expect(dialog).toHaveCount(0);
   expect(calls.imports).toHaveLength(1);
@@ -2739,6 +2777,134 @@ test("hierarchical catalog: opens Functional Components mode, invalidates previe
     implementation_id: "multiply_operator",
     selected_via_default: true,
   });
+});
+
+test("renders Narrative Markdown cleanly, hides per-section Rename dropdowns, and supports inline Narrative Edit", async ({ page }) => {
+  const timerSectionNarrative = {
+    block_id: "import_timer_narrative",
+    type: "section",
+    text: "Timer Specification",
+    inlines: [],
+    children: [
+      {
+        block_id: "sec_purpose",
+        type: "section",
+        text: "Purpose",
+        inlines: [],
+        children: [
+          {
+            block_id: "p_purpose",
+            type: "paragraph",
+            text: "Counts `clk_i` cycles with **programmable** prescaler.",
+            inlines: [],
+            children: [],
+            ordered: false,
+            rows: [],
+            asset_id: "",
+            alt_text: "",
+            caption: "",
+            entity_refs: [],
+            renderer_id: "",
+            options: {},
+          },
+        ],
+        ordered: false,
+        rows: [],
+        asset_id: "",
+        alt_text: "",
+        caption: "",
+        entity_refs: [],
+        renderer_id: "",
+        options: {},
+      },
+      {
+        block_id: "sec_ports",
+        type: "section",
+        text: "Port Directions and Widths",
+        inlines: [],
+        children: [
+          {
+            block_id: "list_ports",
+            type: "list",
+            text: "",
+            inlines: [],
+            children: [
+              {
+                block_id: "item_clk",
+                type: "paragraph",
+                text: "`clk_i` (in, 1-bit): Clock input.",
+                inlines: [],
+                children: [],
+                ordered: false,
+                rows: [],
+                asset_id: "",
+                alt_text: "",
+                caption: "",
+                entity_refs: [],
+                renderer_id: "",
+                options: {},
+              },
+            ],
+            ordered: false,
+            rows: [],
+            asset_id: "",
+            alt_text: "",
+            caption: "",
+            entity_refs: [],
+            renderer_id: "",
+            options: {},
+          },
+        ],
+        ordered: false,
+        rows: [],
+        asset_id: "",
+        alt_text: "",
+        caption: "",
+        entity_refs: [],
+        renderer_id: "",
+        options: {},
+      },
+    ],
+    ordered: false,
+    rows: [],
+    asset_id: "",
+    alt_text: "",
+    caption: "",
+    entity_refs: [componentRef],
+    renderer_id: "",
+    options: {},
+    entity_labels: { [`component:${componentRef.entity_id}`]: { name: "Timer", anchor: "component-component-timer" } },
+  };
+
+  const state = await mockEditorApi(page, { extraTimerNarrative: timerSectionNarrative });
+  await openSample(page);
+
+  const timer = page.locator("#component-component_timer");
+  // Nested narrative sections must not have per-paragraph Rename dropdowns.
+  await expect(timer.getByRole("button", { name: "Options for Section", exact: true })).toHaveCount(0);
+  await expect(timer.locator("code", { hasText: "clk_i" })).toHaveCount(2);
+  await expect(timer.locator("strong", { hasText: "programmable" })).toBeVisible();
+
+  // Top-level Narrative block has both direct Edit button and Explore menu.
+  const sectionNarrativeBlock = timer.locator(".spec-narrative-block").nth(1);
+  await expect(sectionNarrativeBlock.getByRole("button", { name: "Edit", exact: true })).toBeVisible();
+  await expect(sectionNarrativeBlock.getByRole("button", { name: "Options for text Section", exact: true })).toBeVisible();
+
+  // Edit the section Narrative inline (title + Markdown) and save via applyOperations.
+  await sectionNarrativeBlock.getByRole("button", { name: "Edit", exact: true }).click();
+  await expect(sectionNarrativeBlock.getByLabel("Section title")).toHaveValue("Timer Specification");
+  await sectionNarrativeBlock.getByLabel("Section title").fill("Timer Overview");
+  await sectionNarrativeBlock.getByLabel("Section Markdown").fill("## Purpose\n\nGenerates `irq_o` interrupts.\n\n## Latency\n\n- `1 cycle` registered output");
+  await sectionNarrativeBlock.getByRole("button", { name: "Save to Spec", exact: true }).click();
+
+  await expect.poll(() => state.transactions.length).toBe(1);
+  const op = state.transactions[0].operations[0] as { type: string; block: Record<string, any> };
+  expect(op.type).toBe("upsert_narrative_block");
+  expect(op.block.text).toBe("Timer Overview");
+  expect("entity_labels" in op.block).toBe(false);
+  await expect(timer.getByRole("heading", { name: "Timer Overview" })).toBeVisible();
+  await expect(timer.locator("code", { hasText: "irq_o" })).toBeVisible();
+  await expect(timer.getByRole("heading", { name: "Latency" })).toBeVisible();
 });
 
 test("instance uArch replacement: previews swap, handles 409 stale refresh, and commits", async ({ page }) => {

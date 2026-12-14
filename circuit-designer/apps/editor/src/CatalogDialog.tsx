@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { MarkdownContent } from "@spec2gds/document-a2ui-react";
 import {
   SpecEditorHttpClient,
   SpecEditorHttpError,
@@ -69,7 +70,7 @@ export function CatalogDialog({
   const [renamed, setRenamed] = useState(false);
   const [renames, setRenames] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
-  const [action, setAction] = useState<"review" | "import" | "refresh" | null>(null);
+  const [action, setAction] = useState<"import" | "refresh" | null>(null);
   const [resultsError, setResultsError] = useState("");
   const [detailError, setDetailError] = useState("");
   const [importError, setImportError] = useState("");
@@ -92,7 +93,6 @@ export function CatalogDialog({
   const busy = action !== null;
   const ready = details !== null && details.key === selected && details.version === version && (mode === "releases" || (fcDetail !== null && fcDetail.id === selectedFcId));
   const inputsKey = JSON.stringify([mode, selectedFcId, selectedImplId, selected, version, details?.package_sha256, renamed, renames, baseRevision, revision]);
-  const canImport = ready && !!preview?.can_import && previewKey === inputsKey;
   const hasSelection = mode === "hierarchy" ? Boolean(selectedFcId) : Boolean(selected);
   const selectedName = mode === "hierarchy"
     ? (fcDetail?.name ?? fcItems.find((item) => item.id === selectedFcId)?.name ?? "Functional Component")
@@ -367,40 +367,26 @@ export function CatalogDialog({
     }, 0);
   };
 
-  const review = async () => {
+  const importSelected = async () => {
     if (!ready || pending.current) return;
     pending.current = true;
     const sequence = ++previewSequence.current;
     const key = inputsKey;
-    setAction("review");
+    setAction("import");
     setImportError("");
     setStaleSpec(false);
     setMobileDetails(true);
     try {
-      const result = await client.previewCatalogImport(request(), documentKey);
-      if (mounted.current && sequence === previewSequence.current) {
-        setPreview(result);
-        setPreviewKey(key);
+      const payload = request();
+      const previewResult = await client.previewCatalogImport(payload, documentKey);
+      if (!mounted.current || sequence !== previewSequence.current) return;
+      if ((previewResult.can_import || previewResult.reused) && previewResult.conflicts.length === 0) {
+        const imported = await client.importCatalogComponent(payload, documentKey);
+        if (mounted.current) await onImported(imported.root, imported.reused);
+        return;
       }
-    } catch (error) {
-      if (mounted.current) {
-        setImportError(message(error));
-        setStaleSpec(error instanceof SpecEditorHttpError && error.status === 409);
-      }
-    } finally {
-      pending.current = false;
-      if (mounted.current) setAction(null);
-    }
-  };
-
-  const save = async () => {
-    if (!canImport || pending.current) return;
-    pending.current = true;
-    setAction("import");
-    setImportError("");
-    try {
-      const result = await client.importCatalogComponent(request(), documentKey);
-      if (mounted.current) await onImported(result.root, result.reused);
+      setPreview(previewResult);
+      setPreviewKey(key);
     } catch (error) {
       if (mounted.current) {
         setImportError(message(error));
@@ -759,10 +745,8 @@ export function CatalogDialog({
                         </h4>
                         <p role="status">
                           {previewKey !== inputsKey
-                            ? "Inputs changed. Review import again before importing."
-                            : canImport
-                              ? "Ready to import into this Spec."
-                              : "Resolve the conflicts, then review import again."}
+                            ? "Inputs changed. Click “Import into Spec” to retry."
+                            : "Resolve the conflicts below, then click “Import into Spec”."}
                         </p>
                         {preview.reused && <p>The matching local import is unchanged and will be reused.</p>}
                         {preview.definitions.map((row) => (
@@ -788,7 +772,7 @@ export function CatalogDialog({
                         ))}
                         {preview.conflicts.map((conflict) => (
                           <p className="spec-catalog-conflict" key={conflict.source_id}>
-                            {conflict.name}: {conflict.reason} Suggested name: <strong>{conflict.suggested_name}</strong>. Select “Import as a renamed copy” and review again.
+                            {conflict.name}: {conflict.reason} Suggested name: <strong>{conflict.suggested_name}</strong>. Select “Import as a renamed copy” and click “Import into Spec”.
                           </p>
                         ))}
                       </section>
@@ -931,12 +915,12 @@ export function CatalogDialog({
                     {mode === "hierarchy" && fcDetail?.narrative && (
                       <details className="spec-catalog-disclosure">
                         <summary>Functional specification</summary>
-                        <pre>{fcDetail.narrative}</pre>
+                        <MarkdownContent markdown={fcDetail.narrative} />
                       </details>
                     )}
                     <details className="spec-catalog-disclosure">
                       <summary>Usage</summary>
-                      <pre>{details.usage_markdown || details.metadata.summary}</pre>
+                      <MarkdownContent markdown={details.usage_markdown || details.metadata.summary} />
                     </details>
                     <details className="spec-catalog-disclosure">
                       <summary>Presets and timing</summary>
@@ -1039,9 +1023,9 @@ export function CatalogDialog({
             className="spec-catalog-primary"
             type="button"
             disabled={busy || !ready || (compact && !mobileDetails)}
-            onClick={() => void (canImport ? save() : review())}
+            onClick={() => void importSelected()}
           >
-            {action === "import" ? "Importing…" : action === "review" ? "Reviewing…" : action === "refresh" ? "Refreshing…" : canImport ? "Import into Spec" : "Review import"}
+            {action === "import" ? "Importing…" : action === "refresh" ? "Refreshing…" : "Import into Spec"}
           </button>
         </div>
       </footer>
