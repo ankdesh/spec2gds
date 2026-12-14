@@ -11,81 +11,89 @@
     <div class="header-left">
       <h1 class="logo">Spec Catalog</h1>
       <span class="version-tag">v1</span>
-      <nav id="view-mode-switch" class="view-mode-switch hidden" aria-label="Catalog View Mode">
-        <button id="btn-mode-hierarchy" type="button" class="btn btn-tab" aria-pressed="true">Functional Components</button>
-        <button id="btn-mode-releases" type="button" class="btn btn-tab" aria-pressed="false">All releases</button>
-      </nav>
     </div>
     <div class="header-right">
       <div id="service-status" class="status-indicator status-connecting" role="status" aria-live="polite">
         Checking service...
       </div>
-      <button id="btn-upload" class="btn btn-primary" aria-label="Upload Component Spec">+ Upload Component</button>
+      <button id="btn-upload" type="button" class="btn btn-primary" aria-label="Upload Component Spec">+ Upload Component</button>
     </div>
   </header>
 
-  <main class="app-main">
-    <section class="controls-bar" aria-label="Search and Filters">
-      <div class="search-box">
-        <input type="search" id="input-search" placeholder="Search Functional Components or uArch implementations..." aria-label="Search components">
+  <div id="alert-disconnected" class="banner banner-error hidden" role="alert">
+    <strong>Service Unavailable:</strong> Cannot connect to local Spec Catalog service. Check service status and reload.
+  </div>
+
+  <main class="catalog-shell">
+    <aside class="catalog-sidebar" aria-label="Catalog Navigation">
+      <div class="sidebar-top">
+        <nav id="view-mode-switch" class="view-mode-switch hidden" aria-label="Catalog View Mode">
+          <button id="btn-mode-hierarchy" type="button" class="btn btn-tab" aria-pressed="true">Functional Components</button>
+          <button id="btn-mode-releases" type="button" class="btn btn-tab" aria-pressed="false">All releases</button>
+        </nav>
+
+        <section class="sidebar-controls" aria-label="Search and Filters">
+          <div class="search-box">
+            <input type="search" id="input-search" placeholder="Search Functional Components or uArch Implementations..." aria-label="Search components">
+          </div>
+          <div class="filters">
+            <select id="select-category" aria-label="Filter by Category">
+              <option value="">All Categories</option>
+            </select>
+            <select id="select-status" aria-label="Filter by Functional Status">
+              <option value="">All Statuses</option>
+              <option value="reported_pass">Verified Passing</option>
+              <option value="reported_fail">Failing Checks</option>
+              <option value="reported_incomplete">Incomplete Checks</option>
+              <option value="unreported">Unreported</option>
+            </select>
+          </div>
+          <div class="tree-toolbar">
+            <span id="catalog-count" class="catalog-count" aria-live="polite">Loading...</span>
+            <div id="tree-expand-controls" class="tree-expand-controls">
+              <button type="button" id="btn-expand-all" class="btn-link">Expand all</button>
+              <span class="toolbar-sep" aria-hidden="true">&middot;</span>
+              <button type="button" id="btn-collapse-all" class="btn-link">Collapse all</button>
+            </div>
+          </div>
+        </section>
       </div>
-      <div class="filters">
-        <select id="select-category" aria-label="Filter by Category">
-          <option value="">All Categories</option>
-        </select>
-        <select id="select-status" aria-label="Filter by Functional Status">
-          <option value="">All Statuses</option>
-          <option value="reported_passing">Verified Passing</option>
-          <option value="reported_failing">Failing Checks</option>
-          <option value="reported_incomplete">Incomplete Checks</option>
-          <option value="unreported">Unreported</option>
-        </select>
+
+      <div class="sidebar-scroll">
+        <div id="state-loading" class="state-view hidden" role="status">
+          <div class="spinner"></div>
+          <p>Loading catalogue...</p>
+        </div>
+
+        <div id="state-empty" class="state-view hidden" role="status">
+          <p>No items match your search and filter criteria.</p>
+        </div>
+
+        <nav id="catalog-tree" class="catalog-tree" aria-label="Catalog Hierarchy" role="tree"></nav>
       </div>
+
+      <footer id="pagination-bar" class="pagination-bar hidden">
+        <button id="btn-prev-page" type="button" class="btn btn-secondary btn-sm" disabled>&larr; Prev</button>
+        <span id="pagination-info" class="pagination-info" aria-live="polite">Showing 0 of 0</span>
+        <button id="btn-next-page" type="button" class="btn btn-secondary btn-sm" disabled>Next &rarr;</button>
+      </footer>
+    </aside>
+
+    <section id="detail-workspace" class="detail-workspace" aria-label="Component Details" aria-live="polite">
+      <div id="detail-empty" class="detail-empty">
+        <h2>Select a Functional Component or Release</h2>
+        <p class="text-muted">Choose an item from the catalog hierarchy on the left to inspect its contract, Narrative, uArch Implementations, and verification checks.</p>
+      </div>
+      <div id="detail-content" class="detail-content hidden"></div>
     </section>
-
-    <div id="alert-disconnected" class="banner banner-error hidden" role="alert">
-      <strong>Service Unavailable:</strong> Cannot connect to local Spec Catalog service. Check service status and reload.
-    </div>
-
-    <div id="state-loading" class="state-view hidden" role="status">
-      <div class="spinner"></div>
-      <p>Loading catalogue...</p>
-    </div>
-
-    <div id="state-empty" class="state-view hidden" role="status">
-      <p>No items match your search and filter criteria.</p>
-    </div>
-
-    <section id="components-grid" class="components-grid" aria-label="Component Catalogue">
-      <!-- Dynamic Cards -->
-    </section>
-
-    <footer class="pagination-bar">
-      <button id="btn-prev-page" class="btn btn-secondary" disabled>&larr; Previous</button>
-      <span id="pagination-info" class="pagination-info" aria-live="polite">Showing 0 of 0</span>
-      <button id="btn-next-page" class="btn btn-secondary" disabled>Next &rarr;</button>
-    </footer>
   </main>
-
-  <!-- Component / Functional Component Details Modal -->
-  <dialog id="modal-details" class="modal modal-wide" aria-labelledby="modal-details-title" aria-modal="true">
-    <div class="modal-content">
-      <header class="modal-header">
-        <h2 id="modal-details-title">Component Details</h2>
-        <button id="btn-close-details" class="btn-icon" aria-label="Close dialog">&times;</button>
-      </header>
-      <div id="modal-details-body" class="modal-body">
-        <!-- Dynamic Details -->
-      </div>
-    </div>
-  </dialog>
 
   <!-- Upload Modal (Exact Release Publishing) -->
   <dialog id="modal-upload" class="modal" aria-labelledby="modal-upload-title" aria-modal="true">
     <div class="modal-content">
       <header class="modal-header">
         <h2 id="modal-upload-title">Upload Exact Release (.spec)</h2>
-        <button id="btn-close-upload" class="btn-icon" aria-label="Close dialog">&times;</button>
+        <button id="btn-close-upload" type="button" class="btn-icon" aria-label="Close dialog">&times;</button>
       </header>
       <form id="form-upload" class="modal-body">
         <p class="text-muted">Upload a standalone validated <code>.spec</code> archive to publish an immutable exact release.</p>
