@@ -100,5 +100,6 @@ describe("Circuit Designer action bindings", () => {
     expect(normalizeContextMenuMouseBindings(normalized.preferences).changed).toBe(false);
     expect(circuitActionDefinitions.every((action) => !action.mouseOptions.includes("secondary-click"))).toBe(true);
     expect(circuitActionDefinitions.find((action) => action.id === "pan-canvas")?.mouseOptions).toContain("secondary-drag");
+    expect(circuitActionDefinitions.find((action) => action.id === "create-local-component")?.label).toBe("Add new component");
   });
 });

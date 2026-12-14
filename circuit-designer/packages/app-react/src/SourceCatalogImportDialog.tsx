@@ -15,6 +15,7 @@ import type {
 import { browserRandomUuid } from "./browser-id";
 import { formatCatalogStatusLabel } from "./CatalogProvenance";
 import { CircuitModal } from "./CircuitDialogs";
+import { MarkdownText } from "./MarkdownText";
 
 type BrowseMode = "hierarchy" | "releases";
 const PAGE_LIMIT = 12;
@@ -385,8 +386,14 @@ export function SourceCatalogImportDialog({
                 <header>
                   <h3>{fcDetail.name}</h3>
                   <p>{fcDetail.category} · Contract v{fcDetail.contract_version}</p>
-                  {fcDetail.summary && <p>{fcDetail.summary}</p>}
+                  {fcDetail.summary && <MarkdownText className="cd-source-catalog__markdown" content={fcDetail.summary} />}
                 </header>
+                {fcDetail.narrative && (
+                  <details>
+                    <summary>Narrative &amp; usage</summary>
+                    <MarkdownText className="cd-source-catalog__markdown" content={fcDetail.narrative} />
+                  </details>
+                )}
                 <fieldset className="cd-source-catalog__impls">
                   <legend>Select uArch Implementation</legend>
                   {fcDetail.implementations.map((impl) => {
@@ -420,7 +427,7 @@ export function SourceCatalogImportDialog({
                     </select>
                   </label>
                 )}
-                {versionDetails.summary && <p>{versionDetails.summary}</p>}
+                {versionDetails.summary && <MarkdownText className="cd-source-catalog__markdown" content={versionDetails.summary} />}
               </header>
             )}
 
@@ -438,7 +445,7 @@ export function SourceCatalogImportDialog({
               </details>
             )}
 
-            {preview && preview.conflicts.length > 0 && (
+            {preview && (preview.conflicts?.length ?? 0) > 0 && (
               <section className="cd-source-catalog__conflicts">
                 <p role="alert">Name conflict detected in the Spec. Rename conflicting entities or import a renamed copy:</p>
                 {preview.conflicts.map((conflict) => (
@@ -460,6 +467,12 @@ export function SourceCatalogImportDialog({
                   <span>Import renamed copy even if identical</span>
                 </label>
               </section>
+            )}
+
+            {preview?.warnings && preview.warnings.length > 0 && (
+              <ul className="cd-source-catalog__warnings">
+                {preview.warnings.map((warning, index) => <li key={index}>{warning}</li>)}
+              </ul>
             )}
 
             {preview?.reused && (

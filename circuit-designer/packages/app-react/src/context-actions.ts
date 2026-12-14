@@ -121,7 +121,7 @@ export function buildCircuitContextMenu(options: CircuitContextMenuOptions): Cir
     action("begin-edit", "Begin editing"),
     separator,
     action("add-boundary-port", "Add port…"),
-    action("create-local-component", "Create Component…"),
+    action("create-local-component", "Add new component…"),
     action("place-instance", "Place Instance here…"),
     action("open-connect", "New connection…"),
     action("add-cycle-edge", "Add cycle edge here"),

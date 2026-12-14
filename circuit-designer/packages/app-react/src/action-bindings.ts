@@ -48,7 +48,7 @@ export const circuitActionDefinitions: CircuitActionDefinition[] = [
   command("delete-selection", "Edit", "Delete selected", "Delete the selected instance with its connectivity, or the selected net."),
   command("open-preferences", "Edit", "Actions and shortcuts", "Open Circuit Designer input preferences."),
   command("open-component-catalog", "Components", "Component catalog", "Browse definitions available to this circuit."),
-  command("create-local-component", "Components", "Create Component", "Create a reusable Component definition in the draft."),
+  command("create-local-component", "Components", "Add new component", "Create a reusable Component definition and place an Instance on the canvas."),
   command("review-proposals", "Components", "Review proposals", "Review pending external circuit proposals."),
   command("place-instance", "Instances", "Place Instance", "Place an Instance of an available Component."),
   command("open-child-design", "Instances", "Open Component", "Open the Component referenced by the selected Instance."),

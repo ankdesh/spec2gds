@@ -8,9 +8,11 @@ function commandIds(entries: CircuitMenuEntry<CircuitCommandId>[]): CircuitComma
 
 describe("Circuit Designer context menu composition", () => {
   test("composes the empty canvas and selection-wide menus", () => {
-    expect(commandIds(buildCircuitContextMenu({ target: { kind: "canvas" }, inspectorOpen: false }))).toEqual([
+    const canvasMenu = buildCircuitContextMenu({ target: { kind: "canvas" }, inspectorOpen: false });
+    expect(commandIds(canvasMenu)).toEqual([
       "begin-edit", "add-boundary-port", "create-local-component", "place-instance", "open-connect", "add-cycle-edge", "select-all", "toggle-inspector", "fit-circuit",
     ]);
+    expect(canvasMenu).toContainEqual({ kind: "action", commandId: "create-local-component", label: "Add new component…" });
     expect(commandIds(buildCircuitContextMenu({ target: { kind: "node", nodeId: "a" }, inspectorOpen: false, selectionWide: true }))).toEqual([
       "center-selection", "delete-selection", "clear-selection",
     ]);

@@ -82,7 +82,9 @@ import { TimingPanel } from "./TimingPanel";
 import { CircuitSidebar, type CircuitPanel } from "./CircuitSidebar";
 import { CircuitPortsPanel } from "./CircuitPortsPanel";
 import { CircuitMenuBar } from "./CircuitMenuBar";
-import { CircuitBoundaryPortDialog, CircuitConfirmationDialog, CircuitSvDispositionDialog, CircuitDialogs, FsmTransitionDialog, type CircuitDialogId } from "./CircuitDialogs";
+import { CircuitBoundaryPortDialog, CircuitConfirmationDialog, CircuitReturnToParentDialog, CircuitSvDispositionDialog, CircuitDialogs, FsmTransitionDialog, type CircuitDialogId } from "./CircuitDialogs";
+import { buildCreateAndPlaceOperations, computeNewInstanceGeometry } from "./component-placement";
+import { decideReturnToParentAction, reloadParentSnapshot, type HierarchyParentEntry } from "./hierarchy-navigation";
 import { CatalogProvenance } from "./CatalogProvenance";
 import { SourceCatalogImportDialog } from "./SourceCatalogImportDialog";
 import { CircuitContextMenu } from "./CircuitActionMenu";
@@ -178,7 +180,9 @@ export function App({
   const [leaseLost, setLeaseLost] = useState(false);
   const [recovering, setRecovering] = useState(false);
   const [sourceBinding, setSourceBinding] = useState<CircuitSourceState>();
-  const [svChoice, setSvChoice] = useState<{ openInstanceName?: string }>();
+  const [svChoice, setSvChoice] = useState<{ openInstanceName?: string; returnToParent?: boolean }>();
+  const [returnConfirm, setReturnConfirm] = useState<{ canSave: boolean }>();
+  const [navigationAlert, setNavigationAlert] = useState("");
   const [portDialogOpen, setPortDialogOpen] = useState(false);
   const [portEditor, setPortEditor] = useState<{ key: string; anchor: HTMLElement; documentId: string }>();
   const [sourceBusy, setSourceBusy] = useState(false);
@@ -226,12 +230,9 @@ export function App({
   const [menubarDismissVersion, setMenubarDismissVersion] = useState(0);
   const [placingCycleEdge, setPlacingCycleEdge] = useState(false);
   const [viewport, setViewport] = useState({ x: 20, y: 20, zoom: 1 });
-  const [parents, setParents] = useState<Array<{
-    documentId: string;
-    instanceId: string;
-    viewport: typeof viewport;
-    linked: boolean;
-  }>>([]);
+  const [parents, setParents] = useState<HierarchyParentEntry[]>([]);
+  const parentsRef = useRef(parents);
+  parentsRef.current = parents;
 
   const draftRef = useRef<CircuitDraft>();
   const appRef = useRef<HTMLElement>(null);
@@ -424,6 +425,8 @@ export function App({
 
   function newDocument(): void {
     setParents([]);
+    setReturnConfirm(undefined);
+    setNavigationAlert("");
     setSnapshot(undefined);
     setDocument(undefined);
     setLayout(undefined);
@@ -775,6 +778,7 @@ export function App({
     acquiringRef.current = true;
     setEditingBusy(true);
     setSaved(false);
+    setNavigationAlert("");
     try {
       const nextLease = await backend.acquireLease(snapshot.document.document_id, clientId);
       const latest = await backend.get(snapshot.document.document_id);
@@ -875,32 +879,36 @@ export function App({
     } finally { transitioningRef.current = false; setSourceBusy(false); }
   }
 
-  async function save(disposition?: "retain_reference" | "remove", openInstanceName?: string): Promise<void> {
+  async function save(disposition?: "retain_reference" | "remove", openInstanceName?: string, returnAfterSave = false): Promise<void> {
     if (savingRef.current || sourceBusy) return;
     if (editingFsm && document?.fsm && document.fsm_interface?.active_sv && !disposition && !sourceSaveRef.current) {
       setConfirmation({
         title: "Save FSM implementation?",
         message: "The existing SystemVerilog section will become reference text.",
         confirmLabel: "Retain reference and save",
-        onConfirm: () => { setConfirmation(undefined); void save("retain_reference"); },
+        onConfirm: () => { setConfirmation(undefined); void save("retain_reference", undefined, returnAfterSave); },
       });
       return;
     }
     if (sourceBinding?.pendingInternalDesign && sourceBinding.svChoiceRequired && !disposition && !sourceSaveRef.current) {
-      setSvChoice({ openInstanceName });
+      setSvChoice({ openInstanceName, returnToParent: returnAfterSave });
       return;
     }
     setSvChoice(undefined);
     setFsmIssues([]);
     setSaveError("");
+    setNavigationAlert("");
     savingRef.current = true;
     setSourceBusy(true);
+    let savedAndShouldReturn = false;
     try {
       const saved = await saveDraft(disposition);
       if (saved && openInstanceName !== undefined) {
         const instance = saved.document.design.instances.find(item => item.label === openInstanceName);
         if (instance) await openSavedComponent(saved.document, instance.id);
         else setMessage("Changes saved to the source. The selected Instance is unavailable.");
+      } else if (saved && returnAfterSave && !draftRef.current && !currentLeaseRef.current) {
+        savedAndShouldReturn = true;
       }
     } catch (reason) {
       setSaveError(reason instanceof Error ? reason.message : String(reason));
@@ -909,6 +917,9 @@ export function App({
         setMessage("Editing permission changed. Your draft is preserved for download or discard.");
       } else setMessage(`Save failed. The complete draft is preserved. ${reason instanceof Error ? reason.message : String(reason)}`);
     } finally { savingRef.current = false; setSourceBusy(false); }
+    if (savedAndShouldReturn) {
+      await navigateToParent();
+    }
   }
 
   async function saveDraft(disposition?: "retain_reference" | "remove"): Promise<CircuitSnapshot | undefined> {
@@ -1042,6 +1053,7 @@ export function App({
     setSaved(true);
     await downloadCircuitDocument(result.snapshot.document);
     setMessage(`Saved and downloaded ${circuitDocumentFilename(result.snapshot.document)}.`);
+    return result.snapshot;
   }
 
   async function reopenLatestSource(): Promise<void> {
@@ -1082,11 +1094,11 @@ export function App({
     if (!snapshot || !backend) return;
     let releaseWarning = "";
     let restored: CircuitSnapshot | undefined;
-    let releaseLease = lease;
+    let releaseLease = lease ?? currentLeaseRef.current;
     let displaced = false;
     if (sourceBinding?.pendingInternalDesign) {
       const current = await backend.getLease(snapshot.document.document_id);
-      if (current && current.lease_id !== (lease?.lease_id ?? creationLeaseRef.current)) {
+      if (current && current.lease_id !== (releaseLease?.lease_id ?? creationLeaseRef.current)) {
         // Discard only this client's preserved draft after takeover. The new
         // designer's lease and pending source state must remain intact.
         restored = await backend.get(snapshot.document.document_id);
@@ -1102,9 +1114,10 @@ export function App({
       }
     }
     if (!displaced && (sourceBinding?.pendingInternalDesign || transitionRequestRef.current)) {
+      const wasTransitioning = transitioningRef.current;
       transitioningRef.current = true;
       try {
-        let leaseId = lease?.lease_id ?? creationLeaseRef.current;
+        let leaseId = releaseLease?.lease_id ?? creationLeaseRef.current;
         if (!leaseId || !source?.discardInternalDesign) throw new Error("The source adapter cannot discard this pending Design.");
         let pending = sourceBinding?.pendingInternalDesign;
         if (transitionRequestRef.current && !pending) {
@@ -1141,8 +1154,9 @@ export function App({
         }
       } catch (reason) {
         setMessage(`Discard failed. Your draft is preserved. ${reason instanceof Error ? reason.message : String(reason)}`);
+        if (requireLeaseRelease) throw reason;
         return;
-      } finally { transitioningRef.current = false; }
+      } finally { transitioningRef.current = wasTransitioning; }
     }
     sourceSaveRef.current = undefined;
     transitionRequestRef.current = undefined;
@@ -1165,6 +1179,7 @@ export function App({
     setStagedProposalId(undefined);
     setDocument((restored ?? snapshot).document);
     setSaveError("");
+    setNavigationAlert("");
     setFsmIssues([]);
     setSourceConflict(false);
     setMessage(`Draft cancelled. No changes were persisted.${releaseWarning}`);
@@ -1224,10 +1239,16 @@ export function App({
       parameters: [],
       appearance: { renderer_key: "generic", properties: {} },
     };
-    return applyDraftOperations(
-      [{ operation_id: operationId("component"), type: "add_component", component }],
-      `Created Component ${componentName}.`,
+    const instanceId = uniqueSlug(componentName, document.design.instances.flatMap(item => [item.id, item.label]));
+    const geometry = computeNewInstanceGeometry(document, layout, instancePlacementPoint);
+    const error = applyDraftOperations(
+      buildCreateAndPlaceOperations({ component, instanceId, geometry, operationId }),
+      `Added Component ${componentName} and placed ${instanceId}.`,
     );
+    if (!error) {
+      setSelection([{ kind: "node", id: instanceId }]);
+    }
+    return error;
   }
 
   function placeInstance(componentId: string, requestedName?: string): boolean {
@@ -1618,6 +1639,8 @@ export function App({
       setProposals(await backend.listProposals(next.document.document_id));
       setLinkedDocumentId(undefined);
       setParents([]);
+      setReturnConfirm(undefined);
+      setNavigationAlert("");
       onLaunchChange?.({ kind: "new", document: next.document });
       setSourceDescription(`Opened from ${displayName}; permanent changes are saved by downloading a new file.`);
       const warnings = parsed.diagnostics.filter((item) => item.severity === "warning");
@@ -1632,7 +1655,31 @@ export function App({
     }
   }
 
-  function showHierarchyDocument(next: CircuitDocument, accepted?: CircuitSnapshot, binding?: CircuitSourceState): void {
+  function showHierarchyDocument(
+    next: CircuitDocument,
+    accepted?: CircuitSnapshot,
+    binding?: CircuitSourceState,
+    alertMessage = "",
+  ): void {
+    draftRef.current = undefined;
+    currentLeaseRef.current = undefined;
+    setLease(undefined);
+    setRemoteLease(null);
+    setLeaseLost(false);
+    setStagedProposalId(undefined);
+    setSvChoice(undefined);
+    setDialog(undefined);
+    setConfirmation(undefined);
+    setReturnConfirm(undefined);
+    setCatalogImportDialog(null);
+    sourceSaveRef.current = undefined;
+    transitionRequestRef.current = undefined;
+    discardRequestRef.current = undefined;
+    creationLeaseRef.current = undefined;
+    arrangeRequestRef.current += 1;
+    pendingArrangeFitRef.current = undefined;
+    layoutGraphRef.current = undefined;
+    setLayoutProgress("");
     currentSnapshotRef.current = accepted;
     currentDocumentIdRef.current = accepted?.document.document_id;
     setDocument(next);
@@ -1641,16 +1688,18 @@ export function App({
     setLayout(undefined);
     setSelection([]);
     setFsmSelection(undefined);
+    setFsmIssues([]);
     setProposals([]);
     setContextRequest(undefined);
     setSourceConflict(false);
     setSaveError("");
+    setNavigationAlert(alertMessage);
     setSaved(false);
     setPortEditor(undefined);
     setCanvasConnectionError("");
     setPlacingCycleEdge(false);
     fittedDocumentRef.current = undefined;
-    setMessage(`Opened ${next.design.label}.`);
+    setMessage(alertMessage || `Opened ${next.design.label}.`);
     setSourceDescription(binding?.label ?? (accepted ? "Independent Circuit" : "Read-only child Design from a provider."));
     if (accepted) onLaunchChange?.({ kind: "document", documentId: next.document_id });
   }
@@ -1660,11 +1709,12 @@ export function App({
     const instance = document.design.instances.find(item => item.id === instanceId);
     if (!instance) return;
     const editing = Boolean(draftRef.current || currentLeaseRef.current);
-    if (editing && !sourceBinding) {
+    const hasUnsavedParentEdits = Boolean(draftRef.current?.dirty || sourceBinding?.pendingInternalDesign || sourceSaveRef.current);
+    if (editing && !sourceBinding && hasUnsavedParentEdits) {
       setMessage("Save or cancel the private draft before opening a Component.");
       return;
     }
-    if (editing && (draftRef.current?.dirty || sourceBinding?.pendingInternalDesign || sourceSaveRef.current)) {
+    if (editing && hasUnsavedParentEdits) {
       if (sourceConflict) {
         setMessage("Review the save conflict before opening this Component.");
         return;
@@ -1686,13 +1736,19 @@ export function App({
     if (!instance) return;
     transitioningRef.current = true;
     setSourceBusy(true);
+    setNavigationAlert("");
     try {
-      if (releaseUnchangedDraft) await cancel(true);
-      const parent = { documentId: parentDocument.document_id, instanceId, viewport, linked: Boolean(sourceBinding) };
+      if (releaseUnchangedDraft) {
+        await cancel(true);
+        if (draftRef.current || currentLeaseRef.current) {
+          throw new Error("Could not close the active draft before opening this Component.");
+        }
+      }
+      const parent: HierarchyParentEntry = { documentId: parentDocument.document_id, instanceId, viewport, linked: Boolean(sourceBinding) };
       if (sourceBinding) {
         if (!source?.launchChildDesign) throw new Error("This host cannot open a linked child Design.");
         const childId = await source.launchChildDesign(parent.documentId, instanceId);
-        if (childId === parent.documentId || parents.some(item => item.documentId === childId)) {
+        if (childId === parent.documentId || parentsRef.current.some(item => item.documentId === childId)) {
           throw new Error("This internal Design is already open in the current hierarchy.");
         }
         const [child, binding] = await Promise.all([backend.get(childId), source.load(childId)]);
@@ -1705,43 +1761,94 @@ export function App({
         }
         showHierarchyDocument(result.document);
       }
-      setParents([...parents, parent]);
+      setParents(current => [...current, parent]);
     } catch (reason) {
-      setMessage(reason instanceof Error ? reason.message : String(reason));
+      const detail = reason instanceof Error ? reason.message : String(reason);
+      setNavigationAlert(detail);
+      setMessage(detail);
     } finally {
       transitioningRef.current = false;
       setSourceBusy(false);
     }
   }
 
-  async function returnToParent(): Promise<void> {
-    const parent = parents.at(-1);
+  async function navigateToParent(): Promise<void> {
+    const parent = parentsRef.current.at(-1);
     if (!parent || transitioningRef.current || sourceBusy || editingBusy || recovering) return;
-    if (draftRef.current || lease) {
-      setMessage("Save or cancel the private draft before returning to the parent Design.");
-      return;
-    }
     transitioningRef.current = true;
     setSourceBusy(true);
     try {
-      const refreshed = parent.linked ? await source?.reload(parent.documentId) : undefined;
-      if (parent.linked && (!refreshed?.accepted || !refreshed.snapshot || !refreshed.state)) {
-        throw new Error(refreshed?.diagnostics.map(issue => issue.message).join(" ") || "Could not refresh the parent Design.");
-      }
-      const accepted = refreshed?.snapshot ?? await backend.get(parent.documentId);
-      showHierarchyDocument(accepted.document, accepted, refreshed?.state);
-      fittedDocumentRef.current = `${accepted.document.document_id}:${accepted.document.design.id}`;
+      const reloaded = await reloadParentSnapshot({ parent, backend, source });
+      showHierarchyDocument(
+        reloaded.snapshot.document,
+        reloaded.snapshot,
+        reloaded.binding,
+        reloaded.warning ?? "",
+      );
+      fittedDocumentRef.current = `${reloaded.snapshot.document.document_id}:${reloaded.snapshot.document.design.id}`;
       setViewport(parent.viewport);
-      if (accepted.document.design.instances.some(item => item.id === parent.instanceId)) {
+      if (reloaded.snapshot.document.design.instances.some(item => item.id === parent.instanceId)) {
         setSelection([{ kind: "node", id: parent.instanceId }]);
       }
-      setParents(parents.slice(0, -1));
+      setParents(current => current.slice(0, -1));
     } catch (reason) {
-      setMessage(reason instanceof Error ? reason.message : String(reason));
+      const detail = reason instanceof Error ? reason.message : String(reason);
+      setNavigationAlert(detail);
+      setMessage(detail);
     } finally {
       transitioningRef.current = false;
       setSourceBusy(false);
     }
+  }
+
+  async function releaseDraftAndNavigateToParent(): Promise<void> {
+    if (transitioningRef.current || sourceBusy || editingBusy || recovering) return;
+    let released = false;
+    transitioningRef.current = true;
+    setSourceBusy(true);
+    try {
+      await cancel(true);
+      if (draftRef.current || currentLeaseRef.current) {
+        throw new Error("Could not close the active draft before returning to the parent Design.");
+      }
+      released = true;
+    } catch (reason) {
+      const detail = reason instanceof Error ? reason.message : String(reason);
+      setNavigationAlert(detail);
+      setMessage(detail);
+    } finally {
+      transitioningRef.current = false;
+      setSourceBusy(false);
+    }
+    if (released) {
+      await navigateToParent();
+    }
+  }
+
+  async function returnToParent(): Promise<void> {
+    const parent = parentsRef.current.at(-1);
+    if (!parent || transitioningRef.current || sourceBusy || editingBusy || recovering) return;
+    const activeDraft = draftRef.current;
+    const activeLease = currentLeaseRef.current ?? lease;
+    const decision = decideReturnToParentAction({
+      hasDraft: Boolean(activeDraft),
+      hasLease: Boolean(activeLease),
+      dirty: Boolean(activeDraft?.dirty),
+      pendingInternalDesign: Boolean(sourceBinding?.pendingInternalDesign),
+      pendingSave: Boolean(sourceSaveRef.current),
+      sourceConflict,
+      leaseLost,
+      canSave: Boolean(canEditCircuit || (canEditFsm && editingFsm) || sourceSaveRef.current),
+    });
+    if (decision.kind === "navigate") {
+      await navigateToParent();
+      return;
+    }
+    if (decision.kind === "release_and_navigate") {
+      await releaseDraftAndNavigateToParent();
+      return;
+    }
+    setReturnConfirm({ canSave: decision.canSave });
   }
 
   async function decideProposal(proposalId: string, decision: "accept" | "reject"): Promise<void> {
@@ -2175,7 +2282,10 @@ export function App({
       );
       case "open-preferences": setActivePage("actions"); return true;
       case "open-component-catalog": setCatalogComponentId(undefined); setDialog("catalog"); return true;
-      case "create-local-component": setDialog("new-component"); return true;
+      case "create-local-component":
+        setInstancePlacementPoint(invocation.source === "context-menu" && invocation.target?.kind === "canvas" ? invocation.circuitPoint : undefined);
+        setDialog("new-component");
+        return true;
       case "place-instance":
         setCatalogComponentId(undefined);
         setInstancePlacementPoint(invocation.source === "context-menu" && invocation.target?.kind === "canvas" ? invocation.circuitPoint : undefined);
@@ -2432,6 +2542,11 @@ export function App({
         {!draftRef.current && document && <button type="button" onClick={() => { void downloadCircuitDocument(document).then(() => setSaveError("")).catch(reason => setSaveError(String(reason))); }}>Retry download</button>}
       </>}
     </div>}
+    {navigationAlert && <div className="save-error" role="alert">
+      <strong>Parent navigation warning</strong>
+      <p>{navigationAlert}</p>
+      <button type="button" onClick={() => setNavigationAlert("")}>Dismiss</button>
+    </div>}
     </div>
     {activePage === "actions" ? <ActionSettingsPage
       onClose={() => setActivePage("canvas")}
@@ -2458,7 +2573,7 @@ export function App({
             disabled={!isCommandEnabled({ commandId, source: "toolbar" })}
             onClick={() => executeCircuitAction({ commandId, source: "toolbar" })}>{label}</button>)}
           {!editingFsm && lease && !sourceBinding?.interfacePreview && <>
-            <button type="button" disabled={!canEditCircuit} onClick={() => executeCircuitAction({ commandId: "create-local-component", source: "toolbar" })}>Create Component</button>
+            <button type="button" disabled={!canEditCircuit} onClick={() => executeCircuitAction({ commandId: "create-local-component", source: "toolbar" })}>Add new component</button>
             <button className="primary" type="button" disabled={!isCommandEnabled({ commandId: "place-instance", source: "toolbar" })} onClick={() => executeCircuitAction({ commandId: "place-instance", source: "toolbar" })}>Place Instance</button>
             {boundaryPortsAvailable && <button type="button" aria-label="Add port to Design" disabled={!canAddBoundaryPort} onClick={openAddPort}>Add port</button>}
             <button type="button" disabled={!canEditCircuit || terminals.length < 2} onClick={() => executeCircuitAction({ commandId: "open-connect", source: "menubar" })}>Connect ports</button>
@@ -2715,7 +2830,13 @@ export function App({
       onCancel={() => setPortDialogOpen(false)}
       onCreate={editingFsm ? addFsmPort : addBoundaryPort}
     />}
-    {svChoice && <CircuitSvDispositionDialog onCancel={() => setSvChoice(undefined)} onSave={(choice) => void save(choice, svChoice.openInstanceName)} />}
+    {svChoice && <CircuitSvDispositionDialog onCancel={() => setSvChoice(undefined)} onSave={(choice) => void save(choice, svChoice.openInstanceName, svChoice.returnToParent)} />}
+    {returnConfirm && <CircuitReturnToParentDialog
+      canSave={returnConfirm.canSave}
+      onCancel={() => setReturnConfirm(undefined)}
+      onDiscard={() => { setReturnConfirm(undefined); void releaseDraftAndNavigateToParent(); }}
+      onSave={() => { setReturnConfirm(undefined); void save(undefined, undefined, true); }}
+    />}
     {catalogImportDialog && snapshot && source?.catalog && (
       <SourceCatalogImportDialog
         documentId={snapshot.document.document_id}

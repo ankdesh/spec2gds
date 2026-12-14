@@ -8,10 +8,9 @@ async function menu(page: Page, name: string, action: string | RegExp): Promise<
   await page.getByRole("menuitem", typeof action === "string" ? { name: action, exact: true } : { name: action }).click();
 }
 async function localComponent(page: Page, name: string): Promise<void> {
-  await menu(page, "Components", "Create Component");
+  await menu(page, "Components", "Add new component");
   await page.getByLabel("Name", { exact: true }).fill(name);
-  await page.getByRole("dialog", { name: "Create Component" }).getByRole("button", { name: "Create Component", exact: true }).click();
-  await placeInstance(page, name);
+  await page.getByRole("dialog", { name: "Add new component" }).getByRole("button", { name: "Add new component", exact: true }).click();
   await expect(page.locator(".react-flow__node")).toHaveCount(1);
 }
 async function sourceDesign(stack: Stack): Promise<any> {
@@ -27,8 +26,8 @@ async function launch(page: Page, stack: Stack, kind: string, id: string): Promi
 }
 
 const circuitButton = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
-const createComponentDialog = (page: Page) => page.getByRole("dialog", { name: "Create Component", exact: true });
-const submitComponent = (page: Page) => createComponentDialog(page).getByRole("button", { name: "Create Component", exact: true });
+const createComponentDialog = (page: Page) => page.getByRole("dialog", { name: "Add new component", exact: true });
+const submitComponent = (page: Page) => createComponentDialog(page).getByRole("button", { name: "Add new component", exact: true });
 const instanceDialog = (page: Page) => page.getByRole("dialog", { name: "Place Instance", exact: true });
 
 async function placeInstance(page: Page, component: string, name?: string) {
@@ -45,7 +44,7 @@ async function placeInstance(page: Page, component: string, name?: string) {
 const circuitTerminal = (page: Page, key: string) => page.locator(`.react-flow__handle[data-terminal-id="${key}"]`);
 
 async function addLocalPort(page: Page, name: string, direction = "input", width = "1") {
-  const dialog = page.getByRole("dialog", { name: "Create Component", exact: true });
+  const dialog = page.getByRole("dialog", { name: "Add new component", exact: true });
   await dialog.getByRole("button", { name: "Add port", exact: true }).click();
   const row = dialog.getByRole("group", { name: /^Port \d+$/ }).last();
   await expect(row.getByLabel("Port name")).toBeFocused();
@@ -95,18 +94,46 @@ test("@component-topology child Design navigation opens the shared implementatio
   const binding = await request.get(`${stack.circuit}/api/circuit-designer/v1/documents/${childId}/source-binding`);
   expect((await binding.json()).editable_design_id).toBe(composition.internal_design.entity_id);
 
+  // Clean lease in child auto-releases and returns to parent cleanly.
   await circuitButton(page, "Begin editing").click();
-  await back.click();
-  await expect(page.locator(".notice")).toContainText("Save or cancel the private draft");
-  await circuitButton(page, "Add port to Design").click();
-  await page.getByRole("dialog", { name: "Add port", exact: true }).getByRole("button", { name: "Add port", exact: true }).click();
-  await circuitButton(page, "Save to Spec").click();
-  await expect(page.locator(".notice")).toContainText("Changes saved to the source");
-  const saved = await stack.snapshot();
-  expect(saved.source_revision_hash).not.toBe(snapshot.source_revision_hash);
-
+  await expect(page.getByRole("status", { name: "Circuit save state" })).toHaveText("Editing · No changes");
   await back.click();
   await expect(title("u_left")).toBeVisible();
+  await expect(page.locator('.react-flow__node[data-id="u_left"]')).toHaveClass(/selected/);
+  await expect.poll(() => canvasViewport(page)).toEqual(parentViewport);
+  const childLockAfterCleanReturn = await (await request.get(`${stack.circuit}/api/circuit-designer/v1/documents/${childId}/lock`)).json();
+  expect(childLockAfterCleanReturn.lease).toBeNull();
+
+  // Reopen child, make dirty edit, test Discard & go back, then Save & go back.
+  await title("u_left").dblclick();
+  await expect(back).toBeVisible();
+  await circuitButton(page, "Begin editing").click();
+  await circuitButton(page, "Add port to Design").click();
+  await page.getByRole("dialog", { name: "Add port", exact: true }).getByLabel("Name", { exact: true }).fill("discarded_port");
+  await page.getByRole("dialog", { name: "Add port", exact: true }).getByRole("button", { name: "Add port", exact: true }).click();
+  await back.click();
+  const dirtyDialog = page.getByRole("dialog", { name: "Unsaved changes in child Design", exact: true });
+  await expect(dirtyDialog).toBeVisible();
+  await dirtyDialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(dirtyDialog).toBeHidden();
+  await expect(circuitTerminal(page, "boundary:discarded_port")).toBeVisible();
+  await back.click();
+  await dirtyDialog.getByRole("button", { name: "Discard & go back", exact: true }).click();
+  await expect(title("u_left")).toBeVisible();
+  expect((await stack.snapshot()).source_revision_hash).toBe(snapshot.source_revision_hash);
+
+  // Reopen child, make dirty edit, and use Save & go back to commit and reload parent.
+  await title("u_left").dblclick();
+  await expect(back).toBeVisible();
+  await circuitButton(page, "Begin editing").click();
+  await circuitButton(page, "Add port to Design").click();
+  await page.getByRole("dialog", { name: "Add port", exact: true }).getByRole("button", { name: "Add port", exact: true }).click();
+  await back.click();
+  await expect(dirtyDialog).toBeVisible();
+  await dirtyDialog.getByRole("button", { name: "Save & go back", exact: true }).click();
+  await expect(title("u_left")).toBeVisible();
+  const saved = await stack.snapshot();
+  expect(saved.source_revision_hash).not.toBe(snapshot.source_revision_hash);
   await expect(page.locator('.react-flow__node[data-id="u_left"]')).toHaveClass(/selected/);
   await expect.poll(() => canvasViewport(page)).toEqual(parentViewport);
   const parentBinding = await request.get(`${stack.circuit}/api/circuit-designer/v1/documents/${parent.document_id}/source-binding`);
@@ -124,11 +151,10 @@ test("@component-topology opens a new nested Component only after its parent sav
   const parent = before.component_compositions[0].internal_design;
   const launched = await launch(page, stack, "design", parent.entity_id);
   await circuitButton(page, "Begin editing").click();
-  await circuitButton(page, "Create Component").click();
+  await circuitButton(page, "Add new component").click();
   await createComponentDialog(page).getByLabel("Name", { exact: true }).fill("Nested Probe");
   await submitComponent(page).click();
-  await placeInstance(page, "Nested Probe", "u_nested");
-  const block = page.locator('.react-flow__node[data-id="u_nested"]');
+  const block = page.locator('.react-flow__node[data-id="nested_probe"]');
   const node = block.locator(".cd-node__title");
   await circuitButton(page, "Fit circuit").click();
   await expect(block).toBeInViewport();
@@ -161,7 +187,7 @@ test("@component-topology opens a new nested Component only after its parent sav
   const child = saved.components.find((item: any) => item.display_name === "Nested Probe");
   expect(saved.components.filter((item: any) => item.vlnv === child.vlnv)).toHaveLength(1);
   expect(saved.designs.find((item: any) => item.ref.entity_id === parent.entity_id).instances).toContainEqual(
-    expect.objectContaining({ name: "u_nested", component_vlnv: child.vlnv }),
+    expect.objectContaining({ name: "nested_probe", component_vlnv: child.vlnv }),
   );
   expect(saved.component_compositions.some((item: any) => item.component.entity_id === child.ref.entity_id)).toBe(false);
   await createTopology.click();
@@ -244,11 +270,11 @@ test("@component-topology port popup editing applies to the Design and all local
   await menu(page, "Edit", /Redo/);
   await expect(page.getByRole("button", { name: /Edit port port \[15:0\]/ })).toBeVisible();
 
-  await menu(page, "Components", "Create Component");
-  await page.getByRole("dialog", { name: "Create Component", exact: true }).getByLabel("Name", { exact: true }).fill("Local Buffer");
+  await menu(page, "Components", "Add new component");
+  await page.getByRole("dialog", { name: "Add new component", exact: true }).getByLabel("Name", { exact: true }).fill("Local Buffer");
   await addLocalPort(page, "input");
   await submitComponent(page).click();
-  await placeInstance(page, "Local Buffer");
+  await expect(page.locator('.react-flow__node[data-id="local_buffer"]')).toHaveClass(/selected/);
   await circuitButton(page, "Place Instance").click();
   const catalog = instanceDialog(page);
   const picker = catalog.getByRole("combobox", { name: "Component", exact: true });
@@ -290,8 +316,8 @@ test("@component-topology local Component creation saves empty and mixed-width d
   const target = before.component_compositions[0].internal_design;
   await launch(page, stack, "design", target.entity_id);
   await circuitButton(page, "Begin editing").click();
-  await menu(page, "Components", "Create Component");
-  const dialog = page.getByRole("dialog", { name: "Create Component", exact: true });
+  await menu(page, "Components", "Add new component");
+  const dialog = page.getByRole("dialog", { name: "Add new component", exact: true });
   await dialog.getByLabel("Name", { exact: true }).fill("Local Probe");
   await expect(dialog.getByRole("group", { name: /^Port \d+$/ })).toHaveCount(0);
   const input = await addLocalPort(page, "input");
@@ -311,20 +337,22 @@ test("@component-topology local Component creation saves empty and mixed-width d
   await dialog.getByRole("button", { name: "Remove port 3" }).click();
   await submitComponent(page).click();
   await expect(dialog).toBeHidden();
-  await expect(circuitTerminal(page, "local_probe:input")).toHaveCount(0);
-  await placeInstance(page, "Local Probe");
   await expect(circuitTerminal(page, "local_probe:input")).toBeVisible();
-  await menu(page, "Components", "Create Component");
+  await expect(page.locator('.react-flow__node[data-id="local_probe"]')).toHaveClass(/selected/);
+  await menu(page, "Components", "Add new component");
   await dialog.getByLabel("Name", { exact: true }).fill("Empty Block");
   await submitComponent(page).click();
-  await expect(page.locator('.react-flow__node[data-id="empty_block"]')).toHaveCount(0);
+  await expect(page.locator('.react-flow__node[data-id="empty_block"]')).toBeVisible();
+  await expect(page.locator('.react-flow__node[data-id="empty_block"]')).toHaveClass(/selected/);
   await menu(page, "Edit", /Undo/);
+  await expect(page.locator('.react-flow__node[data-id="empty_block"]')).toHaveCount(0);
   await menu(page, "Components", "Component catalog");
   const catalog = page.getByRole("dialog", { name: "Component catalog", exact: true });
   await expect(catalog.getByRole("option", { name: "Empty Block" })).toHaveCount(0);
   await expect(catalog.getByRole("button", { name: "Place Instance" })).toHaveCount(0);
   await page.keyboard.press("Escape");
   await menu(page, "Edit", /Redo/);
+  await expect(page.locator('.react-flow__node[data-id="empty_block"]')).toBeVisible();
   expect((await stack.snapshot()).source_revision_hash).toBe(before.source_revision_hash);
   await circuitButton(page, "Save to Spec").click();
   await expect(page.locator(".notice")).toContainText("Changes saved to the source");
@@ -336,13 +364,14 @@ test("@component-topology local Component creation saves empty and mixed-width d
   expect(design.instances.filter((item: any) => item.component_vlnv === components[0].vlnv)).toEqual([expect.objectContaining({ name: "local_probe" })]);
   const empty = saved.components.find((item: any) => item.display_name === "Empty Block");
   expect(empty.ports).toEqual([]);
-  expect(design.instances.some((item: any) => item.component_vlnv === empty.vlnv)).toBe(false);
+  expect(design.instances.some((item: any) => item.component_vlnv === empty.vlnv)).toBe(true);
   await page.reload();
   await expect(circuitTerminal(page, "local_probe:input")).toBeVisible();
   await expect(circuitTerminal(page, "local_probe:result")).toBeVisible();
+  await expect(page.locator('.react-flow__node[data-id="empty_block"]')).toBeVisible();
   await circuitButton(page, "Begin editing").click();
-  await placeInstance(page, "Empty Block");
-  const emptyBlock = page.locator('.react-flow__node[data-id="empty_block"]');
+  await placeInstance(page, "Empty Block", "empty_block_2");
+  const emptyBlock = page.locator('.react-flow__node[data-id="empty_block_2"]');
   await expect(emptyBlock).toBeVisible();
   await expect(emptyBlock.locator(".react-flow__handle")).toHaveCount(0);
 });
@@ -351,12 +380,11 @@ test("@component-topology connection rejection feedback works for literal ranges
   await page.goto(stack.circuitUI);
   await expect(page.getByTestId("circuit-canvas")).toBeVisible();
   await circuitButton(page, "Begin editing").click();
-  await menu(page, "Components", "Create Component");
+  await menu(page, "Components", "Add new component");
   await page.getByLabel("Name", { exact: true }).fill("Probe");
   await addLocalPort(page, "input", "input", "16");
   await addLocalPort(page, "output", "output", "8");
   await submitComponent(page).click();
-  await placeInstance(page, "Probe");
   await circuitButton(page, "Add port to Design").click();
   let dialog = page.getByRole("dialog", { name: "Add port", exact: true });
   await dialog.getByLabel("Wire width or range").fill("7:0");
@@ -476,12 +504,11 @@ for (const theme of ["blueprint-slate", "obsidian"]) test(`@component-topology v
   await expect(page.getByRole("button", { name: "Save circuit", exact: true })).toBeDisabled();
   await page.screenshot({ path: info.outputPath(`ux-start-${theme}.png`) });
   await page.getByRole("button", { name: "Begin editing", exact: true }).click();
-  await circuitButton(page, "Create Component").click();
+  await circuitButton(page, "Add new component").click();
   await page.getByLabel("Name", { exact: true }).fill("Arithmetic unit");
   await addLocalPort(page, "input", "input", "16");
   await addLocalPort(page, "output", "output", "16");
   await submitComponent(page).click();
-  await placeInstance(page, "Arithmetic unit");
   await page.getByRole("button", { name: "Add port to Design", exact: true }).click();
   let dialog = page.getByRole("dialog", { name: "Add port", exact: true });
   await expect(dialog.getByLabel("Wire width or range", { exact: true })).toHaveValue("1");
@@ -585,7 +612,7 @@ test("@component-topology Spec Editor launches expose direct actions for a Desig
       await expect(page.getByRole("status", { name: "Circuit save state" })).toHaveText("Unsaved Design");
       await expect(page.getByRole("button", { name: "Save to Spec", exact: true })).toBeEnabled();
     } else await page.getByRole("button", { name: "Begin editing", exact: true }).click();
-    await expect(page.getByRole("button", { name: "Create Component", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Add new component", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Add port to Design", exact: true })).toBeEnabled();
     await page.screenshot({ path: info.outputPath(`ux-spec-launch-${name.replaceAll(" ", "-")}.png`) });
     expect(stack.archive(stack.path())).toEqual(before);
@@ -931,7 +958,7 @@ for (const theme of ["blueprint-slate", "obsidian"]) {
     await expect(page.getByRole("menuitem", { name: "Create circuit topology", exact: true })).toHaveAttribute("title", "Select Begin editing first.");
     await page.getByRole("menuitem", { name: "Begin editing", exact: true }).click();
     await page.getByRole("menuitem", { name: "Components", exact: true }).click();
-    await expect(page.getByRole("menuitem", { name: "Create Component", exact: true })).toBeDisabled();
+    await expect(page.getByRole("menuitem", { name: "Add new component", exact: true })).toBeDisabled();
     await page.keyboard.press("Escape");
     const before = stack.archive(stack.path());
     await page.getByRole("menuitem", { name: "Edit", exact: true }).focus();
@@ -1508,4 +1535,75 @@ test("catalog-bridge: browses, imports from Circuit Designer palette and Place I
   } finally {
     await stack.stop("catalog");
   }
+});
+
+test("@component-topology multi-level hierarchy Back to parent preserves stack, reloads post-save updates, and surfaces parent reload fallback alerts", async ({ page, stack }) => {
+  stack.seedSample();
+  let source = await stack.json("/documents/open", { path: stack.path() });
+  const composition = source.component_compositions[0];
+  const composite = source.components.find((item: any) => item.ref.entity_id === composition.component.entity_id);
+  const topId = "multi_level_top";
+  source = (await stack.commit([
+    { type: "create_entity", kind: "component", name: "Inner Leaf" },
+  ], source)).snapshot;
+  const innerLeaf = source.components.find((item: any) => item.display_name === "Inner Leaf");
+  await stack.commit([
+    { type: "create_entity", kind: "design", name: "Multi level top", entity_id: topId },
+    {
+      type: "upsert_instance",
+      design: `design:${topId}`,
+      instance: { name: "u_mid", component_vlnv: composite.vlnv },
+    },
+    {
+      type: "upsert_instance",
+      design: `design:${composition.internal_design.entity_id}`,
+      instance: { name: "u_inner", component_vlnv: innerLeaf.vlnv },
+    },
+  ], source);
+
+  const topLaunch = await launch(page, stack, "design", topId);
+  const titles = page.locator(".cd-node__title");
+  await expect(titles).toHaveText(["u_mid"]);
+
+  // Level 0 -> Level 1 (Mid)
+  await titles.filter({ hasText: "u_mid" }).dblclick();
+  const back = circuitButton(page, "Back to parent");
+  await expect(back).toBeVisible();
+  await expect(titles).toContainText(["u_inner"]);
+
+  // Level 1 -> Level 2 (Inner Leaf)
+  await titles.filter({ hasText: "u_inner" }).dblclick();
+  await expect(back).toBeVisible();
+  await expect(circuitButton(page, "Create circuit topology")).toBeVisible();
+
+  // Create topology + port in Level 2 and Save & go back to Level 1
+  await circuitButton(page, "Create circuit topology").click();
+  await circuitButton(page, "Add port to Design").click();
+  const addPortDialog = page.getByRole("dialog", { name: "Add port", exact: true });
+  await addPortDialog.getByLabel("Name", { exact: true }).fill("leaf_extra");
+  await addPortDialog.getByRole("button", { name: "Add port", exact: true }).click();
+  await back.click();
+  const dirtyDialog = page.getByRole("dialog", { name: "Unsaved changes in child Design", exact: true });
+  await expect(dirtyDialog).toBeVisible();
+  await dirtyDialog.getByRole("button", { name: "Save & go back", exact: true }).click();
+
+  // Returned to Level 1 (Mid): updated u_inner port is visible from post-save parent reload, and Back to parent remains available!
+  await expect(circuitTerminal(page, "u_inner:leaf_extra")).toBeVisible();
+  await expect(page.locator('.react-flow__node[data-id="u_inner"]')).toHaveClass(/selected/);
+  await expect(back).toBeVisible();
+
+  // Simulate parent reload conflict/error on Level 1 -> Level 0 return: fallback still returns to Top and surfaces alert!
+  await page.route(`**/documents/${encodeURIComponent(topLaunch.document_id)}/source/reload`, (route) => route.fulfill({
+    status: 423,
+    contentType: "application/json",
+    body: JSON.stringify({ code: "lock_conflict", message: "Cancel the active draft before reopening the latest source." }),
+  }), { times: 1 });
+  await back.click();
+  await expect(titles).toHaveText(["u_mid"]);
+  await expect(page.locator('.react-flow__node[data-id="u_mid"]')).toHaveClass(/selected/);
+  await expect(back).toHaveCount(0);
+  const warningBanner = page.getByRole("alert").filter({ hasText: "Parent navigation warning" });
+  await expect(warningBanner).toContainText("Returned to parent Design, but could not refresh from Spec");
+  await warningBanner.getByRole("button", { name: "Dismiss", exact: true }).click();
+  await expect(warningBanner).toHaveCount(0);
 });

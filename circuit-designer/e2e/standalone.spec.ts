@@ -10,10 +10,10 @@ const registry = resolveConfig(process.env.SPEC2GDS_TEST_SERVICE_CONFIG);
 const circuitApiUrl = endpointUrl(registry.circuit_designer.service, registry.public_host, { local: true });
 
 
-const createDefinitionDialog = (page: Page) => page.getByRole("dialog", { name: "Create Component", exact: true });
+const createDefinitionDialog = (page: Page) => page.getByRole("dialog", { name: "Add new component", exact: true });
 
 async function createDefinition(page: Page, name: string, ports: Array<"input" | "output"> = []) {
-  await menuAction(page, "Components", "Create Component");
+  await menuAction(page, "Components", "Add new component");
   const dialog = createDefinitionDialog(page);
   await dialog.getByLabel("Name", { exact: true }).fill(name);
   for (const direction of ports) {
@@ -22,7 +22,7 @@ async function createDefinition(page: Page, name: string, ports: Array<"input" |
     await row.getByLabel("Port name").fill(direction);
     await row.getByLabel("Direction").selectOption(direction);
   }
-  await dialog.getByRole("button", { name: "Create Component", exact: true }).click();
+  await dialog.getByRole("button", { name: "Add new component", exact: true }).click();
 }
 
 async function submitPlacement(page: Page, component: string) {
@@ -134,7 +134,7 @@ test("prevents multiple drivers and out-of-bounds slices before submission witho
   await page.getByLabel("Net label", { exact: true }).fill("invalid_drivers");
   await page.getByLabel("From port", { exact: true }).selectOption("producer_0:data");
   await page.getByLabel("To port", { exact: true }).selectOption("producer_1:data");
-  await expect(page.getByRole("status", { name: "Connection guidance" })).toContainText(/source|driver/i);
+  await expect(page.getByRole("status", { name: "Connection guidance" })).toContainText(/source|driver|driving/i);
   await expect(page.getByRole("button", { name: "Connect", exact: true })).toBeDisabled();
   await expect(page.getByLabel("Net label", { exact: true })).toHaveValue("invalid_drivers");
   await page.getByLabel("To port", { exact: true }).selectOption("consumer_0:data");
@@ -442,10 +442,9 @@ test("@component-topology ignores an Arrange result after another draft edit", a
   await menuAction(page, "Route", "Arrange and route all");
   await expect.poll(() => page.evaluate(() => !!(window as Window & { releaseArrange?: () => void }).releaseArrange)).toBe(true);
   await createDefinition(page, "Late edit");
-  await placeDefinition(page, "Late edit");
   await expect(viewport).toHaveAttribute("style", manualViewport!);
   await page.evaluate(() => (window as Window & { releaseArrange?: () => void }).releaseArrange!());
-  await expect(page.locator(".notice")).toContainText("Placed Late edit");
+  await expect(page.locator(".notice")).toContainText("Added Component Late edit");
   await expect(viewport).toHaveAttribute("style", manualViewport!);
   await page.getByRole("button", { name: "Save to Spec", exact: true }).click();
   await expect(page.locator(".notice")).toContainText("Changes saved to the source");
@@ -524,9 +523,9 @@ test("@component-topology launches former sidebar and action-strip workflows fro
   await menuAction(page, "Edit", "Begin editing");
   await expect(page.locator(".document-status")).toContainText("Editing · No changes");
   await createDefinition(page, "Producer", ["input", "output"]);
-  await placeDefinition(page, "Producer");
+  await expect(page.locator('.react-flow__node[data-id="producer"]')).toHaveClass(/selected/);
   await createDefinition(page, "Consumer", ["input", "output"]);
-  await placeDefinition(page, "Consumer");
+  await expect(page.locator('.react-flow__node[data-id="consumer"]')).toHaveClass(/selected/);
 
   await menuAction(page, "Selection", /Select all/);
   await page.getByRole("menuitem", { name: "View", exact: true }).click();
@@ -592,12 +591,13 @@ test("@component-topology edits a writable specification binding and saves it th
     throw new Error("No empty canvas point is visible.");
   });
   await pane.click({ button: "right", position: emptyPoint });
-  const createLocal = page.getByRole("menuitem", { name: "Create Component…", exact: true });
+  const createLocal = page.getByRole("menuitem", { name: "Add new component…", exact: true });
   await expect(createLocal).toBeEnabled();
   await createLocal.click();
   await page.getByLabel("Name", { exact: true }).fill("spec_block");
   await expect(page.getByText("VLNV: spec2gds.local:work:spec_block:1.0")).not.toBeVisible();
-  await createDefinitionDialog(page).getByRole("button", { name: "Create Component", exact: true }).click();
+  await createDefinitionDialog(page).getByRole("button", { name: "Add new component", exact: true }).click();
+  await expect(page.locator('.react-flow__node[data-id="spec_block"]')).toHaveClass(/selected/);
 
   const save = page.getByRole("button", { name: "Save to Spec", exact: true });
   await expect(save).toBeVisible();
@@ -732,7 +732,6 @@ test("@component-topology pans with left drag while Shift+left-drag remains sele
   await menuAction(page, "Edit", "Begin editing");
   await expect(page.locator(".document-status")).toContainText("Editing · No changes");
   await createDefinition(page, "Marquee target");
-  await placeDefinition(page, "Marquee target");
   const node = page.locator(".react-flow__node").first();
   await expect(node).toBeVisible();
   const nodeBounds = await node.boundingBox();
@@ -750,7 +749,6 @@ test("@component-topology keeps controlled component selection stable after clic
   await page.goto("/");
   await menuAction(page, "Edit", "Begin editing");
   await createDefinition(page, "Stable selection");
-  await placeDefinition(page, "Stable selection");
   const node = page.locator(".react-flow__node[data-id='stable_selection']");
   await expect(node).toHaveClass(/selected/);
 
@@ -799,7 +797,7 @@ test("@component-topology opens clamped semantic context menus from pointer and 
 
   await menuAction(page, "Edit", "Begin editing");
   await createDefinition(page, "Pointer block", ["input", "output"]);
-  await expect(page.locator(".react-flow__node")).toHaveCount(0);
+  await expect(page.locator(".react-flow__node")).toHaveCount(1);
   const createPoint = { x: 420, y: 280 };
   const viewportTransform = await page.locator(".react-flow__viewport").evaluate(element => {
     const matrix = new DOMMatrix(getComputedStyle(element).transform);
@@ -808,7 +806,7 @@ test("@component-topology opens clamped semantic context menus from pointer and 
   await pane.click({ button: "right", position: createPoint });
   await page.getByRole("menuitem", { name: "Place Instance here…", exact: true }).click();
   await submitPlacement(page, "Pointer block");
-  const node = page.locator(".react-flow__node[data-id='pointer_block']");
+  const node = page.locator(".react-flow__node[data-id='pointer_block_2']");
   await expect(node).toBeVisible();
   const center = await node.evaluate((element: HTMLElement) => {
     const matrix = new DOMMatrix(getComputedStyle(element).transform);
@@ -835,7 +833,6 @@ test("@component-topology opens clamped semantic context menus from pointer and 
   await page.getByRole("button", { name: "Close" }).click();
 
   await createDefinition(page, "Context sink", ["input"]);
-  await placeDefinition(page, "Context sink");
   await menuAction(page, "Connect", "New connection");
   await page.getByLabel("From port").selectOption("pointer_block:output");
   await page.getByLabel("To port").selectOption("context_sink:input");
@@ -914,7 +911,6 @@ test("@component-topology downloads and reopens a portable circuit file from Fil
   await page.goto("/");
   await menuAction(page, "Edit", "Begin editing");
   await createDefinition(page, "Inspection block");
-  await placeDefinition(page, "Inspection block");
 
   const downloadPromise = page.waitForEvent("download");
   await menuAction(page, "File", /Save changes/);
@@ -941,7 +937,6 @@ test("@component-topology exports the visible canvas layout consistently to SVG 
   await page.goto("/");
   await menuAction(page, "Edit", "Begin editing");
   await createDefinition(page, "Visual export", ["input", "output"]);
-  await placeDefinition(page, "Visual export");
   const node = page.locator(".react-flow__node[data-id='visual_export']");
   await expect(node).toBeVisible();
   const nodeTransform = await node.evaluate((element) => (element as HTMLElement).style.transform);
@@ -1068,7 +1063,6 @@ test("@component-topology captures Circuit Designer visual baselines across canv
   await page.goto("/");
   await menuAction(page, "Edit", "Begin editing");
   await createDefinition(page, "Baseline block");
-  await placeDefinition(page, "Baseline block");
   await expect(page.locator(".react-flow__node")).toHaveCount(1);
   await saveBaseline("circuit_designer_blueprint_slate_1440x900.png");
 
@@ -1098,4 +1092,64 @@ test("@component-topology captures Circuit Designer visual baselines across canv
   await saveBaseline("circuit_designer_about_dialog.png");
   await page.keyboard.press("Escape");
   await expect(aboutDialog).not.toBeVisible();
+});
+
+test("@component-topology Add new component creates, auto-places non-overlapping instances, selects them, and reverts atomically on single undo", async ({ page }) => {
+  await page.goto("/");
+  await menuAction(page, "Edit", "Begin editing");
+
+  // 1. Toolbar invocation places first component at default coordinates and selects it.
+  await page.getByRole("button", { name: "Add new component", exact: true }).click();
+  const dialog = createDefinitionDialog(page);
+  await dialog.getByLabel("Name", { exact: true }).fill("First Block");
+  await dialog.getByRole("button", { name: "Add port", exact: true }).click();
+  await dialog.getByRole("group", { name: "Port 1" }).getByLabel("Port name").fill("din");
+  await dialog.getByRole("button", { name: "Add new component", exact: true }).click();
+  const firstNode = page.locator(".react-flow__node[data-id='first_block']");
+  await expect(firstNode).toBeVisible();
+  await expect(firstNode).toHaveClass(/selected/);
+
+  // 2. Second toolbar invocation picks non-overlapping coordinates.
+  await page.getByRole("button", { name: "Add new component", exact: true }).click();
+  await dialog.getByLabel("Name", { exact: true }).fill("Second Block");
+  await dialog.getByRole("button", { name: "Add new component", exact: true }).click();
+  const secondNode = page.locator(".react-flow__node[data-id='second_block']");
+  await expect(secondNode).toBeVisible();
+  await expect(secondNode).toHaveClass(/selected/);
+  const boxA = (await firstNode.boundingBox())!;
+  const boxB = (await secondNode.boundingBox())!;
+  const noOverlap = boxA.x + boxA.width <= boxB.x || boxB.x + boxB.width <= boxA.x
+    || boxA.y + boxA.height <= boxB.y || boxB.y + boxB.height <= boxA.y;
+  expect(noOverlap).toBe(true);
+
+  // 3. Single undo removes both Second Block's instance and its Component definition atomically.
+  await menuAction(page, "Edit", /Undo/);
+  await expect(secondNode).toHaveCount(0);
+  await expect(firstNode).toBeVisible();
+  await menuAction(page, "Components", "Component catalog");
+  const catalog = page.getByRole("dialog", { name: "Component catalog", exact: true });
+  await expect(catalog.getByRole("option", { name: "Second Block" })).toHaveCount(0);
+  await expect(catalog.getByRole("option", { name: "First Block" })).toHaveCount(1);
+  await page.keyboard.press("Escape");
+
+  // 4. Context-menu invocation places at the clicked canvas point.
+  const pane = page.locator(".react-flow__pane");
+  const targetPoint = { x: 460, y: 300 };
+  const viewportTransform = await page.locator(".react-flow__viewport").evaluate((element) => {
+    const matrix = new DOMMatrix(getComputedStyle(element).transform);
+    return { x: matrix.e, y: matrix.f, zoom: matrix.a };
+  });
+  await pane.click({ button: "right", position: targetPoint });
+  await page.getByRole("menuitem", { name: "Add new component…", exact: true }).click();
+  await dialog.getByLabel("Name", { exact: true }).fill("Context Block");
+  await dialog.getByRole("button", { name: "Add new component", exact: true }).click();
+  const contextNode = page.locator(".react-flow__node[data-id='context_block']");
+  await expect(contextNode).toBeVisible();
+  await expect(contextNode).toHaveClass(/selected/);
+  const center = await contextNode.evaluate((element: HTMLElement) => {
+    const matrix = new DOMMatrix(getComputedStyle(element).transform);
+    return { x: matrix.e + element.offsetWidth / 2, y: matrix.f + element.offsetHeight / 2 };
+  });
+  expect(Math.abs(center.x - (targetPoint.x - viewportTransform.x) / viewportTransform.zoom)).toBeLessThanOrEqual(10.5);
+  expect(Math.abs(center.y - (targetPoint.y - viewportTransform.y) / viewportTransform.zoom)).toBeLessThanOrEqual(10.5);
 });

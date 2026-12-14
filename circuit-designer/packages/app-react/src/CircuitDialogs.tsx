@@ -128,6 +128,33 @@ export function CircuitConfirmationDialog({
   </CircuitModal>;
 }
 
+export function CircuitReturnToParentDialog({
+  canSave,
+  onCancel,
+  onDiscard,
+  onSave,
+}: {
+  canSave: boolean;
+  onCancel: () => void;
+  onDiscard: () => void;
+  onSave: () => void;
+}) {
+  return <CircuitModal onClose={onCancel} title="Unsaved changes in child Design">
+    <div className="circuit-dialog__copy">
+      <p>
+        {canSave
+          ? "Save your changes before returning to the parent Design, discard the private draft, or cancel to stay here."
+          : "Saving is unavailable until the current conflict or editing access issue is resolved. Discard the private draft to go back, or cancel to stay here."}
+      </p>
+    </div>
+    <div className="circuit-dialog__actions">
+      <button autoFocus onClick={onCancel} type="button">Cancel</button>
+      <button className="danger" onClick={onDiscard} type="button">Discard &amp; go back</button>
+      <button className="primary" disabled={!canSave} onClick={onSave} type="button">Save &amp; go back</button>
+    </div>
+  </CircuitModal>;
+}
+
 export function CircuitSvDispositionDialog({ onCancel, onSave }: {
   onCancel: () => void;
   onSave: (disposition: "retain_reference" | "remove") => void;
@@ -222,7 +249,7 @@ function NewLocalComponentDialog({ onClose, onCreate }: {
     {error && <p role="alert">{error}</p>}
     <div className="circuit-dialog__actions">
       <button type="button" onClick={onClose}>Cancel</button>
-      <button className="primary" disabled={!name.trim()} type="submit">Create Component</button>
+      <button className="primary" disabled={!name.trim()} type="submit">Add new component</button>
     </div>
   </form>;
 }
@@ -358,7 +385,7 @@ export function CircuitDialogs(props: CircuitDialogsProps) {
   }
 
   if (props.dialog === "new-component") {
-    return <CircuitModal onClose={props.onClose} title="Create Component">
+    return <CircuitModal onClose={props.onClose} title="Add new component">
       <NewLocalComponentDialog onClose={props.onClose} onCreate={props.onCreateComponent} />
     </CircuitModal>;
   }
@@ -487,7 +514,7 @@ export function CircuitDialogs(props: CircuitDialogsProps) {
 
   if (props.dialog === "getting-started") {
     return <CircuitModal onClose={props.onClose} title="Getting started">
-      <div className="circuit-dialog__copy"><p>Use <strong>File → New Circuit</strong> or <strong>File → Open Circuit</strong>, then choose <strong>Edit → Begin Editing</strong> before changing the design.</p><p>Create components from the Components menu, connect free terminals directly or through Connect, and use Route for automatic and manual routing.</p><p>Save commits the private draft and downloads the canonical circuit file.</p></div>
+      <div className="circuit-dialog__copy"><p>Use <strong>File → New Circuit</strong> or <strong>File → Open Circuit</strong>, then choose <strong>Edit → Begin Editing</strong> before changing the design.</p><p>Add new components from the Components menu, connect free terminals directly or through Connect, and use Route for automatic and manual routing.</p><p>Save commits the private draft and downloads the canonical circuit file.</p></div>
     </CircuitModal>;
   }
 

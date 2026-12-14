@@ -620,3 +620,16 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .cd-source-catalog__impl { display: flex; align-items: flex-start; gap: 8px; font-size: 12px; }
 .cd-source-catalog__conflicts { display: grid; gap: 8px; }
 .cd-source-catalog__checkbox { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.cd-source-catalog__markdown { display: grid; gap: 6px; font-size: 12px; line-height: 1.45; }
+.cd-source-catalog__markdown p,
+.cd-source-catalog__markdown ul,
+.cd-source-catalog__markdown ol,
+.cd-source-catalog__markdown pre,
+.cd-source-catalog__markdown h4,
+.cd-source-catalog__markdown h5,
+.cd-source-catalog__markdown h6 { margin: 0; }
+.cd-source-catalog__markdown ul,
+.cd-source-catalog__markdown ol { padding-left: 18px; }
+.cd-source-catalog__markdown pre { padding: 8px; border-radius: 4px; border: 1px solid var(--cd-border); overflow-x: auto; font-size: 11px; }
+.cd-source-catalog__markdown code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; }
+.cd-source-catalog__warnings { margin: 0; padding-left: 18px; font-size: 12px; color: var(--cd-text-muted); }
