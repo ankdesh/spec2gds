@@ -170,3 +170,55 @@ def test_components_api_supports_all_ui_functional_status_filters(tmp_path: Path
         assert res.status_code == 200
         ids = [item["id"] for item in res.json()["items"]]
         assert ids == [comp_id], f"Expected {comp_id} for functional_status={status_value}, got {ids}"
+
+
+def test_static_ui_markdown_links_do_not_double_escape_and_sanitize_xss() -> None:
+    import shutil
+    import subprocess
+
+    node_bin = shutil.which("node")
+    if node_bin is None:
+        return
+
+    app_js_path = Path(__file__).resolve().parents[1] / "src/spec_catalog_service/http/static/app.js"
+    script = """
+const fs = require("node:fs");
+const assert = require("node:assert/strict");
+const dummyEl = () => ({
+  addEventListener() {},
+  setAttribute() {},
+  classList: { add() {}, remove() {} },
+  style: {},
+  innerHTML: "",
+  textContent: "",
+  value: ""
+});
+globalThis.__SPEC_CATALOG_SKIP_INIT = true;
+globalThis.document = {
+  getElementById: dummyEl,
+  addEventListener() {}
+};
+eval(fs.readFileSync(process.argv[1], "utf8"));
+const { renderMarkdown, normalizeStatus } = globalThis.__specCatalogUi;
+
+const linkOut = renderMarkdown("See [docs](https://example.com/?a=1&b=2) and a_i + b_i");
+assert.ok(linkOut.includes('href="https://example.com/?a=1&amp;b=2"'), linkOut);
+assert.ok(!linkOut.includes("&amp;amp;"), linkOut);
+assert.ok(!linkOut.includes("<em>"), linkOut);
+
+const xssOut = renderMarkdown("<script>alert(1)</script> [click](javascript:alert(1))");
+assert.ok(!xssOut.includes("<script>"), xssOut);
+assert.ok(!xssOut.includes("javascript:"), xssOut);
+assert.ok(xssOut.includes("&lt;script&gt;"), xssOut);
+
+assert.equal(normalizeStatus("reported_passing"), "reported_pass");
+assert.equal(normalizeStatus("reported_failing"), "reported_fail");
+"""
+    proc = subprocess.run(
+        [node_bin, "-e", script, str(app_js_path)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, f"Node UI check failed: {proc.stderr}\n{proc.stdout}"
+

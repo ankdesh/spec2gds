@@ -136,8 +136,15 @@
     return null;
   }
 
+  function renderPlainInline(rawText) {
+    let html = escapeHtml(rawText);
+    html = html.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+    html = html.replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>");
+    return html;
+  }
+
   // XSS-safe zero-dependency Markdown renderer.
-  // Escapes all raw HTML first and avoids _italic_ so hardware signal names like a_i stay intact.
+  // Parses links before HTML-escaping href once (avoiding &amp;amp;), and avoids _italic_ so signal names like a_i stay intact.
   function renderInlineMarkdown(rawText) {
     const segments = String(rawText || "").split("`");
     return segments
@@ -145,15 +152,25 @@
         if (idx % 2 === 1) {
           return `<code>${escapeHtml(seg)}</code>`;
         }
-        let html = escapeHtml(seg);
-        html = html.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_m, label, href) => {
-          const safe = sanitizeHref(href);
-          if (!safe) return label;
-          return `<a href="${escapeHtml(safe)}" target="_blank" rel="noopener noreferrer">${label}</a>`;
-        });
-        html = html.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
-        html = html.replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>");
-        return html;
+        const linkRe = /\[([^\]]+)\]\(([^)]+)\)/g;
+        let out = "";
+        let lastIndex = 0;
+        let match;
+        while ((match = linkRe.exec(seg)) !== null) {
+          if (match.index > lastIndex) {
+            out += renderPlainInline(seg.slice(lastIndex, match.index));
+          }
+          const safe = sanitizeHref(match[2]);
+          const renderedLabel = renderPlainInline(match[1]);
+          out += safe
+            ? `<a href="${escapeHtml(safe)}" target="_blank" rel="noopener noreferrer">${renderedLabel}</a>`
+            : renderedLabel;
+          lastIndex = linkRe.lastIndex;
+        }
+        if (lastIndex < seg.length) {
+          out += renderPlainInline(seg.slice(lastIndex));
+        }
+        return out;
       })
       .join("");
   }
@@ -1358,6 +1375,15 @@
     }
   });
 
+  if (typeof globalThis !== "undefined") {
+    globalThis.__specCatalogUi = {
+      renderMarkdown,
+      renderInlineMarkdown,
+      sanitizeHref,
+      normalizeStatus
+    };
+  }
+
   // Initialization
   async function init() {
     await checkHealth();
@@ -1365,5 +1391,7 @@
     await loadCatalog();
     setInterval(checkHealth, 15000);
   }
-  void init();
+  if (typeof document !== "undefined" && !globalThis.__SPEC_CATALOG_SKIP_INIT) {
+    void init();
+  }
 })();
