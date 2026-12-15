@@ -141,10 +141,14 @@ async function openEditor(page: Page, owner: string, path: string): Promise<void
   await expect(page.locator(".spec-paper")).toBeVisible();
 }
 async function launchFromEditor(page: Page, route: string, documentId: string): Promise<Page> {
+  const fromCircuit = route === "/launch/circuit";
+  if (fromCircuit) await page.getByRole("menuitem", { name: "Tools", exact: true }).click();
+  const control = page.getByRole(fromCircuit ? "menuitem" : "button", { name: "AI Assistant", exact: true });
+  await expect(control).toBeEnabled();
   const [popup, response] = await Promise.all([
-    page.waitForEvent("popup"),
+    page.context().waitForEvent("page"),
     page.context().waitForEvent("response", reply => new URL(reply.url()).pathname === route),
-    page.getByRole("button", { name: "AI Assistant", exact: true }).click(),
+    control.click(),
   ]);
   assert.equal(response.status(), 303);
   assert.equal(new URL(response.url()).searchParams.get("document_id"), documentId);
