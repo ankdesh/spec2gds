@@ -348,7 +348,9 @@ async function run(): Promise<void> {
         cpSync(join(root, "samples/hierarchical_add_invert8/hierarchy.spec"), packagePath);
         const opened = await json(`${owner}/documents/open`, { path: packagePath });
         await openEditor(editor, owner, packagePath);
-        await launchFromEditor(editor, "/launch/spec-document", opened.document_id);
+        const specAssistant = await launchFromEditor(editor, "/launch/spec-document", opened.document_id);
+        await prompt(specAssistant, "Describe the current specification without changing it.");
+        await expect(specAssistant.getByText("Read-only analysis is complete.", { exact: false })).toBeVisible();
         const designId = opened.designs[0].ref.entity_id;
         const designCard = editor.locator(`#design-${designId.replaceAll("_", "-")}`);
         const circuitPopup = editor.waitForEvent("popup");
