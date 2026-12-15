@@ -66,3 +66,53 @@ test('adoption rejects corrupt archives before changing application files',t=>{
  const result=f.run();assert.notEqual(result.status,0);assert.match(result.stderr,/archive checksum differs/);
  assert.equal(readFileSync(join(f.application,'package.json'),'utf8'),f.before);
 });
+
+type AdoptionFixture = ReturnType<typeof fixture>;
+
+function assistantEvidence(f: AdoptionFixture, { diagnosticFailure = false, missingSuite = false } = {}) {
+ const hash = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
+ const stage = 'application-assistant';
+ const reportPath = join(f.verification, stage, 'summary.json');
+ const checksum = f.promotion.releaseManifestSha256;
+ const suites = ['assistant-units', 'assistant-browser', 'e2e-assistant']
+  .slice(0, missingSuite ? 2 : 3).map(id => ({id, status:'passed', exitCode:0}));
+ mkdirSync(join(f.verification, stage));
+ f.write(reportPath, {mode:'assistant', status:'passed', incomplete:false, sourceCommit:'source',
+  consumerCommit:'consumer', releaseManifestSha256:checksum, suites});
+ const reportSha256 = hash(readFileSync(reportPath));
+ const evidencePath = join(f.verification, 'verification.json');
+ f.write(evidencePath, {...f.evidence, records:[
+  ...f.evidence.records.filter(record => !record.name.startsWith('application-')),
+  {name:stage, code:0, sourceDirty:false, consumerCommit:'consumer', reportSha256},
+  ...(diagnosticFailure ? [{name:'evaluation-catalogue', code:1, required:false}] : []),
+ ]});
+ const evidenceSha256=hash(readFileSync(evidencePath));
+ f.write(join(f.releaseDirectory,'promotion.json'), {...f.promotion, verificationSha256:evidenceSha256,
+  testReports:{[stage]:reportSha256}, approvals:{spec2gds:{status:'approved',mode:'assistant',commit:'consumer',evidenceSha256}}});
+ writeFileSync(join(f.releaseDirectory,'release-manifest.sha256'), checksum+'\n');
+ return reportPath;
+}
+
+test('adoption accepts all three Assistant suites with a failed diagnostic catalogue',t=>{
+ const f=fixture(t);assistantEvidence(f,{diagnosticFailure:true});
+ const result=f.run();assert.equal(result.status,0,result.stderr);
+});
+
+test('adoption rejects a missing Assistant suite before writing pins',t=>{
+ const f=fixture(t);assistantEvidence(f,{missingSuite:true});
+ const result=f.run();assert.notEqual(result.status,0);assert.match(result.stderr,/required suites/);
+ assert.equal(readFileSync(join(f.application,'package.json'),'utf8'),f.before);
+});
+
+test('adoption rejects an Assistant report with a different checksum',t=>{
+ const f=fixture(t);const report=assistantEvidence(f);
+ writeFileSync(report,readFileSync(report,'utf8')+'\n');
+ const result=f.run();assert.notEqual(result.status,0);assert.match(result.stderr,/does not match the promoted release/);
+ assert.equal(readFileSync(join(f.application,'package.json'),'utf8'),f.before);
+});
+
+test('adoption rejects a missing Assistant report',t=>{
+ const f=fixture(t);rmSync(assistantEvidence(f));
+ const result=f.run();assert.notEqual(result.status,0);assert.match(result.stderr,/Missing Assistant acceptance report/);
+ assert.equal(readFileSync(join(f.application,'package.json'),'utf8'),f.before);
+});
