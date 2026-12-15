@@ -12,6 +12,6 @@
     }
   },
   "dependencies": {
-    "@ankdesh/dsh-headless": "0.2.3-ankdesh.19"
+    "@ankdesh/dsh-headless": "0.2.3-ankdesh.22"
   }
 }
