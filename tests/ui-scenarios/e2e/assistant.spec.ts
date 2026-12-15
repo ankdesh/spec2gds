@@ -5,13 +5,17 @@ import { createWriteStream } from "node:fs";
 import { test, expect } from "@playwright/test";
 import { root, stop } from "./fixtures.js";
 
-for (const mode of ["automatic", "restricted"]) {
-  test(`native ${mode} saving preserves a large proposal on disk and checks its receipt`, async ({}, info) => {
+for (const mode of ["automatic", "restricted", "shared-web-launch"]) {
+  const title = mode === "shared-web-launch"
+    ? "opens the Assistant from both editors without sign-in"
+    : `native ${mode} saving preserves a large proposal on disk and checks its receipt`;
+  test(title, async ({}, info) => {
     test.setTimeout(660_000);
     const output = info.outputPath("native");
     const log = createWriteStream(info.outputPath("native.log"));
+    const scenarioArgs = mode === "shared-web-launch" ? [] : ["--large-proposal", "--assistant-presentation-checks"];
     const child = spawn(process.execPath, ["--import", "tsx", "runner/run_scenario.ts", "--scenario", mode,
-      "--large-proposal", "--assistant-presentation-checks", "--output", output], {
+      ...scenarioArgs, "--output", output], {
       cwd: `${root}/tests/ui-scenarios`, env: process.env, detached: true, stdio: ["ignore", "pipe", "pipe"],
     });
     child.stdout?.pipe(log, { end: false }); child.stderr?.pipe(log, { end: false });
