@@ -248,7 +248,7 @@ async function run(): Promise<void> {
   config.activities.scratch_root = join(isolated, "generated");
   config.circuit_designer.preferences_file = join(isolated, "circuit-preferences.json");
   const configPath = join(isolated, "services.json"); writeFileSync(configPath, JSON.stringify(config));
-  const fixture = liveModel ? null : await modelFixture(documentId, { title: documentTitle, largeProposal: args.includes("--large-proposal"), presentation });
+  const fixture = liveModel ? null : await modelFixture(documentId, { title: documentTitle, largeProposal: args.includes("--large-proposal"), presentation, readOnly: scenario === "shared-web-launch" });
   const env = { ...process.env,
     SPEC2GDS_SERVICE_CONFIG: "/missing/obsolete-services.json", SPEC2GDS_PUBLIC_HOST: "obsolete.invalid",
     SPEC_SERVICE_HOST: "obsolete.invalid", SPEC_SERVICE_PORT: "9", AGENT_SPEC_PORT: "9",

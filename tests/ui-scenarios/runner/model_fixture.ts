@@ -28,7 +28,7 @@ export function componentDescription(large = false): string {
     + (large ? "\nDetailed interface explanation. ".repeat(2400) + "\nLarge proposal complete." : "");
 }
 
-export async function modelFixture(documentId: string, options: { title?: string; largeProposal?: boolean; presentation?: boolean } = {}) {
+export async function modelFixture(documentId: string, options: { title?: string; largeProposal?: boolean; presentation?: boolean; readOnly?: boolean } = {}) {
   const requests: any[] = [];
   const failures: string[] = [];
   const fail = (response: any, error: unknown) => {
@@ -69,7 +69,10 @@ export async function modelFixture(documentId: string, options: { title?: string
       const composition = options.presentation && (phase?.inputs.request || userText).includes("entry Design");
       const width=component && !composition?16:8;
       const ports=[{name:"clk",direction:"in",range: null, description: "Port purpose"},{name:"rst_n",direction:"in",range: null, description: "Port purpose"},{name:"irq",direction:"out",range:`${width-1}:0`,description:"Replicated input conjunction"}];
-      if(phase){
+      if(options.readOnly){
+        if(!context && toolNames.has("get_bound_context"))name="get_bound_context";
+        else if(context?.incomplete && toolNames.has("get_bound_context")){name="get_bound_context";args={cursor:context.next_cursor};}
+      }else if(phase){
         if(toolNames.size!==1 || !toolNames.has("structured_output"))throw new Error("A flow phase must expose only structured_output.");
         name="structured_output";
         if(phase.phase.endsWith("architecture/draft"))args={title:`Timer architecture (${width} bits)`,components:[{name:"timer_core",purpose:"Replicate clk & rst_n"}],designs:composition?[{name:"irq_pipeline",purpose:"Connect two existing timer instances."}]:[],interfaces:[{component:"timer_core",ports, parameters: [], constant_context: "" }],clocks_resets:["Combinational inputs, without state."],decomposition_rationale:"One cohesive combinational leaf.",assumptions:[],open_questions:[],concrete_configuration:{width}};
