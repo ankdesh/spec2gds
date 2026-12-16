@@ -5,9 +5,9 @@ set -euo pipefail
 PROJECT_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${PROJECT_ROOT}"
 
-# Named profiles use a dependency-aware local runner.
+# Named profiles and custom suite selections use the unified dependency-aware runner.
 case "${1:-}" in
-  fast|browser-smoke|live-smoke|focused-live|integration|release|regression)
+  fast|browser-smoke|live-smoke|focused-live|assistant-comprehensive|integration|release|regression|custom|--suite|--list-suites)
     exec python3 "${PROJECT_ROOT}/scripts/test_profiles.py" "$@"
     ;;
 esac
@@ -25,32 +25,42 @@ for option in "$@"; do
     --no-browser) browser_tests=false ;;
     --help|-h)
       cat <<'HELP'
-Usage: scripts/test-all.sh [fundamental|extensive|all] [--no-browser] [--dry-run]
-       scripts/test-all.sh fast|browser-smoke|live-smoke|focused-live|release|regression [--dry-run] [--output DIRECTORY]
-       scripts/test-all.sh integration --scope spec,circuit [--dry-run] [--output DIRECTORY]
+Usage: scripts/test-all.sh <profile> [options]
+       scripts/test-all.sh --suite <suite_ids> [options]
+       scripts/test-all.sh --list-suites
+       scripts/test-all.sh [fundamental|extensive|all] [--no-browser] [--dry-run]
 
-fast: routine deterministic Python, JavaScript, fixture, and schema checks.
-browser-smoke: tagged Spec Editor and Circuit Designer checks with real services.
-live-smoke: exactly three short live model checks with configured credentials.
-focused-live: opt-in Bedrock evaluation of focused Lists 1–3 on both tracks.
-integration: affected real-service/API, Harness, browser and Activity checks.
-release: deterministic release regression without live model calls.
-regression: full deterministic regression and broader repeated live evaluation.
-Scopes: spec, circuit, assistant, verification, activities, shared, all.
-Profiles report incomplete prerequisites as unverified and return nonzero.
-See docs/testing-strategy.md for profile selection, evidence and coding-agent rules.
+Unified profiles (all emit unified summary.html + summary.json under temp/TEMP_tests-*):
+  fast                     Routine deterministic Python, JavaScript, fixture, and schema checks.
+  browser-smoke            Tagged (@smoke) Spec Editor and Circuit Designer checks with real services.
+  live-smoke               Three short live OpenAI model checks.
+  focused-live             Live AWS Bedrock evaluation of the 35-case multi-turn E2E focused lists.
+  assistant-comprehensive  Comprehensive 79-case AI Assistant capability & integration suite.
+  integration              Affected real-service/API, Harness, browser, and Activity checks (--scope).
+  release                  Deterministic release regression without live model calls.
+  regression               Full deterministic regression and broader repeated live evaluation.
 
-fundamental (default): fast Python and all Circuit/Assistant unit/API tests.
-extensive: remaining Python toolchain/CLI tests, Harness integration and browser tests.
-all: both tiers, without repeating the fundamental tests.
+Selection & assistant-suite options:
+  --suite <ids>               Run specific suite ID(s) with dependencies (see --list-suites).
+  --scope <scopes>            Integration scopes: spec, circuit, assistant, verification, activities, shared, all.
+  --provider <name>           Model provider for assistant-comprehensive: amazon-bedrock (default) or openai.
+  --model <name>              Model override for assistant-comprehensive or focused-live.
+  --category <csv>            Capability categories (e.g. editor_integration,circuit_integration).
+  --domain <csv>              Capability domains: unbound, spec, circuit, cross_app.
+  --track <ui|headless>       Filter assistant-comprehensive or focused-live to ui or headless.
+  --tag <csv>                 Capability tags (e.g. smoke, core, drift, rtl).
+  --case <csv>                Specific case ID(s) for assistant-comprehensive or focused-live.
+  --list <csv>                Focused-live lists (default: list1,list2,list3).
+  --repeats <n>               Repeat count for assistant-comprehensive or focused-live.
+  --catalog-only              Build unified capability HTML report without calling any model.
+  --baseline <report.json>    Compare capability results against an earlier report.json.
+  --headed                    Run Playwright Chromium headed for UI checks.
+  --coverage                  Collect code coverage on supported unit/service checks.
+  --output <dir>              Target empty directory under temp/ for reports and evidence.
+  --dry-run                   Print selected suites and prerequisites without running checks.
 
---no-browser: leave browser suites to their existing dedicated commands.
---dry-run: print commands without building or running tests.
-
-Run scripts/setup-all.sh first. Extensive requires Verilator 5.x and GNU Make;
-optional SystemC/CIRCT tests keep their existing configuration-based skips.
-Legacy tiers require no model API key. Tutorial validation runs separately.
-See docs/development.md for prerequisites and scope.
+Legacy shell tiers: fundamental, extensive, all (with --no-browser, --dry-run).
+See docs/testing-strategy.md and docs/ai-assistant-capability-suite.md for details.
 HELP
       exit 0 ;;
     *) echo "Unknown argument: ${option}. Use --help." >&2; exit 2 ;;

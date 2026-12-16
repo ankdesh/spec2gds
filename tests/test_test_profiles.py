@@ -360,3 +360,26 @@ def test_focused_live_uses_its_own_profile_and_credentials():
     assert runner.prerequisite_errors(("bedrock",), {"AWS_DEFAULT_REGION": "test"})
     assert runner.prerequisite_errors(("bedrock",), {"AWS_PROFILE": "test"})
     assert not runner.prerequisite_errors(("bedrock",), {"AWS_REGION": "test", "AWS_PROFILE": "test"})
+
+
+def test_assistant_comprehensive_profile_options_and_custom_suite_selection(capsys):
+    assert runner.main(["--list-suites"]) == 0
+    listed = capsys.readouterr().out
+    assert "assistant-comprehensive" in listed and "evaluation-catalogue" in listed
+
+    assert runner.main(["assistant-comprehensive", "--catalog-only", "--dry-run"]) == 0
+    rows = [json.loads(line) for line in capsys.readouterr().out.splitlines() if line.startswith("{")]
+    assert [row["id"] for row in rows] == ["assistant-comprehensive"]
+    assert rows[0]["requirements"] == ["scenarios"]
+    assert "--catalog-only" in rows[0]["command"]
+
+    assert runner.main(["assistant-comprehensive", "--provider", "openai", "--track", "headless", "--tag", "smoke", "--dry-run"]) == 0
+    openai_rows = [json.loads(line) for line in capsys.readouterr().out.splitlines() if line.startswith("{")]
+    cap = next(row for row in openai_rows if row["id"] == "assistant-comprehensive")
+    assert "live" in cap["requirements"] and "bedrock" not in cap["requirements"]
+    assert "browser" not in cap["requirements"]
+    assert "--provider" in cap["command"] and "openai" in cap["command"]
+
+    assert runner.main(["--suite", "assistant-units,evaluation-catalogue", "--dry-run"]) == 0
+    custom_rows = [json.loads(line) for line in capsys.readouterr().out.splitlines() if line.startswith("{")]
+    assert [row["id"] for row in custom_rows] == ["assistant-units", "evaluation-catalogue"]

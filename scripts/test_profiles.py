@@ -32,7 +32,17 @@ else:
 
 ROOT = Path(__file__).resolve().parents[1]
 SCOPES = {"spec", "circuit", "assistant", "verification", "activities", "shared"}
-PROFILES = ("fast", "browser-smoke", "live-smoke", "focused-live", "integration", "release", "regression")
+PROFILES = (
+    "fast",
+    "browser-smoke",
+    "live-smoke",
+    "focused-live",
+    "assistant-comprehensive",
+    "integration",
+    "release",
+    "regression",
+    "custom",
+)
 SMOKE_CASES = ("description", "wire-range", "restricted-description")
 SCENARIOS = ("automatic", "restricted", "live", "binding", "repeated", "architecture")
 
@@ -174,7 +184,25 @@ def suite_catalogue() -> dict[str, Suite]:
     add("evaluation-catalogue", ["npm", "run", "test:capabilities", "--", "--catalog-only", "--output", "{output}"],
         ["assistant"], "catalogue validation", "catalogued-only", cwd="tests/ui-scenarios",
         dependencies=(), requirements=("scenarios",))
+    add("assistant-comprehensive", ["npm", "run", "test:capabilities", "--", "--output", "{output}"],
+        ["spec", "circuit", "assistant"], "capability & integration", "live-model/real-services",
+        cwd="tests/ui-scenarios", dependencies=("build-assistant", "build-circuit"),
+        requirements=("python", "harness", "scenarios", "bedrock", "zstd", "hardware", "browser"), timeout=14400)
     return suites
+
+
+def expand_suite_dependencies(selected: list[str], catalogue: dict[str, Suite]) -> list[Suite]:
+    """Expand dependencies in topological order without duplicates."""
+    ordered: dict[str, Suite] = {}
+
+    def include(id: str) -> None:
+        for dependency in catalogue[id].dependencies:
+            include(dependency)
+        ordered[id] = catalogue[id]
+
+    for id in selected:
+        include(id)
+    return list(ordered.values())
 
 
 def select_suites(profile: str, scopes: set[str]) -> list[Suite]:
@@ -190,6 +218,8 @@ def select_suites(profile: str, scopes: set[str]) -> list[Suite]:
         selected = live
     elif profile == "focused-live":
         selected = ["focused-live-headless", "focused-live-ui"]
+    elif profile == "assistant-comprehensive":
+        selected = ["assistant-comprehensive"]
     elif profile in ("release", "regression"):
         selected = ["python-fast", *fundamentals, "python-extensive", "hardware-extensive", "harness", "spec-browser", "circuit-browser",
                     "assistant-browser", "evaluation-catalogue", "spec-circuit-flow"]
@@ -210,16 +240,7 @@ def select_suites(profile: str, scopes: set[str]) -> list[Suite]:
         if scopes.intersection({"spec", "assistant"}):
             candidates.append("python-extensive")
         selected = [id for id in candidates if scopes.intersection(catalogue[id].scopes)]
-    ordered: dict[str, Suite] = {}
-
-    def include(id):
-        for dependency in catalogue[id].dependencies:
-            include(dependency)
-        ordered[id] = catalogue[id]
-
-    for id in selected:
-        include(id)
-    return list(ordered.values())
+    return expand_suite_dependencies(selected, catalogue)
 
 
 def tool_version(command: list[str], env: dict[str, str]) -> str:
@@ -441,24 +462,88 @@ def run_suite(suite: Suite, destination: Path, env: dict[str, str]) -> dict:
             summary = json.loads((destination / "summary.json").read_text())
             result["provider"] = summary["provider"]
             result["model"] = summary["model"]
-            result["cases"] = [{
-                "name": f"{row['caseId']} repeat {row['repeatIndex']}",
-                "status": row["status"],
-                "duration_seconds": row["durationMs"] / 1000,
-                "explanation": row.get("firstFailureStage", ""),
-                "evidence_dir": row["evidenceDir"],
-                "telemetry_available": row["telemetry"]["available"],
-            } for row in summary["results"]]
             manifest_path = ROOT / "tests/ui-scenarios/focused-lists/manifest.json"
             manifest = json.loads(manifest_path.read_text())
+            manifest_by_id = {item["id"]: item for item in manifest["cases"]}
+            result["cases"] = []
+            for row in summary["results"]:
+                meta = manifest_by_id.get(row["caseId"], {})
+                cues = row.get("failureCuesDetected") or []
+                result["cases"].append({
+                    "id": row["caseId"],
+                    "name": f"{row['caseId']} repeat {row['repeatIndex']}",
+                    "status": row["status"],
+                    "duration_seconds": row["durationMs"] / 1000,
+                    "explanation": row.get("firstFailureStage", ""),
+                    "evidence_dir": row["evidenceDir"],
+                    "telemetry_available": row["telemetry"]["available"],
+                    "track": row.get("track"),
+                    "category": f"focused:{row.get('list', '')}",
+                    "domain": "spec/circuit",
+                    "what_it_tests": meta.get("title", row.get("title", "")),
+                    "expected_behavior": f"Complete {meta.get('turns', '?')}-turn E2E scenario ({', '.join(meta.get('requirements', []))}).",
+                    "actual_outcome": row.get("error") or ("Completed all E2E assertions." if row["status"] == "passed" else "Failed."),
+                    "failure_meaning": f"Expected cues: {', '.join(row.get('expectedFailureCues', []))}.",
+                    "failure_cues": cues,
+                    "triage_bucket": "passed" if row["status"] == "passed" else (cues[0] if cues else "assertion_failure"),
+                    "steps": row.get("telemetry", {}).get("totalSteps", 0),
+                    "input_tokens": row.get("telemetry", {}).get("totalInputTokens", 0),
+                    "output_tokens": row.get("telemetry", {}).get("totalOutputTokens", 0),
+                    "error": row.get("error"),
+                })
             track = suite.id.removeprefix("focused-live-")
-            expected = {f"{case['id']} repeat 1" for case in manifest["cases"]
-                        if case["track"] == track and case["list"] in {"list1", "list2", "list3"}}
-            observed = {case["name"] for case in result["cases"]}
-            if len(result["cases"]) != len(expected) or observed != expected:
+            list_idx = suite.command.index("--list") + 1 if "--list" in suite.command else -1
+            selected_lists = set(suite.command[list_idx].split(",")) if list_idx > 0 else {"list1", "list2", "list3"}
+            case_idx = suite.command.index("--case") + 1 if "--case" in suite.command else -1
+            selected_cases = set(suite.command[case_idx].split(",")) if case_idx > 0 else set()
+            expected_ids = {
+                case["id"]
+                for case in manifest["cases"]
+                if case["track"] == track
+                and (case["id"] in selected_cases if selected_cases else case["list"] in selected_lists)
+            }
+            observed_ids = {row["caseId"] for row in summary["results"]}
+            if not observed_ids or observed_ids != expected_ids:
                 result.update(status="failed", reason="The focused evaluation evidence is incomplete.")
         except (OSError, ValueError, KeyError, TypeError):
             result.update(status="failed", reason="The focused evaluation evidence is missing or malformed.")
+    if suite.id in {"assistant-comprehensive", "evaluation-catalogue"}:
+        try:
+            report_data = json.loads((destination / "report.json").read_text())
+            result["provider"] = report_data.get("provider")
+            result["model"] = report_data.get("model")
+            result["cases"] = []
+            for row in report_data.get("results", []):
+                meta = row.get("caseMeta", {})
+                result["cases"].append({
+                    "id": row["caseId"],
+                    "name": f"{row['caseId']} ({meta.get('what_it_tests', row['category'])})",
+                    "status": row["status"],
+                    "duration_seconds": row.get("durationMs", 0) / 1000,
+                    "explanation": row.get("firstFailureStage") or row.get("actualOutcomeSummary", ""),
+                    "evidence_dir": row.get("evidenceDir", ""),
+                    "telemetry_available": row.get("telemetry", {}).get("available"),
+                    "track": row.get("track"),
+                    "domain": row.get("domain"),
+                    "category": row.get("category"),
+                    "expectation_status": row.get("expectationStatus", "current"),
+                    "triage_bucket": row.get("triageBucket", ""),
+                    "failure_cues": row.get("failureCuesDetected", []),
+                    "what_it_tests": meta.get("what_it_tests", ""),
+                    "expected_behavior": meta.get("expected_behavior", ""),
+                    "actual_outcome": row.get("actualOutcomeSummary", ""),
+                    "failure_meaning": row.get("triageSummary") or meta.get("failure_meaning", ""),
+                    "debugging_hints": meta.get("debugging_hints", ""),
+                    "reevaluation_trigger": meta.get("reevaluation_trigger", ""),
+                    "steps": row.get("telemetry", {}).get("totalSteps", 0),
+                    "input_tokens": row.get("telemetry", {}).get("totalInputTokens", 0),
+                    "output_tokens": row.get("telemetry", {}).get("totalOutputTokens", 0),
+                    "error": row.get("error"),
+                })
+            if not result["cases"] and not report_data.get("catalogOnly"):
+                result.update(status="failed", reason="The capability evaluation evidence is incomplete.")
+        except (OSError, ValueError, KeyError, TypeError):
+            result.update(status="failed", reason="The capability evaluation evidence is missing or malformed.")
     if suite.id.startswith("e2e-") or suite.id in {"spec-smoke", "circuit-smoke"}:
         if not result.get("cases") and result["status"] == "passed":
             result.update(status="failed", reason="The browser evidence report is incomplete or malformed.")
@@ -513,35 +598,152 @@ def write_reports(report: dict, output: Path, env: dict[str, str]) -> None:
     (output / "summary.html").write_text(redact(render_report(safe_report, output), env), encoding="utf-8")
 
 
+def configure_suite_options(suites: list[Suite], args: argparse.Namespace) -> list[Suite]:
+    """Apply CLI filters and provider/runner options to selected suites cleanly."""
+    configured: list[Suite] = []
+    for suite in suites:
+        if suite.id.startswith("focused-live-"):
+            track = suite.id.removeprefix("focused-live-")
+            if args.track and args.track != track:
+                continue
+            cmd = list(suite.command)
+            if args.list:
+                idx = cmd.index("--list") + 1
+                cmd[idx] = args.list
+            if args.repeats is not None:
+                idx = cmd.index("--repeats") + 1
+                cmd[idx] = str(args.repeats)
+            if args.case:
+                cmd.extend(["--case", args.case])
+            if args.model:
+                cmd.extend(["--model", args.model])
+            if args.headed and track == "ui":
+                cmd.append("--headed")
+            configured.append(replace(suite, command=tuple(cmd)))
+            continue
+
+        if suite.id == "assistant-comprehensive":
+            cmd = list(suite.command)
+            reqs = list(suite.requirements)
+            deps = suite.dependencies
+            evidence = suite.evidence
+            if args.catalog_only:
+                cmd.append("--catalog-only")
+                reqs = ["scenarios"]
+                deps = ()
+                evidence = "catalogued-only"
+            else:
+                if args.provider == "openai":
+                    reqs = ["live" if r == "bedrock" else r for r in reqs]
+                if args.track == "headless":
+                    reqs = [r for r in reqs if r != "browser"]
+            if args.provider:
+                cmd.extend(["--provider", args.provider])
+            if args.model:
+                cmd.extend(["--model", args.model])
+            if args.category:
+                cmd.extend(["--category", args.category])
+            if args.domain:
+                cmd.extend(["--domain", args.domain])
+            if args.track:
+                cmd.extend(["--track", args.track])
+            if args.tag:
+                cmd.extend(["--tag", args.tag])
+            if args.case:
+                cmd.extend(["--case", args.case])
+            if args.repeats is not None:
+                cmd.extend(["--repeats", str(args.repeats)])
+            if args.baseline:
+                cmd.extend(["--baseline", str(Path(args.baseline).resolve())])
+            if args.headed:
+                cmd.append("--headed")
+            configured.append(
+                replace(suite, command=tuple(cmd), requirements=tuple(reqs), dependencies=deps, evidence=evidence)
+            )
+            continue
+
+        configured.append(suite)
+
+    if args.catalog_only:
+        # Drop build-only suites that were only needed for live execution of capabilities.
+        non_build = [s for s in configured if not s.id.startswith("build-")]
+        needed_ids = {s.id for s in non_build}
+        for s in non_build:
+            needed_ids.update(s.dependencies)
+        configured = [s for s in configured if s.id in needed_ids]
+    return configured
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("profile", choices=PROFILES)
+    parser.add_argument("profile", nargs="?", choices=PROFILES, help="Test profile to run (or omit when using --suite / --list-suites).")
+    parser.add_argument("--suite", help="Comma-separated suite IDs from the catalogue (with dependencies).")
+    parser.add_argument("--list-suites", action="store_true", help="List all available suite IDs, scopes, and layers.")
     parser.add_argument("--scope", default="all", help="Comma-separated integration scopes; default: all.")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--rtl-cases", help="Limit regression live RTL evaluation to a comma-separated list; retain all other suites.")
     parser.add_argument("--coverage", action="store_true", help="Measure selected unit/service checks; do not select extra checks.")
     parser.add_argument("--output", type=Path, help="New, empty report directory; default: an ignored repository temp/TEMP_* directory.")
+    parser.add_argument("--provider", choices=("amazon-bedrock", "openai"), default="amazon-bedrock", help="Model provider for assistant-comprehensive.")
+    parser.add_argument("--model", help="Model override for assistant-comprehensive or focused-live.")
+    parser.add_argument("--category", help="Comma-separated capability categories.")
+    parser.add_argument("--domain", help="Comma-separated capability domains.")
+    parser.add_argument("--track", choices=("ui", "headless"), help="Restrict assistant-comprehensive or focused-live to ui or headless.")
+    parser.add_argument("--tag", help="Comma-separated capability tags (e.g. smoke, core, drift).")
+    parser.add_argument("--case", help="Comma-separated case IDs for assistant-comprehensive or focused-live.")
+    parser.add_argument("--list", help="Comma-separated lists for focused-live (default: list1,list2,list3).")
+    parser.add_argument("--repeats", type=int, help="Repeat count for assistant-comprehensive or focused-live.")
+    parser.add_argument("--catalog-only", action="store_true", help="Generate capability catalogue report without running live checks.")
+    parser.add_argument("--baseline", help="Prior report.json path for capability regression comparison.")
+    parser.add_argument("--headed", action="store_true", help="Run Playwright Chromium headed for UI checks.")
     args = parser.parse_args(argv)
+
+    catalogue = suite_catalogue()
+    if args.list_suites:
+        for sid, s in catalogue.items():
+            print(f"{sid:24s} scopes={','.join(s.scopes):28s} layer={s.layer:22s} evidence={s.evidence}")
+        return 0
+
+    if args.suite:
+        requested = [item.strip() for item in args.suite.split(",") if item.strip()]
+        unknown = [item for item in requested if item not in catalogue]
+        if not requested or unknown:
+            parser.error(f"Unknown --suite identifier(s): {', '.join(unknown) or 'none'}")
+        profile = args.profile or "custom"
+    elif args.profile and args.profile != "custom":
+        profile = args.profile
+    else:
+        parser.error("Specify a profile or --suite <ids> (use --list-suites to view available suites).")
+
     scopes = set(args.scope.split(","))
     if scopes != {"all"} and (not scopes or not scopes <= SCOPES):
         parser.error("Use all or comma-separated scopes: " + ", ".join(sorted(SCOPES)))
-    if args.profile != "integration" and args.scope != "all":
+    if profile != "integration" and args.scope != "all":
         parser.error("--scope is only supported by integration.")
     scopes = SCOPES.copy() if scopes == {"all"} else scopes
-    if args.profile == "browser-smoke":
+    if profile == "browser-smoke":
         scopes = {"spec", "circuit"}
-    elif args.profile == "live-smoke":
+    elif profile == "live-smoke":
         scopes = {"spec", "assistant"}
-    if args.profile == "focused-live":
+    elif profile in {"focused-live", "assistant-comprehensive"}:
         scopes = {"spec", "circuit", "assistant"}
-    suites = select_suites(args.profile, scopes)
+
+    if args.suite:
+        requested = [item.strip() for item in args.suite.split(",") if item.strip()]
+        suites = expand_suite_dependencies(requested, catalogue)
+        scopes = set().union(*(s.scopes for s in suites))
+    else:
+        suites = select_suites(profile, scopes)
+
+    suites = configure_suite_options(suites, args)
+
     rtl_cases = None
     if args.rtl_cases is not None:
-        if args.profile != "regression":
+        if profile != "regression":
             parser.error("--rtl-cases is only supported by regression.")
         rtl_cases = args.rtl_cases.split(",")
-        catalogue = json.loads((ROOT / "tests/evaluation/rtl/cases.json").read_text())
-        known_cases = {case["id"] for case in catalogue["cases"]}
+        rtl_catalogue = json.loads((ROOT / "tests/evaluation/rtl/cases.json").read_text())
+        known_cases = {case["id"] for case in rtl_catalogue["cases"]}
         if len(set(rtl_cases)) != len(rtl_cases) or not rtl_cases or any(case not in known_cases for case in rtl_cases):
             parser.error("--rtl-cases requires distinct known RTL case IDs.")
         suites = [replace(suite, command=(*suite.command, "--case", args.rtl_cases))
@@ -571,7 +773,7 @@ def main(argv: list[str] | None = None) -> int:
     if endpoint.port:
         host += f":{endpoint.port}"
     safe_endpoint = urlunsplit((endpoint.scheme, host, endpoint.path, "", ""))
-    report = {"schema_version": "spec2gds.test-run.v1", "profile": args.profile,
+    report = {"schema_version": "spec2gds.test-run.v1", "profile": profile,
               "scopes": sorted(scopes), "started_at": datetime.now(UTC).isoformat(),
               "source_revision": tool_version(["git", "rev-parse", "HEAD"], env),
               "source_dirty": bool(tool_version(["git", "status", "--porcelain"], env)),
@@ -592,11 +794,18 @@ def main(argv: list[str] | None = None) -> int:
               ],
               "coverage_gaps": ["automated visual baselines",
                                 "system-wide performance and accessibility thresholds"], "suites": []}
-    if args.profile == "focused-live":
-        report["model"] = {"name": env.get("BEDROCK_MODEL") or "qwen.qwen3-coder-next",
+    if profile == "focused-live":
+        report["model"] = {"name": args.model or env.get("BEDROCK_MODEL") or "qwen.qwen3-coder-next",
                            "provider": "amazon-bedrock", "region": env.get("AWS_REGION") or env.get("AWS_DEFAULT_REGION"),
                            "focused_step_limit": 3, "clarified_step_limit": 4}
-    if args.profile == "fast":
+    elif profile == "assistant-comprehensive":
+        model_default = "gpt-4o-mini" if args.provider == "openai" else "qwen.qwen3-coder-next"
+        model_env = env.get("OPENAI_MODEL") if args.provider == "openai" else env.get("BEDROCK_MODEL")
+        report["model"] = {"name": args.model or model_env or model_default,
+                           "provider": args.provider,
+                           "region": safe_endpoint if args.provider == "openai" else (env.get("AWS_REGION") or env.get("AWS_DEFAULT_REGION")),
+                           "focused_step_limit": 3, "clarified_step_limit": 4}
+    if profile == "fast":
         report["coverage_gaps"].append(
             "Fast samples unit and contract checks. Browser, wider service, hardware, and live model checks are separate."
         )

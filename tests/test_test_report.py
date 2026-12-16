@@ -118,3 +118,38 @@ def test_individual_case_labels_omit_diagnostic_parameter_values(tmp_path):
     }]}, tmp_path)
     assert "source integrity" in html
     assert "private-diagnostic-hash" not in html
+
+
+def test_unified_triage_table_renders_expectation_and_failure_meaning(tmp_path):
+    html = render_report({"profile": "assistant-comprehensive", "status": "failed", "suites": [{
+        "id": "assistant-comprehensive", "status": "failed", "duration_seconds": 4,
+        "cases": [{
+            "id": "CAP-INT-SE-01",
+            "name": "CAP-INT-SE-01",
+            "status": "failed",
+            "duration_seconds": 4,
+            "track": "ui",
+            "domain": "cross_app",
+            "category": "editor_integration",
+            "expectation_status": "drift_suspected",
+            "triage_bucket": "expectation_or_contract_drift",
+            "failure_cues": ["ui_contract_mismatch", "expectation_drift"],
+            "what_it_tests": "Spec Editor header AI Assistant launch checks AS-29 wording.",
+            "expected_behavior": "Notice does not call writable conversation read-only.",
+            "actual_outcome": "Toast displayed read-only AI Assistant chat.",
+            "failure_meaning": "Confirmed AS-29 vs App.tsx UI wording drift.",
+            "debugging_hints": "Inspect App.tsx#L617.",
+            "reevaluation_trigger": "Fixing App.tsx or updating AS-29.",
+            "evidence_dir": "temp/TEMP_cap/CAP-INT-SE-01/repeat_1",
+            "steps": 2,
+            "input_tokens": 120,
+            "output_tokens": 45,
+        }],
+    }]}, tmp_path)
+    parsed = report_content(html)
+    assert "script" not in parsed.tags
+    assert "Unified capability" in html and "Failures &amp; suspected drift" in html
+    for heading in ("What It Was Supposed to Test", "Expected Behavior", "What Failure Means", "Debug &amp; Re-evaluation"):
+        assert heading in html
+    assert "Confirmed AS-29 vs App.tsx UI wording drift." in html
+    assert "Drift suspected" in html
