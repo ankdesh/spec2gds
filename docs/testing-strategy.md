@@ -76,9 +76,12 @@ Select tutorial work separately through the
 
 ### AI Assistant focused preset
 
-Use the [focused scenario catalogue](focused-preset-test-lists.md) for case IDs,
-interactive batches, and the links to the Assistant requirements. Fast checks the
-manifest and isolated contracts. Scoped integration checks the real services and
+Keep the two live Assistant suites separate:
+
+- **Focused E2E Regression** ([focused scenario catalogue](focused-preset-test-lists.md)): 35 multi-turn E2E cases (`UI-L1`–`UI-L4`, `HL-L1`–`HL-L4`) executed by `scripts/test-all.sh focused-live` on AWS Bedrock to catch regressions in fewer runs.
+- **Comprehensive Capability & Integration Reference** ([capability suite guide](ai-assistant-capability-suite.md)): 79 one-shot capability and **Spec Editor** / **Circuit Designer** integration checks (`tests/ui-scenarios/capability-suite/`) generating a standalone static `report.html` triage matrix.
+
+Fast checks the manifest and isolated contracts. Scoped integration checks the real services and
 browser with fixed responses. The opt-in live profile measures model behavior on
 real services. Use the first failing stage to choose the lowest effective
 regression check. Keep lint, RTL generation, and simulation evidence distinct.

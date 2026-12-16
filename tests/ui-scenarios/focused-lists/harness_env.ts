@@ -15,6 +15,12 @@ import { createServer } from "node:net";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  DEFAULT_BEDROCK_MODEL,
+  resolveProviderEnvironment,
+  writeProviderPatchFile,
+  type ModelProvider,
+} from "./provider_patch.js";
+import {
   classifyFailureCues,
   summarizeResults,
   VALID_LIST_IDS,
@@ -33,7 +39,8 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = resolve(HERE, "../../..");
 export const UI_SCENARIOS_ROOT = resolve(HERE, "..");
 export const MANIFEST_PATH = resolve(HERE, "manifest.json");
-export const DEFAULT_BEDROCK_MODEL = "qwen.qwen3-coder-next";
+export { DEFAULT_BEDROCK_MODEL };
+export type { ModelProvider };
 export const READY_POLL_TIMEOUT_MS = 45_000;
 export const POLL_INTERVAL_MS = 150;
 export const DEFAULT_MAX_STEPS_PER_TURN = 3;
@@ -137,22 +144,8 @@ export function resolveBedrockEnvironment(modelOverride?: string): {
   readonly model: string;
   readonly region: string;
 } {
-  const region = process.env.AWS_REGION || process.env.AWS_DEFAULT_REGION || "";
-  if (!region) {
-    throw new Error("AWS_REGION or AWS_DEFAULT_REGION must be set for AWS Bedrock evaluation runs.");
-  }
-  const hasAuth = Boolean(
-    process.env.AWS_BEARER_TOKEN_BEDROCK ||
-      process.env.AWS_PROFILE ||
-      (process.env.AWS_ACCESS_KEY_ID && process.env.AWS_SECRET_ACCESS_KEY),
-  );
-  if (!hasAuth) {
-    throw new Error(
-      "AWS Bedrock credentials are required (AWS_ACCESS_KEY_ID+AWS_SECRET_ACCESS_KEY, AWS_BEARER_TOKEN_BEDROCK, or AWS_PROFILE).",
-    );
-  }
-  const model = modelOverride || process.env.BEDROCK_MODEL || DEFAULT_BEDROCK_MODEL;
-  return { model, region };
+  const resolved = resolveProviderEnvironment("amazon-bedrock", modelOverride);
+  return { model: resolved.model, region: resolved.locationLabel };
 }
 
 /** Enforce repository temp/TEMP_* path hygiene per AGENTS.md. */
@@ -177,73 +170,7 @@ export function writeBedrockPatchFile(
     readonly circuitAllowlist: string;
   },
 ): string {
-  mkdirSync(directory, { recursive: true });
-  const patchPath = join(directory, "bedrock.patch.yml");
-  const patches = [
-    {
-      id: "agent-default-model",
-      config: {
-        provider: "amazon-bedrock",
-        model,
-      },
-    },
-    {
-      id: "llm-pi-ai",
-      config: {
-        providers: {
-          "amazon-bedrock": { retryPolicy: { mode: "normal", maxRetries: 0 } },
-        },
-      },
-    },
-    {
-      id: "spec2gds-assistant",
-      config: {
-        provider: "amazon-bedrock",
-        model,
-        stateRoot: { __jsExpr: "process.env.ASSISTANT_STATE || dshHomePath('product')" },
-        scratchRoot: { __jsExpr: "process.env.SPEC2GDS_SCRATCH_ROOT || dshHomePath('workspaces')" },
-        specDocumentRoot: options.specDocumentRoot,
-        specAllowlist: options.specAllowlist,
-        circuitAllowlist: options.circuitAllowlist,
-        requestTimeoutMs: { __jsExpr: "Number(process.env.ASSISTANT_OWNER_TIMEOUT_MS || 30000)" },
-        maxStepsPerTurn: { __jsExpr: "Number(process.env.ASSISTANT_MAX_STEPS_PER_TURN || 3)" },
-        maxOutputTokens: { __jsExpr: "Number(process.env.ASSISTANT_MAX_OUTPUT_TOKENS || 16384)" },
-        flowReceiptPollMillis: 1000,
-        interactiveForms: {
-          __jsExpr:
-            "process.env.ASSISTANT_INTERACTIVE_FORMS !== undefined ? process.env.ASSISTANT_INTERACTIVE_FORMS !== 'false' : (process.env.ASSISTANT_PROFILE || 'spec2gds-web') === 'spec2gds-web'",
-        },
-        execution: {
-          goal: {
-            maxRounds: 8,
-            maxRequests: 32,
-            maxTokens: 300000,
-            maxActiveMillis: 1800000,
-            maxMembers: 1,
-            maxConcurrency: 1,
-            maxPending: 100,
-            maxEvents: 256,
-            maxPayloadBytes: 131072,
-            maxDepth: 16,
-          },
-          orchestrated: {
-            maxRounds: 8,
-            maxRequests: 48,
-            maxTokens: 500000,
-            maxActiveMillis: 2700000,
-            maxMembers: 7,
-            maxConcurrency: 3,
-            maxPending: 1000,
-            maxEvents: 1000,
-            maxPayloadBytes: 131072,
-            maxDepth: 16,
-          },
-        },
-      },
-    },
-  ];
-  writeFileSync(patchPath, JSON.stringify(patches, null, 2) + "\n", "utf8");
-  return patchPath;
+  return writeProviderPatchFile(directory, "amazon-bedrock", model, options);
 }
 
 /** Allocate four free ephemeral ports on 127.0.0.1 for an isolated service stack. */
@@ -362,6 +289,7 @@ export class CaseHarnessStack {
   readonly patchPath: string;
   readonly configPath: string;
   readonly urls: ServiceUrls;
+  readonly provider: ModelProvider;
   readonly model: string;
   readonly requireHumanApproval: boolean;
   readonly interactiveForms: boolean;
@@ -381,6 +309,7 @@ export class CaseHarnessStack {
     configPath: string;
     urls: ServiceUrls;
     ports: { specPort: number; assistantPort: number; circuitPort: number; circuitUiPort: number };
+    provider: ModelProvider;
     model: string;
     requireHumanApproval: boolean;
     interactiveForms: boolean;
@@ -398,15 +327,17 @@ export class CaseHarnessStack {
     this.assistantPort = params.ports.assistantPort;
     this.circuitPort = params.ports.circuitPort;
     this.circuitUiPort = params.ports.circuitUiPort;
+    this.provider = params.provider;
     this.model = params.model;
     this.requireHumanApproval = params.requireHumanApproval;
     this.interactiveForms = params.interactiveForms;
   }
 
-  /** Allocate workspace directories, service config, Bedrock patch overlay, and start all requested services. */
+  /** Allocate workspace directories, service config, provider patch overlay, and start all requested services. */
   static async start(options: {
     runDir: string;
     model: string;
+    provider?: ModelProvider;
     requireHumanApproval?: boolean;
     interactiveForms?: boolean;
     withCircuit?: boolean;
@@ -458,9 +389,10 @@ export class CaseHarnessStack {
       enabled: true,
       file: join(logsDir, "spec2gds-events.jsonl"),
     };
+    const provider: ModelProvider = options.provider ?? "amazon-bedrock";
     const configPath = join(runDir, "services.json");
     writeFileSync(configPath, JSON.stringify(baseConfig, null, 2), "utf8");
-    const patchPath = writeBedrockPatchFile(runDir, options.model, {
+    const patchPath = writeProviderPatchFile(runDir, provider, options.model, {
       specDocumentRoot: specRoot,
       specAllowlist: urls.specUrl,
       circuitAllowlist: `${urls.circuitUrl}/api/circuit-designer/v1`,
@@ -472,6 +404,7 @@ export class CaseHarnessStack {
       configPath,
       urls,
       ports,
+      provider,
       model: options.model,
       requireHumanApproval: Boolean(options.requireHumanApproval),
       interactiveForms: options.interactiveForms ?? true,
@@ -602,7 +535,7 @@ export class CaseHarnessStack {
       true,
       `Assistant /readyz reported modelConfigured=false: ${JSON.stringify(ready)}`,
     );
-    assert.equal(ready.provider, "amazon-bedrock", "Assistant readiness must confirm the Bedrock overlay");
+    assert.equal(ready.provider, this.provider, `Assistant readiness must confirm the ${this.provider} overlay`);
     assert.equal(ready.model, this.model, "Assistant readiness must confirm the selected model");
   }
 

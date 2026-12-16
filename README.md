@@ -560,10 +560,10 @@ npm run build
 npm run test:harness
 # Browser dependency setup: docs/ai-assistant-operations.md#browser-checks
 npm run test:ui
-npm run eval -- --output ../temp/TEMP_assistant_eval
 
-# Separately invoked Spec service and editor UI scenarios
+# Separately invoked Spec service, capability reference, and editor UI scenarios
 cd ..
+npm --prefix tests/ui-scenarios run test:capabilities -- --catalog-only --output ../../temp/TEMP_ai_capability_catalog
 bash tests/ui-scenarios/run-test.sh --scenario automatic
 bash tests/ui-scenarios/run-test.sh --scenario restricted --approval-mode review
 ```

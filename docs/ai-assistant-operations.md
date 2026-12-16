@@ -457,15 +457,10 @@ service/editor browser scenarios and native headless transport tests.
 ### Evaluation and RTL evidence
 
 ```bash
-cd ai-assistant
-npm run eval -- --output ../temp/TEMP_assistant_eval
+npm --prefix tests/ui-scenarios run test:capabilities -- --catalog-only --output ../../temp/TEMP_ai_capability_catalog
 ```
 
-This command validates the versioned `evals` catalogue and fixture existence.
-It writes `catalogued` results; it does not run the case requests or assert their
-semantic outcomes. `--session /path/to/session.jsonl` adds measurements from an
-uncompressed native snapshot. The native Harness integration separately records
-and keylessly replays a deterministic model trajectory.
+This command validates the 79-case capability suite catalogue (`tests/ui-scenarios/capability-suite/manifest.json`), contract anchors, and expectation metadata, emitting a zero-JS static `report.html` and `report.json` without executing live model calls. See the [capability suite guide](ai-assistant-capability-suite.md) to run live slices on AWS Bedrock or OpenAI. The native Harness integration separately records and keylessly replays a deterministic model trajectory.
 
 Metrics currently measure proposal calls, structured results, first ready preview,
 operation counts, clarifications, retries, latency, and native token usage. An
