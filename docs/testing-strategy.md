@@ -55,7 +55,9 @@ after implementation and ask before expanding the selection.
 | `scripts/test-all.sh fast` | Routine deterministic checks. Runs selected Python tests, Circuit Designer and AI Assistant unit tests, scenario fixture tests, and the schema check. Target less than five minutes after setup. |
 | `scripts/test-all.sh browser-smoke` | Tagged Spec Editor and Circuit Designer browser cases with real local services. |
 | `scripts/test-all.sh live-smoke` | Three live model cases for Component description, wire range, and restricted approval. |
-| `scripts/test-all.sh focused-live` | Opt-in live Bedrock evaluation of the AI Assistant `focused` preset. Runs the UI and headless tracks for Lists 1–3. |
+| `scripts/test-all.sh focused-live` | Opt-in live Bedrock evaluation of the AI Assistant `focused` preset (`--list`, `--track`, `--repeats`, `--case`). |
+| `scripts/test-all.sh assistant-comprehensive` | Unified 79-case AI Assistant capability & integration suite (`--provider`, `--category`, `--domain`, `--track`, `--tag`, `--case`, `--catalog-only`). |
+| `scripts/test-all.sh --suite <ids>` | Run arbitrary suite IDs from `scripts/test-all.sh --list-suites` with dependency expansion into one unified `summary.html`. |
 | `scripts/test-all.sh integration --scope spec,assistant` | Wider checks for affected subsystems and their consumers. |
 | `scripts/test-all.sh release` | Deterministic regression for package release approval. |
 | `scripts/test-all.sh regression` | Broad Python, browser, hardware, and live model checks after several changes, before a release, or on an unchanged revision. |

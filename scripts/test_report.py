@@ -44,6 +44,9 @@ CHECK_NAMES = {
     "live-restricted-description": "Live model: save after restricted approval",
     "live-generalization": "Live model: hardware behaviour evaluation",
     "evaluation-catalogue": "AI Assistant capability catalogue consistency",
+    "assistant-comprehensive": "AI Assistant comprehensive capability & integration suite",
+    "focused-live-headless": "Focused live evaluation (Headless / API)",
+    "focused-live-ui": "Focused live evaluation (Browser UI)",
     "spec-smoke": "Spec Editor browser smoke checks",
     "circuit-smoke": "Circuit Designer browser smoke checks",
     "e2e-spec": "Spec Editor with the real Spec service",
@@ -144,6 +147,9 @@ def render_report(report: dict, output: Path) -> str:
         "fast": "Fast", "browser-smoke": "Browser smoke", "live-smoke": "Live model smoke",
         "integration": "Integration", "regression": "Full regression",
         "focused-live": "Focused live evaluation",
+        "assistant-comprehensive": "AI Assistant comprehensive capability & integration",
+        "release": "Release regression",
+        "custom": "Selected suites",
     }.get(report.get("profile"), "Test")
     status = report.get("status", "running")
     status_name = STATUS_NAMES.get(status, "Unknown")
@@ -204,6 +210,12 @@ thead th {{ background: #edf2f7; color: #354b60; }} tbody th {{ font-weight: 550
 .status {{ display: inline-block; padding: 3px 10px; border-radius: 20px; font-weight: 650; white-space: nowrap; }}
 .passed {{ color: #175d36; background: #e6f5ec; }} .failed {{ color: #912432; background: #fdecee; }}
 .unverified, .incomplete {{ color: #77510c; background: #fff2d7; }} .running {{ color: #245581; background: #eaf1fb; }}
+.badge {{ display: inline-block; padding: 2px 6px; border-radius: 6px; font-size: 11px; font-weight: 600; margin: 2px 2px 0 0; background: #eef2f6; color: #364b60; }}
+.badge-drift {{ background: #fff0d1; color: #7d4e00; border: 1px solid #e6c278; }}
+.badge-cue {{ background: #fde8e8; color: #8c1d2b; }}
+.triage-table {{ min-width: 1080px; font-size: 13px; }}
+.small {{ font-size: 12px; color: #42566b; }}
+.err-box {{ margin-top: 6px; padding: 6px 8px; background: #fff5f6; border-left: 3px solid #b42336; font-size: 12px; white-space: pre-wrap; word-break: break-word; }}
 .time {{ white-space: nowrap; color: #42566b; }} .notice {{ padding: 12px 16px; background: #fff7e4; border-left: 4px solid #aa771c; }}
 footer {{ margin-top: 28px; color: #53677b; font-size: 14px; }}
 @media(max-width: 600px) {{ body {{ padding: 12px 8px; }} main {{ padding: 20px 12px; }} h1 {{ font-size: 24px; }} }}
@@ -227,6 +239,89 @@ def detail_table(title: str, headings: list[str], rows: list[list[str]]) -> str:
             f'<thead><tr>{header}</tr></thead><tbody>{body}</tbody></table></div></section>')
 
 
+def render_unified_triage(triage_cases: list[tuple[dict, dict]]) -> str:
+    """Render the unified 7-column triage matrix for suites that supply expectation/failure metadata."""
+    attention_rows = []
+    matrix_rows = []
+    for suite, case in triage_cases:
+        cid = str(case.get("id") or case.get("name", "case"))
+        status = case.get("status", "unverified")
+        css = status if status in STATUS_NAMES else "unverified"
+        status_label = STATUS_NAMES.get(status, "Unknown")
+        drift = case.get("expectation_status") == "drift_suspected"
+        cues = case.get("failure_cues") or []
+        track = str(case.get("track") or "").upper()
+        domain = str(case.get("domain") or "")
+        category = str(case.get("category") or "")
+        badges = "".join(
+            f'<span class="badge">{escape(val)}</span>'
+            for val in (track, domain, category)
+            if val
+        )
+        drift_badge = '<span class="badge badge-drift">Drift suspected</span>' if drift else ""
+        triage_bucket = str(case.get("triage_bucket") or "")
+        cue_badges = "".join(f'<span class="badge badge-cue">{escape(str(c))}</span>' for c in cues)
+        duration = duration_text(case.get("duration_seconds"))
+        steps = case.get("steps")
+        tokens_in = case.get("input_tokens")
+        tokens_out = case.get("output_tokens")
+        telemetry_line = (
+            f"{steps} steps · {tokens_in or 0} in / {tokens_out or 0} out · {duration}"
+            if steps is not None
+            else duration
+        )
+        what = str(case.get("what_it_tests") or case.get("name") or "")
+        expected = str(case.get("expected_behavior") or "Expected contract outcome.")
+        actual = str(case.get("actual_outcome") or case.get("explanation") or STATUS_NAMES.get(status, "—"))
+        meaning = str(case.get("failure_meaning") or "Inspect suite logs and artifacts.")
+        debug_parts = [str(case.get("debugging_hints") or "")]
+        if case.get("reevaluation_trigger"):
+            debug_parts.append(f"Re-evaluate if: {case['reevaluation_trigger']}")
+        if case.get("evidence_dir"):
+            debug_parts.append(f"Evidence: {case['evidence_dir']}")
+        debug_text = " | ".join(part for part in debug_parts if part) or "See suite directory."
+        err_html = f'<div class="err-box">{escape(str(case["error"]))}</div>' if case.get("error") else ""
+
+        matrix_rows.append(
+            f'<tr>'
+            f'<td><strong>{escape(cid)}</strong><div>{badges}</div></td>'
+            f'<td><span class="status {css}">{escape(status_label)}</span><div>{drift_badge}</div>'
+            f'<div class="small">{escape(triage_bucket)}</div></td>'
+            f'<td>{escape(what)}</td>'
+            f'<td>{escape(expected)}</td>'
+            f'<td><div>{escape(actual)}</div><div>{cue_badges}</div>{err_html}<div class="small">{escape(telemetry_line)}</div></td>'
+            f'<td>{escape(meaning)}</td>'
+            f'<td>{escape(debug_text)}</td>'
+            f'</tr>'
+        )
+        if status == "failed" or drift:
+            attention_rows.append(
+                f'<tr><td><strong>{escape(cid)}</strong></td>'
+                f'<td><span class="status {css}">{escape(status_label)}</span> {drift_badge}</td>'
+                f'<td>{escape(what)}</td>'
+                f'<td>{escape(meaning)}</td></tr>'
+            )
+
+    sections = []
+    if attention_rows:
+        sections.append(
+            '<section><h2>Failures &amp; suspected drift</h2><div class="table-scroll"><table>'
+            '<thead><tr><th scope="col">ID</th><th scope="col">Status</th>'
+            '<th scope="col">What It Was Supposed to Test</th><th scope="col">What Failure Means</th></tr></thead>'
+            f'<tbody>{"".join(attention_rows)}</tbody></table></div></section>'
+        )
+    sections.append(
+        '<section><h2>Unified capability &amp; case triage</h2><div class="table-scroll">'
+        '<table class="triage-table"><thead><tr>'
+        '<th scope="col">ID &amp; Area</th><th scope="col">Status &amp; Triage</th>'
+        '<th scope="col">What It Was Supposed to Test</th><th scope="col">Expected Behavior</th>'
+        '<th scope="col">Actual Outcome &amp; Stage</th><th scope="col">What Failure Means</th>'
+        '<th scope="col">Debug &amp; Re-evaluation</th>'
+        f'</tr></thead><tbody>{"".join(matrix_rows)}</tbody></table></div></section>'
+    )
+    return "".join(sections)
+
+
 def render_details(report: dict, suites: list[dict]) -> str:
     sections = []
     if report.get("capability_matrix"):
@@ -234,9 +329,12 @@ def render_details(report: dict, suites: list[dict]) -> str:
                 for row in capability_results(suites)]
         sections.append('<p>Only executed checks verify capabilities. Unselected and skipped behaviours remain unverified.</p>')
         sections.append(detail_table("Capability coverage", ["Capability and tested behaviour", "Result", "Explanation"], rows))
-    cases, measurements = [], []
+    cases, triage_cases, measurements = [], [], []
     for suite in suites:
         for case in suite.get("cases", []):
+            if case.get("what_it_tests") or case.get("failure_meaning"):
+                triage_cases.append((suite, case))
+                continue
             name = re.sub(r"\[.*\]$", "", re.sub(r"^test_", "", case["name"]))
             name = name.replace("_", " ").removeprefix("@smoke ")
             evidence = ("Real services; scripted model" if "fixture-model" in suite.get("evidence", "") else
@@ -257,6 +355,8 @@ def render_details(report: dict, suites: list[dict]) -> str:
         for row in suite.get("code_coverage", []):
             values = ["Not measured" if row.get(key) is None else f'{row[key]}%' for key in ("lines", "branches")]
             measurements.append([row["name"], CHECK_NAMES.get(suite["id"], "Selected checks"), *values, row["note"]])
+    if triage_cases:
+        sections.append(render_unified_triage(triage_cases))
     if cases:
         sections.append(detail_table("Individual checks", ["Behaviour", "Evidence", "Result", "Time", "Explanation"], cases))
     if measurements:

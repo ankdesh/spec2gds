@@ -16,26 +16,27 @@ Keep these two suites strictly separate:
 
 ## Execution Commands
 
-All commands run from the repository root and write outputs strictly inside `temp/TEMP_*`:
+Run either via the unified `scripts/test-all.sh` runner (which writes the unified `summary.html` + `summary.json` under `temp/TEMP_tests-*`) or directly via `npm --prefix tests/ui-scenarios run test:capabilities`:
 
 ```bash
 # 1. Deterministic manifest, schema, contract-anchor, handler-parity & report checks
 npm --prefix tests/ui-scenarios run test:fixture
 
-# 2. Generate pure zero-JS static HTML reference catalogue (no model calls or services)
-npm --prefix tests/ui-scenarios run test:capabilities -- --catalog-only --output ../../temp/TEMP_ai_capability_catalog
+# 2. Generate unified static HTML reference catalogue via test-all.sh (no model calls)
+scripts/test-all.sh assistant-comprehensive --catalog-only
 
 # 3. Validate selection & provider credentials without calling a model
-npm --prefix tests/ui-scenarios run test:capabilities -- --tag smoke --dry-run
+scripts/test-all.sh assistant-comprehensive --tag smoke --dry-run
 
 # 4. Run a smoke slice with real services + AWS Bedrock (default)
-npm --prefix tests/ui-scenarios run test:capabilities -- --tag smoke --output ../../temp/TEMP_ai_capability_smoke
+scripts/test-all.sh assistant-comprehensive --tag smoke
 
 # 5. Run Spec Editor & Circuit Designer UI integration checks on OpenAI
-npm --prefix tests/ui-scenarios run test:capabilities -- --category editor_integration,circuit_integration --provider openai --output ../../temp/TEMP_ai_capability_ui
+scripts/test-all.sh assistant-comprehensive --category editor_integration,circuit_integration --provider openai
 
-# 6. Compare against an earlier report.json to highlight regressions/fixes
-npm --prefix tests/ui-scenarios run test:capabilities -- --tag smoke --baseline ../../temp/TEMP_prev/report.json --output ../../temp/TEMP_ai_capability_cmp
+# 6. Run arbitrary suite combinations into one unified summary.html (use --list-suites to inspect IDs)
+scripts/test-all.sh --suite fast,evaluation-catalogue --dry-run
+scripts/test-all.sh --suite assistant-units,assistant-comprehensive --tag smoke --provider openai
 ```
 
 ## Interpreting `report.html`
