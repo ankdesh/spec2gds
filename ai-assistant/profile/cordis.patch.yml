@@ -342,12 +342,16 @@
 # Shared spec2hw layer for both browser and one-shot profiles.
 - id: agent-default-model
   config:
-    provider: openai
-    model: !!js process.env.OPENAI_MODEL || 'gpt-4o-mini'
+    provider: !!js >-
+      process.env.ASSISTANT_MODEL_PROVIDER || (process.env.OPENAI_BASE_URL ? 'openai' : 'amazon-bedrock')
+    model: !!js >-
+      (process.env.ASSISTANT_MODEL_PROVIDER || (process.env.OPENAI_BASE_URL ? 'openai' : 'amazon-bedrock')) === 'openai' ? (process.env.OPENAI_MODEL || 'gpt-4o-mini') : (process.env.BEDROCK_MODEL || 'qwen.qwen3-coder-next')
 
 - id: llm-pi-ai
   config:
     providers:
+      amazon-bedrock:
+        models: !!js "[{ id: process.env.BEDROCK_MODEL || 'qwen.qwen3-coder-next' }]"
       openai:
         apiKeyEnv: OPENAI_API_KEY
         # GPT-6 Luna tool calls need Responses with reasoning enabled. Keep the
@@ -527,8 +531,10 @@
     - id: spec2gds-assistant
       name: '@spec2gds/harness-assistant'
       config:
-        provider: openai
-        model: !!js process.env.OPENAI_MODEL || 'gpt-4o-mini'
+        provider: !!js >-
+          process.env.ASSISTANT_MODEL_PROVIDER || (process.env.OPENAI_BASE_URL ? 'openai' : 'amazon-bedrock')
+        model: !!js >-
+          (process.env.ASSISTANT_MODEL_PROVIDER || (process.env.OPENAI_BASE_URL ? 'openai' : 'amazon-bedrock')) === 'openai' ? (process.env.OPENAI_MODEL || 'gpt-4o-mini') : (process.env.BEDROCK_MODEL || 'qwen.qwen3-coder-next')
         stateRoot: !!js process.env.ASSISTANT_STATE || dshHomePath('product')
         scratchRoot: !!js process.env.SPEC2GDS_SCRATCH_ROOT || dshHomePath('workspaces')
         specDocumentRoot: !!js process.env.SPEC_DOCUMENT_ROOT || dshHomePath('spec-documents')
@@ -537,6 +543,7 @@
         requestTimeoutMs: !!js Number(process.env.ASSISTANT_OWNER_TIMEOUT_MS || 30000)
         maxStepsPerTurn: !!js Number(process.env.ASSISTANT_MAX_STEPS_PER_TURN || 3)
         maxOutputTokens: !!js Number(process.env.ASSISTANT_MAX_OUTPUT_TOKENS || 16384)
+        showExperimentalPresets: !!js process.env.SPEC2GDS_SHOW_EXPERIMENTAL_PRESETS === "1"
         flowReceiptPollMillis: 1000
         interactiveForms: !!js (process.env.ASSISTANT_PROFILE || 'spec2gds-web') === 'spec2gds-web'
         execution:

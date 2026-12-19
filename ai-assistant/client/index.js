@@ -134,7 +134,7 @@ window.__ModuleLoader__.load({ id: "@spec2gds/harness-web", factory: (require) =
           <div data-manual hidden class="s2g-pair"><label>Service type<select name="manualDomain"><option value="spec">Spec Editor</option><option value="circuit">Circuit Designer</option></select></label><label>Service URL<input name="manualUrl" spellcheck="false" placeholder="http://127.0.0.1:6010"></label></div>
           <div data-existing><label>Target<select name="target"></select></label><p class="s2g-hint">The list is browse-only. A conversation remains permanently bound to the selected target.</p></div>
           <div data-create hidden class="s2g-form"><label>Name<input name="title" autocomplete="off" maxlength="200" placeholder="My design"></label><p class="s2g-hint">Specs are created under the configured Spec document root. Circuits start as empty documents.</p></div>
-          <label>Assistant preset<select name="preset"><option value="focused">Focused · one-shot Q&amp;A and proposals</option><option value="goal">Goal · bounded long-running work</option><option value="orchestrated">Orchestrated · persistent event agents</option></select></label>
+          <label>Assistant preset<select name="preset"><option value="focused">Focused · one-shot Q&amp;A and proposals</option></select></label>
           <label data-event-setup hidden>Event template<select aria-label="Event template" name="eventTemplate"></select></label>
           <p class="s2g-hint">The preset and agent configuration are fixed for this conversation. Service-specific context, tools, and review rules are added separately.</p>
           <p class="s2g-empty" data-empty hidden>No matching documents are available from the connected services.</p>
@@ -224,7 +224,11 @@ window.__ModuleLoader__.load({ id: "@spec2gds/harness-web", factory: (require) =
         setBusy(true);
         try {
           const capabilities = await api("/capabilities");
-          eventTemplates=(await api("/event-templates")).templates;
+          if (capabilities.showExperimentalPresets) {
+            form.elements.preset.add(new Option("Goal · bounded long-running work", "goal"));
+            form.elements.preset.add(new Option("Orchestrated · persistent event agents", "orchestrated"));
+            eventTemplates = (await api("/event-templates")).templates;
+          }
           services = configuredServices(capabilities.owners);
           if (workspace) services = services.filter(service => service.available !== false);
           targets = await discoverTargets(services, workspace);
@@ -423,33 +427,46 @@ window.__ModuleLoader__.load({ id: "@spec2gds/harness-web", factory: (require) =
       h("h5", null, group.label), group.changes.map(change => h(Comparison, { key: change.id, change })))) : h("p", null, "No content changes reported."));
   }
 
-  function CircuitGraph({ document, diff, side }) {
+  function CircuitGraph({ document, diff, side, showComponents }) {
     const doc = record(document), design = record(doc.design);
     const instances = Array.isArray(design.instances) ? design.instances.map(record) : [];
+    const boundaryTerminals = Array.isArray(design.boundary_terminals) ? design.boundary_terminals.map(record) : [];
+    const components = Array.isArray(doc.components) ? doc.components.map(record) : [];
     const nets = Array.isArray(design.nets) ? design.nets.map(record) : [];
     const changed = new Set([...(diff.added || []), ...(diff.removed || []), ...(diff.changed || [])].map(item => `${record(item).kind}:${record(item).id}`));
-    const width = Math.max(420, instances.length * 130), height = 170, step = 130;
-    const points = new Map(instances.map((item, index) => [String(item.id), { x: 20 + index * step, y: 52 + (index % 2) * 55 }]));
+    const nodes = [
+      ...boundaryTerminals.map(item => ({ kind: "boundary_terminal", item, badge: "Port", fallback: "Port", height: 44 })),
+      ...instances.map(item => ({ kind: "instance", item, badge: "", fallback: "Instance", height: 36 })),
+      ...(showComponents ? components.map(item => ({ kind: "component", item, badge: "Component", fallback: "Component", height: 44 })) : []),
+    ];
+    const width = Math.max(420, nodes.length * 130), height = 170, step = 130;
+    const points = new Map(nodes.map((node, index) => [`${node.kind}:${node.item.id}`, { x: 20 + index * step, y: (node.badge ? 48 : 52) + (index % 2) * 55, height: node.height }]));
     const lines = [];
     for (const net of nets) {
-      const endpoints = Array.isArray(net.endpoints) ? net.endpoints.map(record).filter(item => item.kind === "instance") : [];
-      for (let index = 1; index < endpoints.length; index++) {
-        const a = points.get(String(endpoints[index - 1].instance_id)), b = points.get(String(endpoints[index].instance_id));
-        if (a && b) lines.push(h("line", { key: `${net.id}:${index}`, x1: a.x + 52, y1: a.y + 18, x2: b.x + 52, y2: b.y + 18, stroke: changed.has(`net:${net.id}`) ? "#d97706" : "#87928f", strokeWidth: 2 }));
+      const endpoints = Array.isArray(net.endpoints) ? net.endpoints.map(record) : [];
+      const keys = endpoints.map(item => item.kind === "instance" ? `instance:${item.instance_id}` : item.kind === "boundary" ? `boundary_terminal:${item.terminal_id}` : "");
+      for (let index = 1; index < keys.length; index++) {
+        const a = points.get(keys[index - 1]), b = points.get(keys[index]);
+        if (a && b) lines.push(h("line", { key: `${net.id}:${index}`, x1: a.x + 52, y1: a.y + a.height / 2, x2: b.x + 52, y2: b.y + b.height / 2, stroke: changed.has(`net:${net.id}`) ? "#d97706" : "#87928f", strokeWidth: 2 }));
       }
     }
     return h("div", null, h("small", null, side), h("svg", { className: "s2g-circuit", role: "img", "aria-label": `${side} Circuit topology`, style: { minWidth: width }, viewBox: `0 0 ${width} ${height}` }, lines,
-      instances.map(item => {
-        const point = points.get(String(item.id));
-        return h("g", { key: item.id }, h("rect", { x: point.x, y: point.y, width: 104, height: 36, rx: 6, fill: changed.has(`instance:${item.id}`) ? "#fef3c7" : "#e8f2ef", stroke: changed.has(`instance:${item.id}`) ? "#d97706" : "#176b5b" }), h("text", { x: point.x + 52, y: point.y + 22, textAnchor: "middle", fontSize: 11, fill: "#17211f" }, String(item.label || "Instance")));
-      })));
+      nodes.length ? nodes.map(({ kind, item, badge, fallback }) => {
+        const key = `${kind}:${item.id}`, point = points.get(key), highlighted = changed.has(key);
+        return h("g", { key }, h("rect", { x: point.x, y: point.y, width: 104, height: point.height, rx: 6, fill: highlighted ? "#fef3c7" : "#e8f2ef", stroke: highlighted ? "#d97706" : "#176b5b" }),
+          badge ? h("text", { x: point.x + 52, y: point.y + 15, textAnchor: "middle", fontSize: 9, fill: "#52615e" }, badge) : null,
+          h("text", { x: point.x + 52, y: point.y + (badge ? 31 : 22), textAnchor: "middle", fontSize: 11, fill: "#17211f" }, String(item.label || fallback)));
+      }) : h("text", { x: width / 2, y: height / 2 + 4, textAnchor: "middle", fontSize: 12, fill: "currentColor", opacity: 0.65 }, "No circuit elements")));
   }
 
   function CircuitDiff({ preview }) {
     const value = record(preview), diff = record(value.diff);
     const base = value.base_document, candidate = value.candidate || record(value.snapshot).document;
+    const hasTopology = doc => { const d = record(record(doc).design); return (Array.isArray(d.instances) && d.instances.length > 0) || (Array.isArray(d.boundary_terminals) && d.boundary_terminals.length > 0); };
+    // Keep component visibility consistent across Before and After panes.
+    const showComponents = [...(diff.added || []), ...(diff.removed || []), ...(diff.changed || [])].some(item => record(item).kind === "component") || (!hasTopology(base) && !hasTopology(candidate));
     const counts = ["added", "removed", "changed", "connections_changed"].map(key => `${key.replaceAll("_", " ")}: ${Array.isArray(diff[key]) ? diff[key].length : 0}`).join(" · ");
-    return h("div", null, h("p", null, counts), base && candidate ? h("div", { className: "s2g-comparison-scroll", tabIndex: 0, role: "region", "aria-label": "Circuit topology comparison" }, h("div", { className: "s2g-diff", style: { minWidth: 840 } }, h(CircuitGraph, { document: base, diff, side: "Before" }), h(CircuitGraph, { document: candidate, diff, side: "After" }))) : null);
+    return h("div", null, h("p", null, counts), base && candidate ? h("div", { className: "s2g-comparison-scroll", tabIndex: 0, role: "region", "aria-label": "Circuit topology comparison" }, h("div", { className: "s2g-diff", style: { minWidth: 840 } }, h(CircuitGraph, { document: base, diff, side: "Before", showComponents }), h(CircuitGraph, { document: candidate, diff, side: "After", showComponents }))) : null);
   }
 
   function StoredReviewCard({ reference, sessionId, callId }) {

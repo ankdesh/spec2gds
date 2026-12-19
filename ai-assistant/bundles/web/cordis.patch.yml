@@ -325,8 +325,9 @@
   disabled: true
 - id: ui-jobs
   disabled: true
+# Spec2GDS owns preset selection in its new conversation dialog.
 - id: ui-agent-preset
-  disabled: false
+  disabled: true
 - id: ui-goal
   disabled: false
 - id: ui-plan

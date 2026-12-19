@@ -50,6 +50,7 @@ export const Config = z.object({
   maxStepsPerTurn: z.number().step(1).min(1).max(20).required(),
   maxOutputTokens: z.number().step(1).min(128).max(32_768).required(),
   interactiveForms: z.boolean().required(),
+  showExperimentalPresets: z.boolean().default(false),
   flowReceiptPollMillis: z.number().step(1).min(100).required(),
   execution: z.object({ goal: z.any().required(), orchestrated: z.any().required() }).required(),
 });
@@ -649,7 +650,7 @@ export function apply(ctx: AppContext, rawConfig: Record<string, unknown>): void
         if (!sameOrigin(request)) throw new HttpError(403, "Origin refused.");
         const requestUrl = new URL(request.url ?? "/", "http://localhost");
         const path = requestUrl.pathname;
-        if (path === "/spec2gds-api/capabilities" && request.method === "GET") return writeJson(response, 200, { model: config.model, provider: config.provider, owners: await owners.capabilities() });
+        if (path === "/spec2gds-api/capabilities" && request.method === "GET") return writeJson(response, 200, { model: config.model, provider: config.provider, showExperimentalPresets: rawConfig.showExperimentalPresets === true, owners: await owners.capabilities() });
         if (path === "/spec2gds-api/event-templates" && request.method === "GET") return writeJson(response, 200, { templates: configurations.list(), default_member_prompt: defaultInstructions.text("event-member.default"), route: { provider: config.provider, model: config.model } });
         const templateMatch = path.match(/^\/spec2gds-api\/event-templates\/([^/]+)\/(preview|save)$/);
         if (templateMatch && request.method === "POST") {

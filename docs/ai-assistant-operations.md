@@ -43,8 +43,10 @@ npm run dev
 
 Open the printed Assistant URL. The global new-conversation chooser can select configured
 Spec/Circuit services, connect another service for this process, or create an empty
-source. A Workspace-row chooser stays within its logical design source. Select the
-execution preset before starting. Editor launches already identify an exact target.
+source. A Workspace-row chooser stays within its logical design source. The
+Focused preset is available by default. To show Goal and Orchestrated in the new conversation dialog, set `SPEC2GDS_SHOW_EXPERIMENTAL_PRESETS=1` and restart the Assistant. Editor launches already identify an exact target.
+
+New conversations default to Amazon Bedrock. Set `BEDROCK_MODEL` to override `qwen.qwen3-coder-next`. Set `ASSISTANT_MODEL_PROVIDER=openai` to use OpenAI as the default, or configure `OPENAI_BASE_URL` to use an OpenAI compatible endpoint.
 A browser launch passes a binding reservation through Harness's one-time authentication
 exchange in a URL fragment. The client removes the fragment before activation.
 

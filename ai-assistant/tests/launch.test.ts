@@ -184,9 +184,15 @@ test("product policy bounds model steps and output tokens", () => {
   assert.match(patch, /ASSISTANT_MAX_OUTPUT_TOKENS \|\| 16384/);
 });
 
-test("OpenAI route preserves the default models and declares GPT-6 Luna capabilities", () => {
+test("the default is Bedrock and the OpenAI route retains Luna capabilities", () => {
   const patch = readFileSync(resolve(root, "profile/cordis.patch.yml"), "utf8");
-  assert.match(patch, /provider: openai\n    model: !!js process\.env\.OPENAI_MODEL \|\| 'gpt-4o-mini'/);
+  const selection = patch.match(/^- id: agent-default-model\n  config:\n    provider: !!js >-\n      (.+)\n    model: !!js >-\n      (.+)$/m);
+  assert.ok(selection);
+  const resolveSelection = (env: Record<string, string>) => selection.slice(1).map(expression =>
+    vm.runInNewContext(expression, { process: { env } }));
+  assert.deepEqual(resolveSelection({ OPENAI_MODEL: "gpt-5.6-luna" }), ["amazon-bedrock", "qwen.qwen3-coder-next"]);
+  assert.deepEqual(resolveSelection({ BEDROCK_MODEL: "bedrock-model" }), ["amazon-bedrock", "bedrock-model"]);
+  assert.deepEqual(resolveSelection({ ASSISTANT_MODEL_PROVIDER: "openai", OPENAI_MODEL: "gpt-5.6-luna" }), ["openai", "gpt-5.6-luna"]);
   const expression = patch.match(/^        models: !!js >-\n((?:          .+\n)+)/m)?.[1];
   assert.ok(expression);
   const models = (env: Record<string, string>) => JSON.parse(JSON.stringify(vm.runInNewContext(expression, { process: { env } })));

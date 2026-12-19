@@ -4,7 +4,7 @@ This catalog defines the **multi-turn end-to-end regression suite** (35 cases) f
 
 For the separate **comprehensive one-shot capability & Spec Editor / Circuit Designer integration reference suite** (79 cases with a zero-JS static `report.html` triage matrix), see the [AI Assistant Capability & Integration Reference Suite](ai-assistant-capability-suite.md).
 
-Both tracks run against **Amazon Bedrock** (`amazon-bedrock`) via a test-runner-generated `--patch` overlay (`SPEC2GDS_TEST_PATCH`), while OpenAI remains the default product configuration in [cordis.patch.yml](../ai-assistant/profile/cordis.patch.yml).
+Both tracks run against **Amazon Bedrock** (`amazon-bedrock`) via a test-runner-generated `--patch` overlay (`SPEC2GDS_TEST_PATCH`), with Bedrock also the default product configuration in [cordis.patch.yml](../ai-assistant/profile/cordis.patch.yml).
 
 ## Clarification and Failure-Cue Rules
 
