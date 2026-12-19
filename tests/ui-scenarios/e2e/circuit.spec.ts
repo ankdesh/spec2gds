@@ -1669,3 +1669,50 @@ test("@component-topology multi-level hierarchy Back to parent preserves stack, 
   await warningBanner.getByRole("button", { name: "Dismiss", exact: true }).click();
   await expect(warningBanner).toHaveCount(0);
 });
+
+test("saves and reopens a packed struct member connection", async ({ page, stack }) => {
+  const snapshot = await sourceDesign(stack);
+  const design = snapshot.designs[0].ref;
+  await stack.commit([{ type: "set_struct_catalogue", types: {
+    packet_t: { name: "packet_t", parameters: ["WIDTH"], members: [{ name: "data", range: "WIDTH-1:0" }] },
+  }, parameters: {} }]);
+  await launch(page, stack, "design", design.entity_id);
+  await menu(page, "Edit", "Begin editing");
+  const panels = page.getByRole("button", { name: "Panels", exact: true });
+  if (await panels.getAttribute("aria-expanded") === "false") await panels.click();
+  const add = page.getByRole("button", { name: "Add port to Design", exact: true });
+  await add.click();
+  const port = page.getByRole("dialog", { name: "Add port", exact: true });
+  await port.getByLabel("Name", { exact: true }).fill("request");
+  await port.getByRole("combobox", { name: "Port type", exact: true }).selectOption("packet_t");
+  await port.getByLabel("WIDTH", { exact: true }).fill("8");
+  await port.getByRole("button", { name: "Add port", exact: true }).click();
+  await add.click();
+  await port.getByLabel("Name", { exact: true }).fill("data_out");
+  await port.getByRole("combobox", { name: "Direction", exact: true }).selectOption("output");
+  await port.getByLabel("Wire width or range", { exact: true }).fill("8");
+  await port.getByRole("button", { name: "Add port", exact: true }).click();
+  await page.getByRole("button", { name: "Save to Spec", exact: true }).click();
+  await expect(page.locator(".notice")).toContainText("Changes saved to the source");
+  await menu(page, "Edit", "Begin editing");
+  await page.getByRole("button", { name: "Connect ports", exact: true }).click();
+  const connect = page.getByRole("dialog", { name: "Connect ports", exact: true });
+  await connect.getByRole("combobox", { name: "From port", exact: true }).selectOption("boundary:request_data");
+  await connect.getByRole("combobox", { name: "To port", exact: true }).selectOption("boundary:data_out");
+  await connect.getByLabel("Net label", { exact: true }).fill("extract_data");
+  await connect.getByRole("button", { name: "Connect", exact: true }).click();
+  await expect(connect).toBeHidden();
+  await menu(page, "Edit", /^Undo\b/);
+  expect((await stack.snapshot()).designs[0].connections).toHaveLength(0);
+  await menu(page, "Edit", /^Redo\b/);
+  await page.getByRole("button", { name: "Save to Spec", exact: true }).click();
+  await expect(page.locator(".notice")).toContainText("Changes saved to the source");
+  expect((await stack.snapshot()).designs[0].connections[0].external_ports).toEqual([
+    expect.objectContaining({ port_name: "request", member_id: "data" }),
+    expect.objectContaining({ port_name: "data_out", member_id: null }),
+  ]);
+  const xml = Object.values(stack.archive(stack.path())).join("\n");
+  expect(xml).toContain('subPortRef="data"');
+  await page.reload();
+  await expect(page.getByTestId("circuit-canvas")).toBeVisible();
+});

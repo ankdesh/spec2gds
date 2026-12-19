@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import shutil
 import subprocess
-from dataclasses import asdict
 
 from spec2gds.spec.spec_format.ir import ComponentIR, DesignIR, SpecRevision
 from spec2gds.spec.spec_format.models import EntityRef
@@ -34,15 +33,23 @@ def verify_target(revision: SpecRevision, target: EntityRef) -> dict:
             elif not any(section.content.strip() for section in sections):
                 diagnostics.append({"code": "IMPLEMENTATION_MISSING", "message": f"{entity.display_name or entity.vlnv} has no implementation.", "blocking": True})
             else:
+                from dataclasses import asdict
+                from spec2gds.spec.spec_format.design_interfaces import resolve_ports
                 from spec2gds.spec.spec_format.rtl_interface import resolve_interface
                 try:
-                    interface = resolve_interface(
-                        [{"name": port.name, "direction": port.direction,
-                          "range": port.width[1:-1] if isinstance(port.width, str) else None}
-                         for port in entity.ports if port.style == "wire"],
-                        [asdict(parameter) for parameter in entity.parameters],
-                        "\n".join(section.content for section in sections),
-                    )
+                    body = "\n".join(section.content for section in sections)
+                    globals = revision.struct_catalogue.ordered_parameters()
+                    if any(port.members for port in entity.ports):
+                        shapes = resolve_ports(entity, globals=globals, systemverilog=body)
+                        interface = {"status": "resolved", "ports": list(shapes.values()), "diagnostics": []}
+                    else:
+                        interface = resolve_interface(
+                            [{"name": port.name, "direction": port.direction,
+                              "range": port.width[1:-1] if isinstance(port.width, str) else None}
+                             for port in entity.ports if port.style == "wire"],
+                            [asdict(parameter) for parameter in entity.parameters],
+                            body, globals=globals,
+                        )
                     interfaces.append({"component": entity.display_name or entity.vlnv, **interface})
                     diagnostics.extend(interface["diagnostics"])
                 except (ValueError, OSError, subprocess.SubprocessError) as exc:

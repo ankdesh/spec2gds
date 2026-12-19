@@ -208,11 +208,22 @@ flowchart TD
     Check -->|connected data would be lost| Reject[Reject the projection]
 ```
 
-The current projection supports direct wire ports, instances, ad-hoc
-connections, numeric slices, layout, timing, and supported internal-design
-boundaries. Bus interfaces, transactional ports, structured ports, and
-symbolic slices are preserved on the Spec side. If hiding one of them would
-lose real connectivity, launch or save is rejected.
+The projection supports direct wires and named packed struct ports, instances,
+ad-hoc connections, numeric wire slices, layout, timing, and Design boundaries.
+Open the type’s members in the **Ports** panel to select or connect an individual
+member. A whole struct connection requires matching member IDs, order, and
+resolved bounds. A member can connect to a wire or member of the same width.
+A whole connection uses all members of that endpoint.
+
+To add a structured boundary, select a type in **Add port**, supply the bindings,
+and select **Save to Spec** to resolve its members. To change the type or bindings
+on a saved boundary, select the port and use **Edit structured port** in the
+Inspector. The Spec service validates updated ranges and saved connectivity
+before it accepts the draft.
+
+The Spec preserves bus interfaces, transactional ports, empty legacy struct
+declarations, and symbolic slices. Launch or save fails if the projection
+would lose connectivity.
 
 ## Read-only versus writable launches
 

@@ -1419,3 +1419,39 @@ test("Close Spec preserves inline drafts and retries uncertain closure", async (
     expect(readFileSync(stack.path())).toEqual(original);
   } finally { await otherContext.close(); }
 });
+
+test("authors and reopens a packed struct port", async ({ page, stack }) => {
+  await newSpec(page, stack);
+  await page.getByRole("button", { name: "Edit struct types and Spec parameters" }).click();
+  const catalogue = page.getByRole("dialog", { name: "Struct types and Spec parameters" });
+  await catalogue.getByRole("button", { name: "Add type", exact: true }).click();
+  await catalogue.getByLabel("Type ID", { exact: true }).fill("packet_t");
+  await catalogue.getByLabel("Type parameter IDs").fill("WIDTH");
+  await catalogue.getByLabel("Member ID").fill("data");
+  await catalogue.getByLabel("Range", { exact: true }).fill("WIDTH-1:0");
+  await catalogue.getByRole("button", { name: "Add Spec parameter", exact: true }).click();
+  await catalogue.getByLabel("Parameter ID", { exact: true }).fill("BASE_WIDTH");
+  await catalogue.getByLabel("Value", { exact: true }).fill("16");
+  await catalogue.getByRole("button", { name: "Save to Spec", exact: true }).click();
+  await expect(catalogue).toBeHidden();
+
+  const component = await addComponent(page, stack);
+  await component.getByRole("button", { name: "Options for Ports", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Add structured port", exact: true }).click();
+  const draft = component.locator(".spec-port-editor");
+  await draft.getByLabel("Port ID").fill("request");
+  await draft.getByLabel("Port type").selectOption("packet_t");
+  await draft.getByLabel("WIDTH", { exact: true }).fill("BASE_WIDTH");
+  await draft.getByRole("button", { name: "Resolve member ranges" }).click();
+  await expect(draft.getByRole("list", { name: "Resolved member ranges" })).toContainText("data [15:0] · 16 bits");
+  await draft.getByRole("button", { name: "Save to Spec", exact: true }).click();
+  await expect(component.locator(".spec-port-row")).toContainText("packet_t");
+  const saved = await stack.snapshot();
+  expect(saved.components[0].ports[0]).toMatchObject({
+    name: "request", type_id: "packet_t", bindings: { WIDTH: "BASE_WIDTH" },
+  });
+  expect(Object.values(stack.archive(stack.path())).join("\n")).toContain("<ipxact:subPort>");
+  await stack.restart("spec");
+  await openSpec(page, stack);
+  await expect(component.locator(".spec-port-row")).toContainText("packet_t");
+});

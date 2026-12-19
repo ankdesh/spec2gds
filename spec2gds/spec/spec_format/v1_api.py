@@ -2491,6 +2491,33 @@ def create_app(require_designer_approval: bool | None = None, *, require_human_a
     ) -> dict[str, typing.Any]:
         return catalog_replacement(request, owner_document_key, commit=True)
 
+    @app.post("/packed-ports/resolve")
+    def resolve_packed_port(payload: dict[str, typing.Any], owner_document_key: str | None = None) -> dict:
+        """Resolve a draft port in the saved Component or Design parameter scope."""
+        from .design_interfaces import boundary_interface, resolve_ports
+        from .ir import ComponentIR, DesignIR, PortIR
+        from .packed_structs import PortBinding
+
+        revision = bound_session(owner_document_key).revision
+        if payload.get("expected_source_revision_hash") != revision.source_revision_hash:
+            raise fastapi.HTTPException(status_code=409, detail="The saved Spec changed. Reopen the port draft.")
+        try:
+            target = revision.resolve(EntityRef.model_validate(payload["target"]))
+            if not isinstance(target, (ComponentIR, DesignIR)):
+                raise ValueError("Select a Component or Design.")
+            boundary = boundary_interface(revision, target) if isinstance(target, DesignIR) else target
+            binding = PortBinding.model_validate(payload["binding"])
+            catalogue = revision.struct_catalogue
+            used = {port.name for port in boundary.ports} | {parameter.name for parameter in boundary.parameters}
+            name = "__spec_preview"
+            while name in used:
+                name += "_"
+            port = PortIR(name, "in", "structured", members=catalogue.resolve_members(binding))
+            shapes = resolve_ports(dataclasses.replace(boundary, ports=(port,)), globals=catalogue.ordered_parameters())
+            return shapes[name]
+        except (ValueError, KeyError, TypeError, OSError) as exc:
+            raise fastapi.HTTPException(status_code=422, detail=str(exc).replace("__spec_preview.", "")) from exc
+
     @app.post("/transactions")
     def transaction(request: TransactionRequest, owner_document_key: str | None = None) -> dict[str, typing.Any]:
         """Decode and atomically apply a revision-guarded edit transaction."""
@@ -2847,6 +2874,9 @@ def _decode_transaction_operations(document_id: str, raw_operations: list[dict[s
             operations.append(DeleteParameter(entity(raw["component"]), str(raw["name"])))
         elif kind == "upsert_instance":
             operations.append(UpsertInstance(entity(raw["design"]), InstanceIR(**raw["instance"])))
+        elif kind == "set_struct_catalogue":
+            from .transactions import SetStructCatalogue
+            operations.append(SetStructCatalogue(raw["types"], raw["parameters"]))
         elif kind == "set_design_interface":
             from .transactions import SetDesignInterface
             operations.append(SetDesignInterface(entity(raw["design"]), tuple(raw["ports"]), tuple(raw["parameters"]), tuple(raw.get("port_renames", {}).items())) )
@@ -2893,6 +2923,7 @@ def _decode_transaction_operations(document_id: str, raw_operations: list[dict[s
                             PortEndpointIR(
                                 instance_name=item["instance_name"],
                                 port_name=item["port_name"],
+                                member_id=item.get("member_id"),
                                 slice=EndpointSliceIR(**item["slice"]) if item.get("slice") else None,
                             )
                             for item in connection.get("port_endpoints", [])
@@ -2900,6 +2931,7 @@ def _decode_transaction_operations(document_id: str, raw_operations: list[dict[s
                         external_ports=tuple(
                             ExternalPortEndpointIR(
                                 port_name=item if isinstance(item, str) else item["port_name"],
+                                member_id=item.get("member_id") if isinstance(item, dict) else None,
                                 slice=EndpointSliceIR(**item["slice"]) if isinstance(item, dict) and item.get("slice") else None,
                             )
                             for item in connection.get("external_ports", [])
@@ -3000,13 +3032,15 @@ def _decode_component_port_input(
             description=description,
         )
     if family == "structured":
-        _reject_operation_fields(value, common | {"direction"}, "structured port")
+        _reject_operation_fields(value, common | {"direction", "type_id", "bindings"}, "structured port")
         direction = str(value.get("direction", ""))
         if direction not in {"in", "out", "inout"}:
             raise ValueError("Structured port direction must be in, out, or inout.")
         return StructuredPortInput(
             direction=typing.cast(typing.Any, direction),
             description=description,
+            type_id=value.get("type_id"),
+            bindings=value.get("bindings", {}),
         )
     raise ValueError("Port family must be wire, transactional, or structured.")
 
@@ -3032,6 +3066,7 @@ def _snapshot(session: V1Session) -> dict[str, typing.Any]:
         "source_revision_hash": revision.source_revision_hash,
         "components": [_jsonable(item) for item in revision.components],
         "designs": [_jsonable(item) for item in revision.designs],
+        "struct_catalogue": revision.struct_catalogue.model_dump(mode="json", exclude={"component_ports"}),
         "bus_definitions": [_jsonable(item) for item in revision.bus_definitions],
         "abstraction_definitions": [_jsonable(item) for item in revision.abstraction_definitions],
         "entry_designs": [_jsonable(item) for item in revision.entry_designs()],

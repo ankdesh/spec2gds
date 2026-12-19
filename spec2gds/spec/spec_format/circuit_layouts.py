@@ -267,13 +267,12 @@ def validate_layout_annotations(manifest: typing.Any, files: typing.Mapping[str,
     if registered and not paths:
         raise ValueError("Circuit layout registration has no layout files.")
     known_designs = {item.entity_id for item in manifest.documents if item.kind == "design"}
+    from .packed_structs import component_terminal_names, design_terminal_names
+
     component_ports: dict[str, set[str]] = {}
     for entry in (item for item in manifest.documents if item.kind == "component"):
         root = etree.fromstring(files[entry.path])
-        component_ports[entry.vlnv] = {
-            str(node.text or "").strip()
-            for node in root.xpath("./*[local-name()='model']/*[local-name()='ports']/*[local-name()='port']/*[local-name()='name']")
-        }
+        component_ports[entry.vlnv] = component_terminal_names(root)
     owner_vlnv_by_design: dict[str, str] = {}
     for mapping in manifest.component_compositions:
         owner_entry = next(
@@ -312,11 +311,10 @@ def validate_layout_annotations(manifest: typing.Any, files: typing.Mapping[str,
             for instance_name, vlnv in instances.items()
             for port_name in component_ports.get(vlnv, set())
         }
-        from .design_interfaces import read_interface
         terminal_keys.update(
             f"boundary:{port_name}"
             for port_name in component_ports.get(owner_vlnv_by_design.get(value.design.entity_id, ""),
-                                                {p.name for p in read_interface(files, value.design).ports})
+                                                design_terminal_names(files, value.design))
         )
         unknown_geometry = set(value.instance_geometry) - set(instances)
         unknown_placements = set(value.terminal_placements) - terminal_keys

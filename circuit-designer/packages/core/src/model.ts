@@ -232,15 +232,17 @@ function parameterValid(definition: ParameterDefinition, value: ParameterValue):
 function terminalForEndpoint(
   document: CircuitDocument,
   endpoint: NetEndpoint,
-): { width: TerminalDefinition["width"]; direction: TerminalDefinition["direction"]; key: string } | undefined {
+): (TerminalDefinition & { key: string; parentKey?: string }) | undefined {
   if (endpoint.kind === "boundary") {
     const terminal = document.design.boundary_terminals.find((item) => item.id === endpoint.terminal_id);
-    return terminal && { width: terminal.width, direction: terminal.direction, key: endpointTerminalKey(endpoint) };
+    return terminal && { ...terminal, key: endpointTerminalKey(endpoint),
+      parentKey: terminal.member_of ? endpointTerminalKey({ ...endpoint, terminal_id: terminal.member_of }) : undefined };
   }
   const instance = document.design.instances.find((item) => item.id === endpoint.instance_id);
   const component = document.components.find((item) => item.id === instance?.component_id);
   const terminal = component?.terminals.find((item) => item.id === endpoint.terminal_id);
-  return terminal && { width: terminal.width, direction: terminal.direction, key: endpointTerminalKey(endpoint) };
+  return terminal && { ...terminal, key: endpointTerminalKey(endpoint),
+      parentKey: terminal.member_of ? endpointTerminalKey({ ...endpoint, terminal_id: terminal.member_of }) : undefined };
 }
 
 function rangesOverlap(
@@ -307,7 +309,10 @@ export function validateDocumentSemantics(document: CircuitDocument): Diagnostic
   }
 
   const occupied = new Map<string, Array<{ netId: string; range?: { lsb: number; width: number } }>>();
+  const structUsage = new Map<string, Array<{ member?: string; net: string }>>();
   for (const net of document.design.nets) {
+    const signatures = new Set<string>();
+    let usesStruct = false;
     if (net.endpoints.length < 2) {
       diagnostics.push(diagnostic("warning", "incomplete_net", `Net ${net.id} has fewer than two endpoints.`, net.id));
     }
@@ -320,6 +325,21 @@ export function validateDocumentSemantics(document: CircuitDocument): Diagnostic
         continue;
       }
       const bitWidth = terminalBitWidth(terminal.width);
+      signatures.add(terminal.struct_type ? JSON.stringify(terminal.struct_members?.map(member => [member.name, member.left, member.right]) ?? []) : "wire");
+      if (terminal.struct_type || terminal.member_of) {
+        usesStruct = true;
+        if (endpoint.slice) {
+          diagnostics.push(diagnostic("error", "struct_slice", `Connect the complete struct or member ${terminal.label}.`, net.id));
+          continue;
+        }
+        const group = terminal.parentKey ?? terminal.key;
+        const used = structUsage.get(group) ?? [];
+        const member = terminal.parentKey ? terminal.id : undefined;
+        const conflict = used.find(item => !item.member || !member || item.member === member);
+        if (conflict) diagnostics.push(diagnostic("error", "struct_overlap", `${terminal.label} overlaps a connection on ${conflict.net}.`, net.id));
+        used.push({ member, net: net.id });
+        structUsage.set(group, used);
+      }
       if (endpoint.slice && bitWidth === undefined) {
         diagnostics.push(diagnostic(
           "error",
@@ -349,10 +369,11 @@ export function validateDocumentSemantics(document: CircuitDocument): Diagnostic
         : terminal.direction === "input" || terminal.direction === "inout";
       if (isSource) sourceCount += 1;
     }
+    if (signatures.size > 1) diagnostics.push(diagnostic("error", "struct_shape", `Net ${net.id} requires matching whole-struct member order and bounds.`, net.id));
     const widthKeys = new Set(widths.map((width) => `${typeof width}:${width}`));
     if (widthKeys.size > 1) {
       diagnostics.push(diagnostic(
-        "warning",
+        usesStruct ? "error" : "warning",
         widths.some((width) => typeof width === "string") ? "width_unresolved" : "width_mismatch",
         widths.some((width) => typeof width === "string")
           ? `Net ${net.id} connects endpoints whose symbolic widths cannot be proven compatible.`
@@ -360,8 +381,8 @@ export function validateDocumentSemantics(document: CircuitDocument): Diagnostic
         net.id,
       ));
     }
-    if (sourceCount === 0 && net.endpoints.length > 1) diagnostics.push(diagnostic("warning", "net_without_source", `Net ${net.id} has no output/source endpoint.`, net.id));
-    if (sourceCount > 1) diagnostics.push(diagnostic("warning", "multiple_net_sources", `Net ${net.id} has more than one output/source endpoint.`, net.id));
+    if (sourceCount === 0 && net.endpoints.length > 1) diagnostics.push(diagnostic(usesStruct ? "error" : "warning", "net_without_source", `Net ${net.id} has no output/source endpoint.`, net.id));
+    if (sourceCount > 1) diagnostics.push(diagnostic(usesStruct ? "error" : "warning", "multiple_net_sources", `Net ${net.id} has more than one output/source endpoint.`, net.id));
   }
 
   for (const key of Object.keys(document.layout.instance_geometry)) {

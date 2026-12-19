@@ -1,3 +1,4 @@
+import type { ResolvedStructMember } from "@spec2gds/document-core";
 /** Render the Spec service projection and inline editing surfaces.
  * Draft text retains the revision it was authored against. A newer live view
  * must not overwrite it or restamp its save; the host must resolve a stale edit.
@@ -11,7 +12,7 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { InternalDesignForm, DesignInterfaceControls, InstanceParameterForm, InstanceRenameForm } from "./HardwareInterfaceControls";
+import { InternalDesignForm, DesignInterfaceControls, PackedBindingFields, StructCatalogueForm, InstanceParameterForm, InstanceRenameForm } from "./HardwareInterfaceControls";
 import { OptionsMenu } from "./OptionsMenu";
 export { OptionsMenu } from "./OptionsMenu";
 import { A2uiSurface, createComponentImplementation } from "@a2ui/react/v0_9";
@@ -79,6 +80,7 @@ export interface SpecDocumentEditController {
   updateEntityMetadata(ref: EntityRef, value: EntityMetadataInput): Promise<void>;
   renameNarrativeSection?(blockId: string, name: string): Promise<void>;
   addComponentPort(ref: EntityRef, value: ComponentPortInput): Promise<void>;
+  resolvePackedPort?(ref: EntityRef, typeId: string, bindings: Record<string, string>): Promise<ResolvedStructMember[]>;
   updateComponentPort(ref: EntityRef, name: string, value: ComponentPortUpdateInput): Promise<void>;
   upsertEntitySection(ref: EntityRef, content: string, sectionId?: string): Promise<void>;
   deleteEntitySection(ref: EntityRef, sectionId?: string): Promise<void>;
@@ -698,6 +700,8 @@ type SectionEditMode = ""
   | "rename"
   | "metadata"
   | "add-wire-port"
+  | "add-structured-port"
+  | "struct-catalogue"
   | "add-sv"
   | "overview-narrative";
 
@@ -1201,6 +1205,8 @@ const SpecSection = createComponentImplementation(
           {mode === "design-interface" && <DesignInterfaceControls state={editState} />}
           {mode === "add-component-instance" && <ComponentInstanceForm state={editState} />}
           {mode === "add-sv" && <NewSystemVerilogForm state={editState} />}
+          {isOverview && coordinator.controller?.applyOperations && <button type="button" onClick={() => begin("struct-catalogue")}>Edit struct types and Spec parameters</button>}
+          {mode === "struct-catalogue" && <StructCatalogueForm state={editState} />}
           {mode === "overview-narrative" && <OverviewNarrativeForm state={editState} />}
           {mode === "metadata"
             ? <HardwareMetadataForm state={editState} />
@@ -1476,6 +1482,7 @@ function titleCase(value: string): string {
 
 const PORT_FAMILY_BY_MODE: Partial<Record<SectionEditMode, PortFamily>> = {
   "add-wire-port": "wire",
+  "add-structured-port": "structured",
 };
 
 function portDefinition(row: DocumentTable["rows"][number], family: PortFamily): React.ReactNode {
@@ -1517,6 +1524,7 @@ function ComponentPortsTable({
             {sectionEdit?.portAvailability.enabled && sectionEdit.controller && (
               <button role="menuitem" type="button" onClick={() => sectionEdit?.begin?.("add-wire-port")}>Add port</button>
             )}
+            {!!Object.keys(sectionEdit?.controller?.source?.struct_catalogue?.types ?? {}).length && sectionEdit?.portAvailability.enabled && <button role="menuitem" type="button" onClick={() => sectionEdit.begin?.("add-structured-port")}>Add structured port</button>}
             {internalDesign && (
               <button role="menuitem" type="button" onClick={() => dispatchOpenCircuit(internalDesign)}>Edit boundary ports in Circuit Designer</button>
             )}
@@ -1580,7 +1588,15 @@ function ComponentPortRow({
   const name = rowText(row, "name");
   const editorId = `${sectionEdit?.section.section_id ?? table.table_id}-port-${name}`;
   const family = rowText(row, "family") as PortFamily;
-  const canEdit = Boolean(family === "wire" && sectionEdit?.portAvailability.enabled && sectionEdit.controller);
+  const source = sectionEdit?.controller?.source;
+  const saved = source?.components.find(item => item.ref.entity_id === sectionEdit?.section.entity_ref?.entity_id)?.ports?.find(port => port.name === name);
+  const initial = portInputFromRow(row);
+  if (initial.family === "structured" && saved?.type_id) {
+    initial.type_id = saved.type_id;
+    initial.bindings = saved.bindings;
+  }
+  const canEdit = Boolean((family === "wire" || family === "structured" && Object.keys(source?.struct_catalogue?.types ?? {}).length)
+                          && sectionEdit?.portAvailability.enabled && sectionEdit.controller);
   if (editing && sectionEdit) {
     return (
       <tr className="spec-port-editor-row">
@@ -1588,7 +1604,7 @@ function ComponentPortRow({
           <PortEditorCard
             adding={duplicating}
             family={family}
-            initial={duplicating ? { ...portInputFromRow(row), name: (() => { let n = 2; while (table.rows.some(item => rowText(item, "name") === `${name}_${n}`)) n++; return `${name}_${n}`; })() } : portInputFromRow(row)}
+            initial={duplicating ? { ...initial, name: (() => { let n = 2; while (table.rows.some(item => rowText(item, "name") === `${name}_${n}`)) n++; return `${name}_${n}`; })() } : initial}
             onFinished={() => {
               coordinator.finishEditor(editorId);
               setEditing(false);
@@ -1606,7 +1622,9 @@ function ComponentPortRow({
     <tr className={`spec-port-row${changed ? " spec-proposal-changed" : ""}`}>
       <th scope="row"><strong>{name}</strong></th>
       <td><span className="spec-port-family">{titleCase(family)}</span></td>
-      <td>{portDefinition(row, family)}</td>
+      <td>{portDefinition(row, family)}{saved?.type_id && <details><summary>{saved.type_id}</summary>
+        <ul>{saved.members?.map(member => <li key={member.name}><code>{member.name}{member.range && ` [${member.range}]`}</code></li>)}</ul>
+      </details>}</td>
       <td className="spec-port-text">{description ? <><span className="spec-port-description">{description}</span><details className="spec-port-description-compact"><summary>Read description</summary><p>{description}</p></details></> : "—"}</td>
       <td className="spec-port-row-actions">
         {!canEdit && <small title={sectionEdit?.portAvailability.reason}>Read-only</small>}
@@ -1654,6 +1672,9 @@ function PortEditorCard({
     initial?.family === "transactional" ? initial.bus_width ?? "" : "",
   );
   const [description, setDescription] = useState(initial?.description ?? "");
+  const types = sectionEdit.controller?.source?.struct_catalogue?.types ?? {};
+  const [typeId, setTypeId] = useState(initial?.family === "structured" ? initial.type_id ?? "" : "");
+  const [bindings, setBindings] = useState(initial?.family === "structured" ? initial.bindings ?? {} : {});
   const [error, setError] = useState("");
   const [rangeInvalid, setRangeInvalid] = useState(false);
   const rangeRef = useRef<HTMLInputElement>(null);
@@ -1682,6 +1703,10 @@ function PortEditorCard({
       setError("Custom transactional ports require a custom kind name.");
       return;
     }
+    if (family === "structured" && (!types[typeId] || direction === "inout" || types[typeId].parameters.some(id => !bindings[id]?.trim()))) {
+      setError("Select a struct type, supply all bindings, and choose input or output.");
+      return;
+    }
     setBusy(true);
     setError("");
     const common = { name: name.trim(), description };
@@ -1696,7 +1721,7 @@ function PortEditorCard({
           custom_kind: transactionKind === "custom" ? customKind.trim() : null,
           bus_width: busWidth.trim() || null,
         }
-        : { ...common, family, direction };
+        : { ...common, family, direction, type_id: typeId, bindings };
     try {
       if (adding) await sectionEdit.controller.addComponentPort(ref, value);
       else {
@@ -1747,7 +1772,7 @@ function PortEditorCard({
             <select id={`${idPrefix}-direction`} onChange={(event) => setDirection(event.target.value as typeof direction)} value={direction}>
               <option value="in">in</option>
               <option value="out">out</option>
-              <option value="inout">inout</option>
+              {(family !== "structured" || direction === "inout") && <option value="inout">inout</option>}
             </select>
           </div>
         )}
@@ -1792,10 +1817,12 @@ function PortEditorCard({
           </>
         )}
         {family === "structured" && (
-          <div>
-            <span className="spec-port-editor-label">Structure</span>
-            <strong>Packed struct</strong>
-          </div>
+          <PackedBindingFields types={types} typeId={typeId} bindings={bindings}
+            preview={ref && sectionEdit.controller?.resolvePackedPort
+              ? (id, values) => sectionEdit.controller!.resolvePackedPort!(ref, id, values) : undefined}
+            onChange={(id, values) => {
+            setTypeId(id); setBindings(values);
+          }} />
         )}
         <div className="spec-edit-field-wide">
           <label htmlFor={`${idPrefix}-description`}>Description</label>

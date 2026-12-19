@@ -246,6 +246,16 @@ def _fingerprint(revision: SpecRevision, ref: EntityRef) -> str:
             data[label] = (
                 annotation.model_dump(mode="json", exclude={"design"}) if annotation else None
             )
+    catalogue = revision.struct_catalogue
+    if catalogue.parameters:
+        data["spec_parameters"] = [parameter.model_dump() for parameter in catalogue.ordered_parameters()]
+    bindings = catalogue.component_ports.get(ref.entity_id)
+    if bindings:
+        data["struct_bindings"] = {key: value.model_dump() for key, value in bindings.items()}
+    if ref.entity_kind == "design":
+        from .design_interfaces import interface_path, read_interface
+        if interface_path(ref.entity_id) in package.files:
+            data["interface"] = read_interface(package.files, ref).model_dump(mode="json", exclude={"design"})
     return sha256_digest(json.dumps(data, sort_keys=True).encode())
 
 
@@ -342,7 +352,8 @@ def prepare_import(
                     "conflicts": [],
                 }, destination
     source_pkg, target = source.to_package(), destination.to_package()
-    supported = {"spec2gds.entity-sections", "spec2gds.circuit-layout", "spec2gds.circuit-timing", "spec2gds.channels"}
+    from .packed_structs import PATH, NAMESPACE, StructCatalogue, write_catalogue
+    supported = {NAMESPACE, "spec2gds.design-interface", "spec2gds.entity-sections", "spec2gds.circuit-layout", "spec2gds.circuit-timing", "spec2gds.channels"}
     for schema in source_pkg.manifest.annotation_schemas:
         if schema.namespace not in supported:
             raise ValueError(f"Import does not support annotation namespace {schema.namespace}.")
@@ -446,6 +457,29 @@ def prepare_import(
         )
         occupied_names.append(name)
         occupied_symbols.append(symbol)
+    source_catalogue = source.struct_catalogue
+    destination_catalogue = destination.struct_catalogue
+    if PATH in source_pkg.files:
+        relevant_types = {port.type_id for entity in entities for port in getattr(entity, "ports", ()) if port.type_id}
+        imported_types = {key: source_catalogue.types[key] for key in relevant_types}
+        for group, incoming, existing_records in (
+            ("packed struct type", imported_types, destination_catalogue.types),
+            ("Spec-wide parameter", source_catalogue.parameters, destination_catalogue.parameters),
+        ):
+            for key, value in incoming.items():
+                if key in existing_records and existing_records[key] != value:
+                    conflicts.append({"source_id": key, "name": key, "suggested_name": key,
+                                      "reason": f"The imported {group} {key} conflicts with the destination Spec."})
+        if not conflicts:
+            bindings = dict(destination_catalogue.component_ports)
+            for source_id, ref in refs.items():
+                if source_id in source_catalogue.component_ports:
+                    bindings[ref.entity_id] = source_catalogue.component_ports[source_id]
+            write_catalogue(target, StructCatalogue(
+                types={**destination_catalogue.types, **imported_types},
+                parameters={**destination_catalogue.parameters, **source_catalogue.parameters},
+                component_ports=bindings,
+            ))
     preview = {
         "can_import": not conflicts,
         "reused": False,
@@ -461,6 +495,11 @@ def prepare_import(
         entry = next(
             e for e in source_pkg.manifest.documents if e.entity_id == entity.ref.entity_id
         )
+        if entity.ref.entity_kind == "design":
+            from .design_interfaces import interface_path, read_interface, write_interface
+            if interface_path(entity.ref.entity_id) in source_pkg.files:
+                interface = read_interface(source_pkg.files, entity.ref)
+                write_interface(target, interface.model_copy(update={"design": refs[entity.ref.entity_id]}))
         xml = etree.fromstring(source_pkg.files[entry.path])
         xml.set("{http://www.w3.org/XML/1998/namespace}id", refs[entity.ref.entity_id].entity_id)
         for node in xml.iter():

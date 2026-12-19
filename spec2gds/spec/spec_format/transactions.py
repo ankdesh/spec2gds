@@ -135,6 +135,9 @@ class StructuredPortInput:
     direction: typing.Literal["in", "out", "inout"]
     description: str | None = None
     family: typing.Literal["structured"] = "structured"
+    type_id: str | None = None
+    bindings: dict[str, str] = dataclasses.field(default_factory=dict)
+
 
 
 ComponentPortInput = typing.Union[WirePortInput, TransactionalPortInput, StructuredPortInput]
@@ -419,7 +422,16 @@ class SetDesignInterface:
     port_renames: tuple[tuple[str, str], ...] = ()
 
 
+@dataclass(frozen=True)
+class SetStructCatalogue:
+    """Replace the Spec-wide type and parameter declarations."""
+
+    types: dict
+    parameters: dict
+
+
 EditOperation = typing.Union[
+    SetStructCatalogue,
     SetDesignInterface,
     ImportCatalogPackage,
     UpsertDocumentXml,
@@ -508,6 +520,8 @@ class SpecEditTransaction:
                 created = _apply_operation(package, operation)
                 if isinstance(operation, CreateHardware) and operation.systemverilog is not None and created is not None:
                     created_sv_owners.add(created)
+            from .packed_structs import materialize_component_ports
+            materialize_component_ports(package)
             if deleted_components:
                 _check_component_deletions(package, deleted_components, cascade_deleted_designs)
             from .circuit_layouts import layout_path
@@ -540,6 +554,10 @@ class SpecEditTransaction:
         changed_components = {op.component.entity_id for op in self.operations if isinstance(op, interface_edits)}
         changed_designs = {op.design.entity_id for op in self.operations
                            if isinstance(op, (SetDesignInterface, UpsertInstance, ReplaceInstanceComponent, UpsertConnection))}
+        catalogue_changed = any(isinstance(op, SetStructCatalogue) for op in self.operations)
+        if catalogue_changed:
+            changed_components.update(c.ref.entity_id for c in next_revision.components)
+            changed_designs.update(d.ref.entity_id for d in next_revision.designs)
         if changed_components or changed_designs:
             from .design_interfaces import (
                 boundary_interface,
@@ -547,9 +565,15 @@ class SpecEditTransaction:
                 validate_design_connections,
             )
             try:
+                globals = next_revision.struct_catalogue.ordered_parameters()
+                if catalogue_changed and globals:
+                    from .rtl_interface import resolve_interface
+                    resolved = resolve_interface([], globals=globals)
+                    if resolved["status"] != "resolved":
+                        raise ValueError(" · ".join(d["message"] for d in resolved["diagnostics"]))
                 for component in next_revision.components:
                     if component.ref.entity_id in changed_components:
-                        resolve_ports(component)
+                        resolve_ports(component, globals=globals)
                 for design in next_revision.designs:
                     boundary = boundary_interface(next_revision, design)
                     children = {component.ref.entity_id for component in next_revision.components
@@ -571,6 +595,8 @@ class SpecEditTransaction:
             previous = old_components.get(component.ref)
             if previous is None or component.ports != previous.ports or component.parameters != previous.parameters:
                 updated_owners.add(component.ref)
+        if catalogue_changed:
+            updated_owners.update(section.parent for section in next_revision.entity_sections if section.section_type == "sv")
         from dataclasses import asdict
 
         from spec2gds.spec.spec_format.rtl_interface import resolve_interface
@@ -581,11 +607,16 @@ class SpecEditTransaction:
             if not body and (not component.parameters or next_revision.internal_design(component.ref) is not None):
                 continue
             try:
+                if any(port.members for port in component.ports):
+                    from .design_interfaces import resolve_ports
+                    resolve_ports(component, systemverilog=body, globals=next_revision.struct_catalogue.ordered_parameters())
+                    continue
                 resolved = resolve_interface(
                     [{"name": port.name, "direction": port.direction,
                       "range": port.width[1:-1] if isinstance(port.width, str) else None}
                      for port in component.ports if port.style == "wire"],
                     [asdict(parameter) for parameter in component.parameters], body,
+                    globals=next_revision.struct_catalogue.ordered_parameters(),
                 )
             except (ValueError, OSError) as exc:
                 return EditResult(revision=None, diagnostics=(str(exc),))
@@ -640,9 +671,16 @@ def _apply_operation(package: SpecPackage, operation: EditOperation) -> EntityRe
     if isinstance(operation, UpsertDocumentXml):
         package.add_document(operation.kind, operation.xml)
     elif isinstance(operation, DeleteDocument):
+        if operation.ref.entity_kind == "component":
+            _edit_port_binding(package, operation.ref.entity_id)
         _delete_document(package, operation.ref)
     elif isinstance(operation, CreateHardware):
         return _create_entity(package, operation)
+    elif isinstance(operation, SetStructCatalogue):
+        from .packed_structs import StructCatalogue, read_catalogue, write_catalogue
+        value = read_catalogue(package.files).model_dump()
+        value.update(types=operation.types, parameters=operation.parameters)
+        write_catalogue(package, StructCatalogue.model_validate(value))
     elif isinstance(operation, SetDesignInterface):
         from .design_interfaces import DesignInterfaceV1, read_interface, write_interface
         _assert_local(package, operation.design)
@@ -668,15 +706,18 @@ def _apply_operation(package: SpecPackage, operation: EditOperation) -> EntityRe
     elif isinstance(operation, AddComponentPort):
         root = _editable_component_root(package, operation.component, allow_composite=operation.allow_composite)
         add_component_port(root, {"name": operation.name, **_port_input_mapping(operation.port)})
+        _edit_port_binding(package, operation.component.entity_id, operation.name, operation.port)
         package.add_document("component", _serialize(root))
     elif isinstance(operation, UpdateComponentPort):
         root = _editable_component_root(package, operation.component, allow_composite=operation.allow_composite)
         update_component_port(root, name=operation.name, value=_port_input_mapping(operation.port))
+        _edit_port_binding(package, operation.component.entity_id, operation.name, operation.port)
         package.add_document("component", _serialize(root))
     elif isinstance(operation, RenameComponentPort):
         _rename_component_port(package, operation)
     elif isinstance(operation, DeleteComponentPort):
         _delete_component_port(package, operation)
+        _edit_port_binding(package, operation.component.entity_id, operation.name)
     elif isinstance(operation, (UpdateParameter, DeleteParameter)):
         from spec2gds.spec.spec_format.source_edits import edit_parameter
         root = _editable_component_root(package, operation.component, allow_composite=True)
@@ -826,8 +867,33 @@ def _apply_operation(package: SpecPackage, operation: EditOperation) -> EntityRe
 
 def _port_input_mapping(value: ComponentPortInput) -> dict[str, typing.Any]:
     """Convert one typed transaction value to the shared source-helper shape."""
-    result = {field.name: getattr(value, field.name) for field in dataclasses.fields(value)}
+    result = {field.name: getattr(value, field.name) for field in dataclasses.fields(value) if field.name not in {"type_id", "bindings"}}
     return typing.cast(dict[str, typing.Any], result)
+
+
+def _edit_port_binding(package, component_id, name=None, port=None, *, renamed=None):
+    from .packed_structs import PortBinding, read_catalogue, write_catalogue
+
+    catalogue = read_catalogue(package.files)
+    components = {key: dict(value) for key, value in catalogue.component_ports.items()}
+    ports = components.get(component_id, {})
+    if renamed is not None and name in ports:
+        ports[renamed] = ports.pop(name)
+    elif isinstance(port, StructuredPortInput) and port.type_id:
+        ports[name] = PortBinding(type_id=port.type_id, bindings=port.bindings)
+    elif port is None and renamed is None:
+        if name is None:
+            ports.clear()
+        else:
+            ports.pop(name, None)
+    else:
+        return
+    if ports:
+        components[component_id] = ports
+    else:
+        components.pop(component_id, None)
+    if components != catalogue.component_ports:
+        write_catalogue(package, catalogue.model_copy(update={"component_ports": components}))
 
 
 def _delete_document(package: SpecPackage, ref: EntityRef) -> None:
@@ -903,6 +969,8 @@ def _check_component_deletions(
 
 def _create_entity(package: SpecPackage, operation: CreateHardware) -> EntityRef:
     """Create an IP-XACT document and return its reference for content validation."""
+    from .packed_structs import materialize_component_ports
+    materialize_component_ports(package)
     display_name = clean_name(operation.name)
     existing_revision = SpecRevision.from_package(package)
     require_unique_name(display_name, (entity_name(item) for item in (*existing_revision.components, *existing_revision.designs, *existing_revision.bus_definitions, *existing_revision.abstraction_definitions)))
@@ -956,6 +1024,9 @@ def _create_entity(package: SpecPackage, operation: CreateHardware) -> EntityRef
     for initial_port in operation.ports:
         add_component_port(root, {"name": initial_port.name, **_port_input_mapping(initial_port.port)})
     package.add_document(operation.kind, _serialize(root))
+    for initial_port in operation.ports:
+        _edit_port_binding(package, entity_id, initial_port.name, initial_port.port)
+    materialize_component_ports(package)
     reference = EntityRef(
         document_id=package.manifest.document_id,
         entity_id=entity_id,
@@ -1078,6 +1149,11 @@ def _rename_component_port(package: SpecPackage, operation: RenameComponentPort)
     port_name = _child(target, "name")
     assert port_name is not None
     port_name.text = operation.new_name
+    _edit_port_binding(package, operation.component.entity_id, operation.old_name, renamed=operation.new_name)
+    structured = _child(target, "structured")
+    if structured is not None and _child(structured, "subPorts") is None:
+        definition = _required_child(_required_child(structured, "structPortTypeDefs"), "structPortTypeDef")
+        _required_child(definition, "typeName").text = f"{operation.new_name}_struct_t"
     from .fsm import rename_port
     rename_port(package, operation.component, operation.old_name, operation.new_name)
     for node in component_root.xpath(".//*[local-name()='physicalPort']/*[local-name()='name']"):
@@ -1426,11 +1502,15 @@ def _upsert_connection(root: etree._Element, connection: ConnectionIR) -> None:
 
         for endpoint in connection.port_endpoints:
             endpoint_node = etree.SubElement(references, _q("internalPortReference"), componentInstanceRef=endpoint.instance_name, portRef=endpoint.port_name)
+            if endpoint.member_id:
+                etree.SubElement(endpoint_node, _q("subPortReference"), subPortRef=endpoint.member_id)
             add_slice(endpoint_node, endpoint.slice, endpoint.symbolic_slice)
         for endpoint in connection.external_ports:
             if isinstance(endpoint, str):  # Backward-compatible internal callers.
                 endpoint = ExternalPortEndpointIR(endpoint)
             endpoint_node = etree.SubElement(references, _q("externalPortReference"), portRef=endpoint.port_name)
+            if endpoint.member_id:
+                etree.SubElement(endpoint_node, _q("subPortReference"), subPortRef=endpoint.member_id)
             add_slice(endpoint_node, endpoint.slice, endpoint.symbolic_slice)
     container.append(node)
 

@@ -9,13 +9,14 @@ from __future__ import annotations
 
 import json
 import typing
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import MappingProxyType
 
 import lxml.etree as etree
 
 from spec2gds.spec.spec_format import ipxact
 from spec2gds.spec.spec_format.archive import SpecPackage, SpecValidationError
+from spec2gds.spec.spec_format.packed_structs import StructMember
 from spec2gds.spec.spec_format.models import (
     AssetEntry,
     DocumentKind,
@@ -68,6 +69,13 @@ class PortIR:
     kind: str = ""
     custom_kind: str = ""
     packed: bool = False
+    type_id: str | None = None
+    bindings: dict[str, str] = field(default_factory=dict)
+    members: tuple[StructMember, ...] = ()
+
+    @property
+    def connectable(self) -> bool:
+        return self.style == "wire" and self.width is not None or bool(self.members)
 
 
 @dataclass(frozen=True)
@@ -149,6 +157,7 @@ class PortEndpointIR:
     port_name: str
     slice: EndpointSliceIR | None = None
     symbolic_slice: str | None = None
+    member_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -158,6 +167,7 @@ class ExternalPortEndpointIR:
     port_name: str
     slice: EndpointSliceIR | None = None
     symbolic_slice: str | None = None
+    member_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -248,6 +258,13 @@ class SpecRevision:
         package.require_valid()
         manifest = SpecManifest.model_validate_json(_canonical_json(package.manifest))
         narrative = NarrativeDocument.model_validate_json(_canonical_json(package.narrative))
+        from .packed_structs import FEATURE, NAMESPACE, PATH, read_catalogue
+
+        catalogue = read_catalogue(package.files)
+        if (PATH in package.files) != (FEATURE in manifest.required_features) or (
+            PATH in package.files and not any(item.namespace == NAMESPACE and item.version == 1 for item in manifest.annotation_schemas)
+        ):
+            raise ValueError("Packed structs require a registered catalogue and required feature.")
         components: list[ComponentIR] = []
         designs: list[DesignIR] = []
         buses: list[BusDefinitionIR] = []
@@ -257,15 +274,14 @@ class SpecRevision:
             root = ipxact.parse_xml(data)
             ref = EntityRef(document_id=manifest.document_id, entity_id=entry.entity_id, entity_kind=entry.kind)
             if entry.kind == "component":
-                components.append(_component_ir(ref, entry.vlnv, root))
+                components.append(_component_ir(ref, entry.vlnv, root, catalogue))
             elif entry.kind == "design":
                 from dataclasses import replace
 
                 from .design_interfaces import read_interface
                 interface = read_interface(package.files, ref)
                 designs.append(replace(_design_ir(ref, entry.vlnv, root),
-                    ports=tuple(PortIR(p.name, p.direction, "wire", f"[{p.range}]" if p.range else 1,
-                                      description=p.description, range=p.range) for p in interface.ports),
+                    ports=tuple(p.as_port(catalogue) for p in interface.ports),
                     parameters=tuple(ParameterIR(**p.model_dump()) for p in interface.parameters)))
             elif entry.kind == "bus_definition":
                 buses.append(BusDefinitionIR(ref=ref, vlnv=entry.vlnv, display_name=_text(root, "displayName")))
@@ -301,6 +317,8 @@ class SpecRevision:
             normalized_designs.append(replace(design, instances=tuple(instances)))
         designs = normalized_designs
 
+        if set(catalogue.component_ports) - {item.ref.entity_id for item in components}:
+            raise ValueError("Packed struct bindings reference a missing Component.")
         diagnostics = _semantic_diagnostics(
             manifest,
             narrative,
@@ -330,6 +348,11 @@ class SpecRevision:
             _narrative_json=_canonical_json(narrative),
             _files=MappingProxyType({path: bytes(data) for path, data in package.files.items()}),
         )
+
+    @property
+    def struct_catalogue(self):
+        from .packed_structs import read_catalogue
+        return read_catalogue(self._files)
 
     @classmethod
     def load(cls, path: str) -> "SpecRevision":
@@ -507,8 +530,14 @@ class SpecRevision:
         return tuple(sorted(seen.values(), key=lambda ref: (ref.entity_kind, ref.entity_id)))
 
 
-def _component_ir(ref: EntityRef, vlnv: str, root: etree._Element) -> ComponentIR:
+def _component_ir(ref: EntityRef, vlnv: str, root: etree._Element, catalogue=None) -> ComponentIR:
     """Project one validated component XML document into immutable SpecIR."""
+    from copy import deepcopy
+    from .packed_structs import StructCatalogue, component_parameter_names, replace_struct
+
+    catalogue = catalogue or StructCatalogue()
+    bindings = dict(catalogue.component_ports.get(ref.entity_id, {}))
+    local_parameters = component_parameter_names(root)
     ports: list[PortIR] = []
     for port in root.xpath("./*[local-name()='model']/*[local-name()='ports']/*[local-name()='port']"):
         wire = _first(port.xpath("./*[local-name()='wire']"))
@@ -545,6 +574,16 @@ def _component_ir(ref: EntityRef, vlnv: str, root: etree._Element) -> ComponentI
             struct = _first(structured.xpath("./*[local-name()='struct']"))
             direction = (struct.get("direction") or "").strip() if struct is not None else ""
             packed = (structured.get("packed") or "true").strip().lower() == "true"
+        binding = bindings.pop(_text(port, "name"), None)
+        members = ()
+        if binding is not None:
+            native = deepcopy(port)
+            replace_struct(native, binding, catalogue, local_parameters)
+            if etree.tostring(native, method="c14n") != etree.tostring(port, method="c14n"):
+                raise ValueError(f"Component {vlnv} port {_text(port, 'name')} does not match its packed struct binding.")
+            members = catalogue.resolve_members(binding)
+        elif structured is not None and structured.xpath("./*[local-name()='subPorts']"):
+            raise ValueError(f"Component {vlnv} port {_text(port, 'name')} needs a packed struct binding.")
         ports.append(
             PortIR(
                 name=_text(port, "name"),
@@ -558,8 +597,13 @@ def _component_ir(ref: EntityRef, vlnv: str, root: etree._Element) -> ComponentI
                 kind=kind_value,
                 custom_kind=custom_kind,
                 packed=packed,
+                members=members,
+                type_id=binding.type_id if binding else None,
+                bindings=dict(binding.bindings) if binding else {},
             )
         )
+    if bindings:
+        raise ValueError(f"Component {vlnv} has bindings for missing ports: {', '.join(sorted(bindings))}.")
     interfaces: list[InterfaceIR] = []
     for interface in root.xpath("./*[local-name()='busInterfaces']/*[local-name()='busInterface']"):
         bus = _first(interface.xpath("./*[local-name()='busType']"))
@@ -624,6 +668,7 @@ def read_design_connections(root: etree._Element) -> tuple[ConnectionIR, ...]:
                 port_name=node.get("portRef", ""),
                 slice=numeric,
                 symbolic_slice=symbolic,
+                member_id=next(iter(node.xpath("./*[local-name()='subPortReference']/@subPortRef")), None),
             ))
         external: list[ExternalPortEndpointIR] = []
         for node in connection.xpath("./*[local-name()='portReferences']/*[local-name()='externalPortReference']"):
@@ -632,6 +677,7 @@ def read_design_connections(root: etree._Element) -> tuple[ConnectionIR, ...]:
                 port_name=node.get("portRef", ""),
                 slice=numeric,
                 symbolic_slice=symbolic,
+                member_id=next(iter(node.xpath("./*[local-name()='subPortReference']/@subPortRef")), None),
             ))
         connections.append(ConnectionIR(name=_text(connection, "name"), kind="ad_hoc", port_endpoints=tuple(endpoints), external_ports=tuple(external)))
     return tuple(connections)
@@ -734,6 +780,11 @@ def _semantic_diagnostics(
                 if len(connection.port_endpoints) + len(connection.external_ports) < 2:
                     diagnostics.append(f"Design {design.vlnv} connection {connection.name} needs at least two port endpoints.")
                 directions: list[str] = []
+                def check_member(endpoint, port):
+                    if endpoint.member_id and endpoint.member_id not in {member.name for member in port.members}:
+                        location = getattr(endpoint, "instance_name", "boundary")
+                        diagnostics.append(f"Design {design.vlnv} connection {connection.name} references unknown struct member {location}.{port.name}.{endpoint.member_id}.")
+
                 for endpoint in connection.port_endpoints:
                     instance = instance_by_name.get(endpoint.instance_name)
                     component = component_by_vlnv.get(instance.component_vlnv) if instance else None
@@ -741,11 +792,13 @@ def _semantic_diagnostics(
                     if instance is None or component is None or port is None:
                         diagnostics.append(f"Design {design.vlnv} connection {connection.name} references missing port endpoint {endpoint.instance_name}.{endpoint.port_name}.")
                     else:
+                        check_member(endpoint, port)
                         directions.append(port.direction)
                 if owner_component is not None:
                     for endpoint in connection.external_ports:
                         boundary = next((item for item in owner_component.ports if item.name == endpoint.port_name), None)
                         if boundary is not None:
+                            check_member(endpoint, boundary)
                             # A module input drives its children; a module output
                             # receives a child driver. Include the boundary when
                             # checking fanout of clocks, resets and data inputs.

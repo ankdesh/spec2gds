@@ -808,6 +808,9 @@ export default function App() {
           );
         }
       },
+      async resolvePackedPort(ref: EntityRef, typeId: string, bindings: Record<string, string>) {
+        return (await client.resolvePackedPort(ref, snapshot.source_revision_hash, typeId, bindings)).members;
+      },
       async addComponentPort(ref: EntityRef, value: ComponentPortInput) {
         await commitEditorOperations(
           [{ type: "add_component_port", component: ref, port: value }],

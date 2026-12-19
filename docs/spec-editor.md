@@ -25,7 +25,9 @@ Spec Editor provides a structured engineering interface for hardware specificati
 - Editing a port opens an inline draft directly inside the table row.
 - Click **Save to Spec** to commit a draft, or click **Cancel** to discard edits.
 - The document view does not show Technical details panels. Job history, artifact records, and reviews retain their diagnostic details.
-- Existing transaction and structured ports are read-only in Spec Editor. Create and edit wire ports from the Component Options menu.
+- Use **Edit struct types and Spec parameters** in the Spec overview to define reusable packed types and constants. Add ordered members and enter one optional packed range per member. A blank range creates a scalar member.
+- Use **Add structured port** in the Ports options to select a type and bind each formal parameter to a local or Spec-wide expression. Select **Resolve member ranges** to check a draft. Use **Edit Design interface** for a standalone Design. For a Component with an internal Design, use the boundary controls in Circuit Designer.
+- The first release supports packed input and output structs. Existing transactional ports remain read-only. Open an existing empty struct and assign a type to add its members.
 
 ### Subheadings, interface previews, and port input
 
@@ -127,7 +129,7 @@ flowchart LR
 - Each standalone Design and each Component’s **Circuit topology** section displays an SVG circuit preview generated from IP-XACT topology.
 - Previews display component instances, connections, and pipeline cycle markers.
 - Spec Editor preserves circuit layout annotations across saves so manual positions and routing stay stable.
-- Leaf components display a read-only instance preview with attached wire ports.
+- Leaf components display a read-only instance preview with attached wire and packed struct ports.
 - Use **Options → Open in Circuit Designer** in each embedded preview. Ready previews also provide **Expand** and **Download SVG** in **Options**.
 - The preview action and the **Circuit Designer** menu open the selected Component or Design in a new browser tab, using the current saved Spec revision. Leaf Components start with a read-only interface preview.
 - Launch access remains available when a preview is empty or cannot render. Launch errors appear in Spec Editor. Opening Circuit Designer does not save private Spec Editor drafts.

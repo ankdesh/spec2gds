@@ -174,7 +174,7 @@ export interface HardwareEntitySummary {
   vlnv: string;
   display_name?: string;
   parameters?: ParameterInput[];
-  ports?: Array<{ name: string; direction: string; range: string; description: string }>;
+  ports?: Array<{ name: string; direction: string; range: string; description: string; type_id?: string; bindings?: Record<string, string>; members?: StructMember[] }>;
   instances?: Array<{ name: string; component_vlnv: string; parameter_values: Array<[string, string]> }>;
 }
 
@@ -217,6 +217,8 @@ export interface TransactionalPortInput extends PortCommonInput {
 
 export interface StructuredPortInput extends PortCommonInput {
   family: "structured";
+  type_id?: string;
+  bindings?: Record<string, string>;
   direction: "in" | "out" | "inout";
 }
 
@@ -233,6 +235,14 @@ export interface ComponentInstanceInput {
 }
 
 export interface ParameterInput { name: string; rtl_type: string; value: string; description: string }
+export interface StructMember { name: string; range: string; description: string }
+export interface ResolvedStructMember { name: string; left: number | null; right: number | null; width: number }
+export interface StructType { name: string; parameters: string[]; members: StructMember[] }
+export interface StructCatalogue { types: Record<string, StructType>; parameters: Record<string, ParameterInput> }
+export type DesignPortInput =
+  | { name: string; direction: string; range: string; description: string }
+  | { name: string; direction: string; family: "structured"; type_id: string; bindings: Record<string, string>; description: string };
+
 export interface ComponentVerification {
   target: EntityRef;
   source_revision_hash: string;
@@ -245,7 +255,8 @@ export interface ComponentVerification {
 
 export type EditorTransactionOperation =
   | { type: "create_internal_design"; component: EntityRef; design_id: string; name: string; sv_disposition?: "retain_reference" | "remove" }
-  | { type: "set_design_interface"; design: EntityRef; port_renames?: Record<string, string>; ports: Array<{ name: string; direction: string; range: string; description: string }>; parameters: ParameterInput[] }
+  | ({ type: "set_struct_catalogue" } & StructCatalogue)
+  | { type: "set_design_interface"; design: EntityRef; port_renames?: Record<string, string>; ports: DesignPortInput[]; parameters: ParameterInput[] }
   | { type: "create_entity"; kind: "component" | "design"; name: string; entry_design?: boolean }
   | { type: "delete_document"; ref: EntityRef }
   | { type: "delete_component_port"; component: EntityRef; name: string }
@@ -296,6 +307,7 @@ export interface TransactionResult {
 export interface SpecEditAccess { mode: "edit" | "read_only"; context_id?: string; participant_id?: string; expires_at?: number }
 
 export interface DocumentSnapshot {
+  struct_catalogue?: StructCatalogue;
   edit_access?: SpecEditAccess;
   relative_path?: string;
   catalog_origins?: CatalogOrigin[];
@@ -733,6 +745,13 @@ export class SpecEditorHttpClient {
   }
   commitCatalogReplacement(value: CatalogReplacementRequest, key: string): Promise<{ committed: boolean; snapshot: DocumentSnapshot; preview: CatalogReplacementPreview }> {
     return this.request(this.documentPath("/catalog/replacements", key), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(value) });
+  }
+
+  resolvePackedPort(ref: EntityRef, revision: string, typeId: string, bindings: Record<string, string>): Promise<{ members: ResolvedStructMember[] }> {
+    return this.request(this.documentPath("/packed-ports/resolve"), {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ target: ref, expected_source_revision_hash: revision, binding: { type_id: typeId, bindings } }),
+    });
   }
 
   verifyComponent(ref: EntityRef, revision: string): Promise<ComponentVerification> {

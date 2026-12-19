@@ -53,6 +53,11 @@ simulation cannot establish unknown-value or high-impedance correctness.
 {% for port in ports %}
 | `{{ port.name }}` | {{ port.direction }} | {{ port.range_text or 'scalar' }} | {{ port.width }} |
 {% endfor %}
+{% for port in ports if port.type_id %}
+
+`{{ port.name }}` uses packed type `{{ port.type_id }}`. Members from most to least significant are
+{% for member in port.members %}`{{ member.name }}{% if member.range %} [{{ member.range }}]{% endif %}`{{ ", " if not loop.last else "." }}{% endfor %}
+{% endfor %}
 {% else %}
 This top module has no external ports. No external stimulus or input/output
 observation is possible. The check compiles and runs the selected top module;

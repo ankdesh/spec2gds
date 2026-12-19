@@ -589,6 +589,24 @@
             "port",
             "interface"
           ]
+        },
+        "struct_type": {
+          "type": "string"
+        },
+        "struct_bindings": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "struct_members": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/StructMemberShape"
+          }
+        },
+        "member_of": {
+          "$ref": "#/$defs/Slug"
         }
       }
     },
@@ -697,6 +715,24 @@
             "port",
             "interface"
           ]
+        },
+        "struct_type": {
+          "type": "string"
+        },
+        "struct_bindings": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "struct_members": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/StructMemberShape"
+          }
+        },
+        "member_of": {
+          "$ref": "#/$defs/Slug"
         }
       }
     },
@@ -899,6 +935,12 @@
         },
         "fsm_interface": {
           "$ref": "#/$defs/FsmInterface"
+        },
+        "struct_types": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/PackedStructType"
+          }
         }
       }
     },
@@ -2785,6 +2827,75 @@
               "type": "null"
             }
           ]
+        }
+      }
+    },
+    "StructMemberShape": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "left",
+        "right"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "left": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "right": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      }
+    },
+    "PackedStructType": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "parameters",
+        "members"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "parameters": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "members": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "range",
+              "description"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "range": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              }
+            }
+          }
         }
       }
     }

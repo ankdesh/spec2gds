@@ -204,6 +204,11 @@ class LowLevelSpecApi:
         return build_document_projection(self._revision, source_only=True).model_copy(deep=True)
 
     @property
+    def struct_catalogue(self):
+        """Expose the packed type and parameter declarations in this snapshot."""
+        return self._revision.struct_catalogue
+
+    @property
     def manifest(self) -> SpecManifest:
         """Expose immutable package identity and document-entry metadata."""
         return self._revision.manifest

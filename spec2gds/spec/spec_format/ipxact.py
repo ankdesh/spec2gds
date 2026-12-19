@@ -50,8 +50,6 @@ _BANNED_LOCAL_NAMES: set[str] = {
     "cpu",
     "indirectInterfaces",
     "indirectInterface",
-    "subPorts",
-    "subPort",
     "arrays",
     "array",
     "fieldMaps",
@@ -185,6 +183,17 @@ def profile_diagnostics(root: etree._Element, kind: DocumentKind) -> list[str]:
         if namespace != IPXACT_NAMESPACE:
             diagnostics.append(f"Unsupported element namespace on {local_name}.")
             continue
+        if local_name in {"subPort", "subPorts"} and not (
+            kind == "component" and node.getparent() is not None
+            and _local_name(node.getparent()) == ("structured" if local_name == "subPorts" else "subPorts")
+        ):
+            diagnostics.append(f"Unsupported {local_name} outside a Component structured port.")
+        if local_name == "subPortReference" and (
+            kind != "design" or _local_name(node.getparent()) not in {"internalPortReference", "externalPortReference"}
+            or len(node) or len(node.getparent().findall(f"{{{IPXACT_NAMESPACE}}}subPortReference")) != 1
+            or any(_local_name(child) == "partSelect" for child in node.getparent())
+        ):
+            diagnostics.append("Only a single complete struct member can be referenced at an ad-hoc endpoint.")
         if local_name in _BANNED_LOCAL_NAMES or local_name.startswith(_BANNED_PREFIXES):
             diagnostics.append(f"V1 does not support IP-XACT element {local_name}.")
 
@@ -306,7 +315,7 @@ def _structured_port_profile_diagnostics(name: str, structured: etree._Element) 
     if packed not in {"true", "1"}:
         diagnostics.append(f"Structured port {name} must be packed.")
     child_names = [_local_name(child) for child in structured]
-    unsupported = sorted(set(child_names) - {"struct", "structPortTypeDefs"})
+    unsupported = sorted(set(child_names) - {"struct", "subPorts", "structPortTypeDefs"})
     if unsupported:
         diagnostics.append(
             f"Structured port {name} uses unsupported fields: {', '.join(unsupported)}."
@@ -327,8 +336,21 @@ def _structured_port_profile_diagnostics(name: str, structured: etree._Element) 
         diagnostics.append(f"Structured port {name} requires one internal type definition.")
     elif [_local_name(child) for child in definitions[0]] != ["typeName"]:
         diagnostics.append(f"Structured port {name} internal type definition is not editor-owned.")
-    elif _direct_text(definitions[0], "typeName") != f"{name}_struct_t":
+    elif "subPorts" not in child_names and _direct_text(definitions[0], "typeName") != f"{name}_struct_t":
         diagnostics.append(f"Structured port {name} internal type name must be {name}_struct_t.")
+    if "subPorts" in child_names:
+        direction = structs[0].get("direction") if structs else None
+        if direction not in {"in", "out"}:
+            diagnostics.append(f"Packed struct {name} requires input or output direction.")
+        for member in structured.xpath("./*[local-name()='subPorts']/*[local-name()='subPort']"):
+            member_name = _direct_text(member, "name")
+            wire = next((child for child in member if _local_name(child) == "wire"), None)
+            if wire is None or set(map(_local_name, member)) - {"name", "description", "wire"}:
+                diagnostics.append(f"Struct member {name}.{member_name} must be a flat wire.")
+            else:
+                diagnostics.extend(_wire_port_profile_diagnostics(f"{name}.{member_name}", wire))
+                if _direct_text(wire, "direction") != direction:
+                    diagnostics.append(f"Struct member {name}.{member_name} must inherit the port direction.")
     return diagnostics
 
 

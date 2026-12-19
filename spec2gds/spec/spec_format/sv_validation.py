@@ -33,6 +33,7 @@ def cached_revision_sections(revision: SpecRevision, section_ids: set[str] | Non
         results.append(found or SectionValidation(section.section_id, "unverified", ()))
     return tuple(results)
 _SAFETY_WARNINGS = {
+    "USERERROR", "USERFATAL",
     "ALWCOMBORDER", "CASEINCOMPLETE", "CASEOVERLAP", "COMBDLY", "LATCH",
     "MULTIDRIVEN", "UNDRIVEN", "UNOPTFLAT", "WIDTH", "WIDTHCONCAT",
     "WIDTHEXPAND", "WIDTHTRUNC",
@@ -176,7 +177,7 @@ def _validate_one(revision: SpecRevision, section: SectionIR, executable: str, *
         except (KeyError, TypeError, ValueError) as exc:
             return _unverified(
                 section, "RTL_PROFILE_UNSUPPORTED",
-                f"The surrounding design is outside the supported wire-only RTL profile: {exc}",
+                f"The surrounding design is outside the supported RTL profile: {exc}",
             )
         diagnostics.extend(_run_project(project.files, project.top_module, executable, section))
     return _status(section, diagnostics)
@@ -188,6 +189,14 @@ def _lint_standalone_component(
     entity = revision.resolve(section.parent)
     if not isinstance(entity, ComponentIR):
         return _unverified(section, "RTL_CONTEXT_UNAVAILABLE", "No generated module context is available for this section.")
+    if any(port.members for port in entity.ports) or revision.struct_catalogue.parameters:
+        from spec2gds.spec.activities.rtl.codegen import generate_project
+        from spec2gds.spec.activities.view import SpecAccess
+        try:
+            project = generate_project(SpecAccess(revision, entity.ref), entity.ref)
+        except (KeyError, TypeError, ValueError) as exc:
+            return _unverified(section, "RTL_PROFILE_UNSUPPORTED", str(exc))
+        return _status(section, _run_project(project.files, project.top_module, executable, section))
     has_body = bool(section.content.strip())
     directions = {
         "in": "input logic" if has_body else "input wire",
@@ -197,7 +206,7 @@ def _lint_standalone_component(
     ports: list[str] = []
     for port in entity.ports:
         if port.style != "wire" or not isinstance(port.width, (int, str)):
-            return _unverified(section, "RTL_PROFILE_UNSUPPORTED", "The component uses ports outside the supported wire-only RTL profile.")
+            return _unverified(section, "RTL_PROFILE_UNSUPPORTED", "The component uses ports outside the supported RTL profile.")
         range_text = "" if port.width == 1 else f" {port.width}"
         ports.append(f"    {directions[port.direction]}{range_text} {port.name}")
     from dataclasses import asdict

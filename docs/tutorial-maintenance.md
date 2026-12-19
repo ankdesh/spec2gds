@@ -51,6 +51,10 @@ Deferred update for the Circuit Designer preferences lesson. Refresh the
 **Actions and shortcuts** capture to show **Add port…** as a shared action for
 Designs and FSMs.
 
+Deferred packed struct update for Lessons 02, 06, 07, and 08. Show shared type
+authoring and Spec-wide parameters, whole-port and member wiring, the generated
+SystemVerilog declarations, and reopening saved IP-XACT member connections.
+
 ## Sources and lesson structure
 
 Deferred update for Lessons 05–08 and the Circuit Designer hierarchy lesson.

@@ -22,6 +22,10 @@ from spec2gds.spec.spec_format.ir import (
 from spec2gds.spec.spec_format.models import EntityRef, sha256_digest
 from spec2gds.spec.spec_format.naming import entity_name
 from spec2gds.spec.spec_format.sections import SectionIR
+from spec2gds.spec.spec_format.rtl_interface import SV_KEYWORDS, is_plain_identifier as _is_plain_identifier
+from spec2gds.spec.spec_format.packed_structs import (
+    PARAMETER_PACKAGE, SpecParameter, StructMember, member_type, module_import, parameter_package,
+)
 
 ACTIVITY_ID = "rtl.generate"
 ACTIVITY_VERSION = "1.3.0"
@@ -36,253 +40,6 @@ _TEMPLATES = Environment(
     newline_sequence="\n",
     keep_trailing_newline=True,
 )
-
-_SV_KEYWORDS = {
-    "accept_on",
-    "alias",
-    "always",
-    "always_comb",
-    "always_ff",
-    "always_latch",
-    "and",
-    "assert",
-    "assign",
-    "assume",
-    "automatic",
-    "before",
-    "begin",
-    "bind",
-    "bins",
-    "binsof",
-    "bit",
-    "break",
-    "buf",
-    "bufif0",
-    "bufif1",
-    "byte",
-    "case",
-    "casex",
-    "casez",
-    "cell",
-    "chandle",
-    "checker",
-    "class",
-    "clocking",
-    "cmos",
-    "config",
-    "const",
-    "constraint",
-    "context",
-    "continue",
-    "cover",
-    "covergroup",
-    "coverpoint",
-    "cross",
-    "deassign",
-    "default",
-    "defparam",
-    "design",
-    "disable",
-    "dist",
-    "do",
-    "edge",
-    "else",
-    "end",
-    "endcase",
-    "endchecker",
-    "endclass",
-    "endclocking",
-    "endconfig",
-    "endfunction",
-    "endgenerate",
-    "endgroup",
-    "endinterface",
-    "endmodule",
-    "endpackage",
-    "endprimitive",
-    "endprogram",
-    "endproperty",
-    "endspecify",
-    "endsequence",
-    "endtable",
-    "endtask",
-    "enum",
-    "event",
-    "eventually",
-    "expect",
-    "export",
-    "extends",
-    "extern",
-    "final",
-    "first_match",
-    "for",
-    "force",
-    "foreach",
-    "forever",
-    "fork",
-    "forkjoin",
-    "function",
-    "generate",
-    "genvar",
-    "global",
-    "highz0",
-    "highz1",
-    "if",
-    "iff",
-    "ifnone",
-    "ignore_bins",
-    "illegal_bins",
-    "implements",
-    "implies",
-    "import",
-    "incdir",
-    "include",
-    "initial",
-    "inout",
-    "input",
-    "inside",
-    "int",
-    "integer",
-    "interconnect",
-    "interface",
-    "intersect",
-    "join",
-    "join_any",
-    "join_none",
-    "large",
-    "let",
-    "liblist",
-    "library",
-    "local",
-    "localparam",
-    "logic",
-    "longint",
-    "macromodule",
-    "matches",
-    "medium",
-    "modport",
-    "module",
-    "nand",
-    "negedge",
-    "nettype",
-    "new",
-    "nexttime",
-    "nmos",
-    "nor",
-    "noshowcancelled",
-    "not",
-    "notif0",
-    "notif1",
-    "null",
-    "or",
-    "output",
-    "package",
-    "packed",
-    "parameter",
-    "pmos",
-    "posedge",
-    "primitive",
-    "priority",
-    "program",
-    "property",
-    "protected",
-    "pull0",
-    "pull1",
-    "pulldown",
-    "pullup",
-    "pure",
-    "rand",
-    "randc",
-    "randcase",
-    "randsequence",
-    "rcmos",
-    "real",
-    "realtime",
-    "ref",
-    "reg",
-    "reject_on",
-    "release",
-    "repeat",
-    "restrict",
-    "return",
-    "rnmos",
-    "rpmos",
-    "rtran",
-    "rtranif0",
-    "rtranif1",
-    "s_always",
-    "s_eventually",
-    "s_nexttime",
-    "s_until",
-    "s_until_with",
-    "scalared",
-    "sequence",
-    "shortint",
-    "shortreal",
-    "showcancelled",
-    "signed",
-    "small",
-    "solve",
-    "specify",
-    "specparam",
-    "static",
-    "string",
-    "strong",
-    "strong0",
-    "strong1",
-    "struct",
-    "super",
-    "supply0",
-    "supply1",
-    "sync_accept_on",
-    "sync_reject_on",
-    "table",
-    "tagged",
-    "task",
-    "this",
-    "throughout",
-    "time",
-    "timeprecision",
-    "timeunit",
-    "tran",
-    "tranif0",
-    "tranif1",
-    "tri",
-    "tri0",
-    "tri1",
-    "triand",
-    "trior",
-    "trireg",
-    "type",
-    "typedef",
-    "union",
-    "unique",
-    "unique0",
-    "unsigned",
-    "until",
-    "until_with",
-    "untyped",
-    "use",
-    "uwire",
-    "var",
-    "vectored",
-    "virtual",
-    "void",
-    "wait",
-    "wait_order",
-    "wand",
-    "weak",
-    "weak0",
-    "weak1",
-    "while",
-    "wildcard",
-    "wire",
-    "with",
-    "within",
-    "wor",
-    "xnor",
-    "xor",
-}
 
 
 @dataclass(frozen=True)
@@ -341,6 +98,11 @@ class GeneratedProject:
 class _PortShape:
     text: str
     key: tuple[int, int] | None
+    members: tuple[tuple[StructMember, "_PortShape"], ...] = ()
+
+    @property
+    def width(self) -> int:
+        return abs(self.key[0] - self.key[1]) + 1 if self.key is not None else 1
 
 
 @dataclass(frozen=True)
@@ -350,6 +112,7 @@ class _Endpoint:
     instance_name: str = ""
     slice: EndpointSliceIR | None = None
     component_id: str = ""
+    member_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -378,6 +141,7 @@ class _Analysis:
     sections_by_parent: dict[str, SectionIR]
     port_shapes: dict[tuple[str, str], _PortShape]
     fsms: dict[str, Fsm]
+    globals: tuple[SpecParameter, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -388,6 +152,8 @@ class _RtlPort:
     range_text: str
     resolved_range_text: str
     width: int
+    members: tuple[StructMember, ...] = ()
+    type_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -395,6 +161,7 @@ class _RtlNet:
     source_name: str
     name: str
     range_text: str
+    members: tuple[StructMember, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -450,6 +217,7 @@ class _Analyzer:
     """Traverse reachable SpecIR and collect every blocking RTL diagnostic."""
     def __init__(self, spec: SpecAccess) -> None:
         self.spec = spec
+        self.globals = spec.low.struct_catalogue.ordered_parameters()
         self.components_by_vlnv = {item.vlnv: item for item in spec.low.components}
         self.components_by_id = {item.ref.entity_id: item for item in spec.low.components}
         self.designs_by_id = {item.ref.entity_id: item for item in spec.low.designs}
@@ -531,6 +299,7 @@ class _Analyzer:
             sections_by_parent=self.sections_by_parent,
             port_shapes=self.shapes,
             fsms=self.fsms,
+            globals=self.globals,
         )
 
     def _validate_active_body_names(self, analysis: _DesignAnalysis) -> None:
@@ -573,75 +342,51 @@ class _Analyzer:
             self.errors.append(
                 f"Component {entity_name(component)} declares unsupported bus interface {interface.name}."
             )
-        from dataclasses import asdict
-
-        from spec2gds.spec.spec_format.rtl_interface import resolve_interface
+        from spec2gds.spec.spec_format.design_interfaces import resolve_ports
         try:
-            resolved = resolve_interface(
-                [{"name": port.name, "direction": port.direction,
-                  "range": port.width[1:-1] if isinstance(port.width, str) else None}
-                 for port in component.ports if port.style == "wire"],
-                [asdict(parameter) for parameter in component.parameters],
-                section.content if section is not None else "",
-            )
+            shapes = resolve_ports(component, globals=self.globals, systemverilog=section.content if section else "")
         except (ValueError, OSError) as exc:
             self.errors.append(f"Component {entity_name(component)} interface: {exc}")
             return
-        if resolved["status"] != "resolved":
-            self.errors.extend(item["message"] for item in resolved["diagnostics"])
-            return
-        shapes = {item["name"]: item for item in resolved["ports"]}
         for port in component.ports:
             if section is not None and section.content.strip() and not _is_plain_identifier(port.name):
                 self.errors.append(
                     f"Component {entity_name(component)} port {port.name!r} must be a plain non-keyword SystemVerilog identifier while SV is active."
                 )
-            if port.style != "wire":
-                self.errors.append(
-                    f"Component {entity_name(component)} port {port.name} is {port.style}; only wire ports are supported."
-                )
+            if port.name not in shapes:
+                self.errors.append(f"Component {entity_name(component)} port {port.name} is an unsupported {port.style} port.")
                 continue
-            evaluated = shapes.get(port.name)
-            shape = _PortShape(
-                port.width if isinstance(port.width, str) else "",
-                (evaluated["left"], evaluated["right"]) if evaluated and evaluated["left"] is not None else None,
-            ) if evaluated else None
-            if shape is None:
-                self.errors.append(
-                    f"Component {entity_name(component)} port {port.name} uses unsupported symbolic range {port.width}."
-                )
-                continue
-            self.shapes[(component.ref.entity_id, port.name)] = shape
+            self.shapes[(component.ref.entity_id, port.name)] = _shape_from_bounds(port, shapes[port.name])
 
     def _analyze_design(self, design: DesignIR, parent: ComponentIR | None) -> _DesignAnalysis:
         """Validate effective widths, slice bounds, overlap and ordinary drivers."""
         instances = {item.name: item for item in design.instances}
-        from spec2gds.spec.spec_format.design_interfaces import instance_interface, resolve_ports
+        from spec2gds.spec.spec_format.design_interfaces import instance_interface, resolve_ports, validate_design_connections
         for instance in design.instances:
             try:
                 effective = instance_interface(self.spec.low, design, instance)
-                evaluated = resolve_ports(effective)
+                evaluated = resolve_ports(effective, globals=self.globals)
                 for port in effective.ports:
-                    if port.style != "wire":
-                        continue
-                    bounds = evaluated[port.name]
-                    self.shapes[(f"{design.ref.entity_id}/{instance.name}", port.name)] = _PortShape(
-                        f"[{port.range}]" if port.range else "",
-                        (bounds["left"], bounds["right"]) if port.range else None,
-                    )
+                    if port.name in evaluated:
+                        self.shapes[(f"{design.ref.entity_id}/{instance.name}", port.name)] = _shape_from_bounds(port, evaluated[port.name])
             except (ValueError, OSError) as exc:
                 self.errors.append(f"Design {entity_name(design)} instance {instance.name}: {exc}")
-        referenced: set[tuple[str, str]] = set()
+        referenced: set[tuple[str, str, str | None]] = set()
         occupied: dict[tuple[str, str, str], list[tuple[int, int, str]]] = {}
         connections: list[_Connection] = []
+        has_struct_ports = any(shape.members for key, shape in self.shapes.items()
+                               if key[0].startswith(f"{design.ref.entity_id}/") or parent and key[0] == parent.ref.entity_id)
+        if has_struct_ports:
+            try:
+                validate_design_connections(self.spec.low, design, structured_only=True)
+            except (ValueError, OSError) as exc:
+                self.errors.append(f"Design {entity_name(design)}: {exc}")
         for connection in design.connections:
             label = f"Design {entity_name(design)} connection {connection.name}"
             if connection.kind != "ad_hoc":
                 self.errors.append(f"{label} is an unsupported bus-interface connection.")
                 continue
             start_errors = len(self.errors)
-            if len(connection.external_ports) > 1:
-                self.errors.append(f"{label} has multiple external boundary ports.")
             if connection.external_ports and parent is None:
                 self.errors.append(f"{label} exposes a boundary port from an unowned design.")
             endpoints: list[_Endpoint] = []
@@ -650,14 +395,24 @@ class _Analyzer:
                 port = next(item for item in component.ports if item.name == endpoint.port_name)
                 if endpoint.symbolic_slice is not None:
                     self.errors.append(f"{label} uses unsupported symbolic part-select {endpoint.symbolic_slice}.")
-                referenced.add((endpoint.instance_name, endpoint.port_name))
-                endpoints.append(_Endpoint("instance", port, endpoint.instance_name, endpoint.slice, f"{design.ref.entity_id}/{endpoint.instance_name}"))
+                referenced.add((endpoint.instance_name, endpoint.port_name, endpoint.member_id))
+                endpoints.append(_Endpoint("instance", port, endpoint.instance_name, endpoint.slice, f"{design.ref.entity_id}/{endpoint.instance_name}", endpoint.member_id))
             for endpoint in connection.external_ports:
                 if endpoint.symbolic_slice is not None:
                     self.errors.append(f"{label} uses unsupported symbolic part-select {endpoint.symbolic_slice}.")
                 if parent is not None:
                     port = next(item for item in parent.ports if item.name == endpoint.port_name)
-                    endpoints.append(_Endpoint("boundary", port, slice=endpoint.slice, component_id=parent.ref.entity_id))
+                    endpoints.append(_Endpoint("boundary", port, slice=endpoint.slice, component_id=parent.ref.entity_id, member_id=endpoint.member_id))
+            if any(endpoint.port.members for endpoint in endpoints):
+                if len(self.errors) == start_errors:
+                    driver = next((item for item in endpoints if _drives(item)), None)
+                    if driver:
+                        shape = _endpoint_shape(driver, self.shapes)
+                        if shape:
+                            connections.append(_Connection(connection, tuple(endpoints), shape))
+                continue
+            if len(connection.external_ports) > 1:
+                self.errors.append(f"{label} has multiple external boundary ports.")
             widths: list[int] = []
             for endpoint in endpoints:
                 shape = self.shapes.get((endpoint.component_id, endpoint.port.name)) or _port_shape(endpoint.port)
@@ -709,8 +464,12 @@ class _Analyzer:
         for instance in design.instances:
             component = self.components_by_vlnv[instance.component_vlnv]
             for port in component.ports:
-                if port.style == "wire" and (instance.name, port.name) not in referenced:
-                    self.warnings.append(f"Design {entity_name(design)} instance {instance.name} port {port.name} is unconnected.")
+                if port.connectable and (instance.name, port.name, None) not in referenced:
+                    missing = [member.name for member in port.members if (instance.name, port.name, member.name) not in referenced]
+                    if not port.members or len(missing) == len(port.members):
+                        self.warnings.append(f"Design {entity_name(design)} instance {instance.name} port {port.name} is unconnected.")
+                    elif missing:
+                        self.warnings.append(f"Design {entity_name(design)} instance {instance.name} port {port.name} has unconnected members: {', '.join(missing)}.")
         return _DesignAnalysis(design, parent, tuple(connections))
 
 
@@ -721,7 +480,7 @@ class _Normalizer:
         self.mappings: list[NameMapping] = []
         self.module_names: dict[str, str] = {}
         self.port_names: dict[tuple[str, str], str] = {}
-        self.module_pool = _IdentifierPool()
+        self.module_pool = _IdentifierPool({PARAMETER_PACKAGE} if analysis.globals else set())
         self.design_analysis = {item.design.ref.entity_id: item for item in analysis.designs}
 
     def normalize(self) -> tuple[tuple[_RtlModule, ...], str, bool]:
@@ -827,7 +586,7 @@ class _Normalizer:
         """
         parent = analysis.parent
         ports = self._ports(parent) if parent is not None else ()
-        local_pool = _IdentifierPool({port.name for port in ports})
+        local_pool = _IdentifierPool({*(port.name for port in ports), *(p.name for p in parent.parameters if parent is not None)})
         instance_names = {
             instance.name: self._allocate(
                 local_pool,
@@ -873,7 +632,53 @@ class _Normalizer:
                     cursor = high + 1
                 if cursor <= left:
                     assignments.append(f"assign {name}[{left}:{cursor}] = '0;")
+        structured_bridges = {}
+        connected_members = {}
         for connection in analysis.connections:
+            if not any(endpoint.port.members for endpoint in connection.endpoints):
+                continue
+            for endpoint in connection.endpoints:
+                if endpoint.kind != "instance" or not endpoint.port.members:
+                    continue
+                key = (endpoint.instance_name, endpoint.port.name)
+                if key not in structured_bridges:
+                    bridge = local_pool.allocate(f"{key[0]}_{key[1]}_struct", f"struct:{analysis.design.ref.entity_id}:{key}")
+                    structured_bridges[key] = bridge
+                    expressions[key] = bridge
+                    shape = self.analysis.port_shapes[(endpoint.component_id, endpoint.port.name)]
+                    nets.append(_RtlNet(endpoint.port.name, bridge, "", tuple(member for member, _ in shape.members)))
+                connected_members.setdefault(key, set()).add(endpoint.member_id)
+
+        for connection in analysis.connections:
+            if any(endpoint.port.members for endpoint in connection.endpoints):
+                name = connection_names[connection.source.name]
+                shape = connection.shape
+                nets.append(_RtlNet(connection.source.name, name, shape.text if not shape.members else "",
+                                    tuple(member for member, _ in shape.members)))
+                for endpoint in connection.endpoints:
+                    key = (endpoint.instance_name, endpoint.port.name)
+                    if endpoint.kind == "boundary":
+                        assert parent is not None
+                        expression = self.port_names[(parent.ref.entity_id, endpoint.port.name)]
+                    elif key in structured_bridges:
+                        expression = structured_bridges[key]
+                    elif endpoint.slice:
+                        expression = expressions[key]
+                    else:
+                        expressions[key] = name
+                        continue
+                    if endpoint.member_id:
+                        expression += f".{endpoint.member_id}"
+                    if endpoint.slice:
+                        expression = _slice_expression(expression, endpoint.slice,
+                                                       self.analysis.port_shapes[(endpoint.component_id, endpoint.port.name)])
+                    lhs, rhs = (name, expression) if _drives(endpoint) else (expression, name)
+                    assignments.append(f"assign {lhs} = {rhs};")
+                guards = _compatibility_guards(connection, self.analysis.port_shapes)
+                if guards:
+                    label = local_pool.allocate(f"gen_{name}_compatibility", f"compatibility:{name}")
+                    assignments.append(f'if ({" || ".join(guards)}) begin : {label} $error("Incompatible packed struct connection {name}"); end')
+                continue
             if connection.source.external_ports:
                 assert parent is not None
                 external = next(endpoint for endpoint in connection.endpoints if endpoint.kind == "boundary")
@@ -904,6 +709,16 @@ class _Normalizer:
             hookups: list[_PortConnection] = []
             for port in component.ports:
                 expression = expressions.get((instance.name, port.name))
+                used = connected_members.get((instance.name, port.name))
+                if used and None not in used:
+                    for member in port.members:
+                        if member.name in used:
+                            continue
+                        if port.direction == "in":
+                            assignments.append(f"assign {expression}.{member.name} = '0;")
+                        else:
+                            unused = local_pool.allocate(f"_unused_{expression}_{member.name}", f"unused:{expression}:{member.name}")
+                            assignments.append(f"wire {unused} = &{expression}.{member.name};")
                 if expression is None:
                     expression = "'0" if port.direction == "in" else ""
                 hookups.append(
@@ -945,7 +760,8 @@ class _Normalizer:
             return ()
         ports = []
         for port in component.ports:
-            bounds = self.analysis.port_shapes[(component.ref.entity_id, port.name)].key
+            shape = self.analysis.port_shapes[(component.ref.entity_id, port.name)]
+            bounds = shape.key
             ports.append(_RtlPort(
                 source_name=port.name,
                 name=self.port_names[(component.ref.entity_id, port.name)],
@@ -954,7 +770,9 @@ class _Normalizer:
                 resolved_range_text=(
                     f"[{bounds[0]}:{bounds[1]}]" if bounds is not None else ""
                 ),
-                width=abs(bounds[0] - bounds[1]) + 1 if bounds is not None else 1,
+                width=shape.width,
+                members=port.members,
+                type_id=port.type_id,
             ))
         return tuple(ports)
 
@@ -991,9 +809,13 @@ def generate_project(spec: SpecAccess, target: EntityRef) -> GeneratedProject:
     normalizer = _Normalizer(analysis)
     modules, top_module, wrapper_generated = normalizer.normalize()
     files = {
-        module.file_path: _render_module(module).encode("utf-8") for module in modules
+        module.file_path: _render_module(module, analysis.globals).encode("utf-8") for module in modules
     }
     source_files = tuple(module.file_path.removeprefix("rtl/") for module in modules)
+    if analysis.globals:
+        path = f"{PARAMETER_PACKAGE}.sv"
+        files[f"rtl/{path}"] = parameter_package(analysis.globals).encode()
+        source_files = (path, *source_files)
     top = next(module for module in modules if module.name == top_module)
     smoke_top = _IdentifierPool({module.name for module in modules}).allocate(
         "spec2gds_smoke_tb", "smoke-testbench"
@@ -1004,6 +826,8 @@ def generate_project(spec: SpecAccess, target: EntityRef) -> GeneratedProject:
             "direction": port.direction,
             "range_text": port.resolved_range_text,
             "width": port.width,
+            "type_id": port.type_id,
+            "members": port.members,
             "alternating": f"{port.width}'h{((1 << port.width) - 1) // 3:x}",
             "index": index,
         }
@@ -1023,7 +847,7 @@ def generate_project(spec: SpecAccess, target: EntityRef) -> GeneratedProject:
     files["rtl/files.f"] = _render_template("files.f.j2", files=source_files).encode("utf-8")
     files["Makefile"] = _render_template(
         "Makefile.j2", top_module=top_module, smoke_top=smoke_top,
-        rtl_sources=tuple(module.file_path for module in modules),
+        rtl_sources=tuple(f"rtl/{path}" for path in source_files),
     ).encode("utf-8")
     files["README.md"] = _render_template(
         "README.md.j2",
@@ -1088,7 +912,7 @@ def generate_project(spec: SpecAccess, target: EntityRef) -> GeneratedProject:
     )
 
 
-def _render_module(module: _RtlModule) -> str:
+def _render_module(module: _RtlModule, globals=()) -> str:
     """Render normalized declarations, wiring and explicitly stored module bodies.
 
     Defaults make body-less leaf outputs compile safely; they do not infer design
@@ -1106,11 +930,14 @@ def _render_module(module: _RtlModule) -> str:
     )
     direction = {"in": "input", "out": "output", "inout": "inout"}
     port_lines = tuple(
+        f"    {direction[port.direction]} {'wire ' if not has_body else ''}{member_type(port.members)} {port.name}"
+        if port.members else
         f"    {direction[port.direction]} {'wire' if port.direction == 'inout' or not has_body else 'logic'}"
         f"{f' {port.range_text}' if port.range_text else ''} {port.name}"
         for port in module.ports
     )
     net_lines = tuple(
+        f"    wire {member_type(net.members)} {net.name};" if net.members else
         f"    wire{f' {net.range_text}' if net.range_text else ''} {net.name};"
         for net in module.nets
     )
@@ -1126,7 +953,7 @@ def _render_module(module: _RtlModule) -> str:
     from dataclasses import asdict
 
     from spec2gds.spec.spec_format.rtl_interface import parameter_declarations
-    header = f"module {module.name}"
+    header = f"module {module.name}{module_import(globals)}"
     declarations = parameter_declarations([asdict(parameter) for parameter in module.parameters])
     if declarations:
         header += f" #(\n    {declarations}\n)"
@@ -1182,6 +1009,52 @@ def _render_template(name: str, **context: object) -> str:
     return _TEMPLATES.get_template(name).render(**context)
 
 
+def _shape_from_bounds(port, evaluated):
+    def bounds(shape):
+        return (shape["left"], shape["right"]) if shape["left"] is not None else None
+    if port.members:
+        members = tuple((member, _PortShape(f"[{member.range}]" if member.range else "", bounds(item)))
+                        for member, item in zip(port.members, evaluated["members"]))
+        return _PortShape("", (evaluated["width"] - 1, 0), members)
+    return _PortShape(port.width if isinstance(port.width, str) else "", bounds(evaluated))
+
+
+def _endpoint_shape(endpoint, shapes):
+    shape = shapes.get((endpoint.component_id, endpoint.port.name))
+    if endpoint.member_id:
+        return next(value for member, value in shape.members if member.name == endpoint.member_id)
+    if endpoint.slice:
+        width = endpoint.slice.width
+        return _PortShape(f"[{width - 1}:0]" if width > 1 else "", (width - 1, 0))
+    return shape
+
+
+def _drives(endpoint):
+    return endpoint.port.direction == ("in" if endpoint.kind == "boundary" else "out")
+
+
+def _compatibility_guards(connection, shapes):
+    from spec2gds.spec.spec_format.rtl_interface import split_range
+
+    def limits(shape):
+        return tuple(f"({bound})" for bound in split_range(shape.text[1:-1])) if shape.text else ("0", "0")
+
+    def width(shape):
+        left, right = limits(shape)
+        return f"(({left} >= {right}) ? ({left} - {right}) : ({right} - {left}))"
+
+    first, *rest = [_endpoint_shape(endpoint, shapes) for endpoint in connection.endpoints]
+    checks = []
+    for shape in rest:
+        if first.members:
+            for (_, expected), (_, actual) in zip(first.members, shape.members):
+                if expected.text != actual.text:
+                    checks.extend(f"{lhs} != {rhs}" for lhs, rhs in zip(limits(expected), limits(actual)) if lhs != rhs)
+        elif first.text != shape.text:
+            checks.append(f"{width(first)} != {width(shape)}")
+    return tuple(dict.fromkeys(checks))
+
+
 def _port_shape(port: PortIR) -> _PortShape | None:
     if port.width == 1:
         return _PortShape("", None)
@@ -1200,13 +1073,10 @@ def _identifier(value: str) -> str:
         candidate = "rtl_id"
     if not re.match(r"[A-Za-z_]", candidate):
         candidate = f"rtl_{candidate}"
-    if candidate in _SV_KEYWORDS:
+    if candidate in SV_KEYWORDS:
         candidate = f"{candidate}_rtl"
     return candidate
 
-
-def _is_plain_identifier(value: str) -> bool:
-    return bool(re.fullmatch(r"[A-Za-z_][A-Za-z0-9_$]*", value)) and value not in _SV_KEYWORDS
 
 
 def _json_bytes(value: object) -> bytes:

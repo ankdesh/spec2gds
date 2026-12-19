@@ -300,9 +300,11 @@ Saved Circuit Designer cycle edges appear in this preview and in SVG/PNG
 exports. They divide the canvas into pipeline stages, default to
 one implicit `clk` domain, and are persisted as validated semantic timing
 annotations; see [the Circuit Designer guide](docs/circuit-designer.md#4-pipeline-stages-and-timing-analysis).
-Leaf Component sections provide **Add wire port…**. Existing transaction and
-structured ports remain visible and read-only. All ports appear in one Ports
-table. Wire ports use an optional Range such as `DATA_WIDTH-1:0`. Use
+Leaf Component Sections support wire ports and named packed struct ports.
+Define shared types and Spec-wide parameters in the Spec overview. Then use the
+Ports options to select a type and enter its parameter bindings. Transactional
+ports remain visible and read-only. Wire and member ranges can use an expression
+such as `DATA_WIDTH-1:0`. Use
 **Save to Spec** to validate and save a draft, or **Cancel** to discard it.
 
 Components and designs also expose **Options → Add SystemVerilog section…**.
@@ -317,18 +319,15 @@ sections also expose **Options → Open in Circuit Designer** beside their headi
 **Options** lists AI Assistant exploration, registered actions, and compatible Activities directly. The Overview section provides **Options → Edit overview text…** for authoring specification notes directly into the document. Empty menus show **No options available**. The server exposes
 interactive API docs at `http://SERVER_IP:6010/docs`.
 
-Launching a leaf component shows one read-only component preview with its wire
-ports attached to that component. Ports are not presented as separate design
-boundary objects. Components that own an internal design continue to open that
-internal design instead.
+Launching a leaf Component shows a read-only preview with its wire and packed
+struct ports. A Component with an internal Design opens that Design.
 
 The current editor intentionally accepts the narrow IP-XACT profile authored
 by spec2hw. To keep the document focused, it does not display bus interfaces,
 port maps, channels, interface connections, or bus/abstraction protocol
-definitions; existing values remain preserved in the `.spec` source. Circuit
-Designer remains wire-only: unused transactional and structured ports are
-reported as omitted, while a design that connects either family is rejected
-with a validation diagnostic.
+definitions. The `.spec` file preserves those values. Circuit Designer can
+connect whole structs and individual struct members. Unused transactional and
+empty legacy struct ports appear in the projection’s omission report.
 
 ## Combined launcher details
 

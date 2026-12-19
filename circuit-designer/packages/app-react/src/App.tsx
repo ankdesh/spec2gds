@@ -192,6 +192,7 @@ export function App({
   const svDirty = Boolean(activeSvEdit && (systemVerilog?.pending || systemVerilog?.content !== systemVerilog?.target.section?.content));
   const [portDialogOpen, setPortDialogOpen] = useState(false);
   const [portEditor, setPortEditor] = useState<{ key: string; anchor: HTMLElement; documentId: string }>();
+  const [editingBoundaryStruct, setEditingBoundaryStruct] = useState<string>();
   const [sourceBusy, setSourceBusy] = useState(false);
   const [editingBusy, setEditingBusy] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -1293,14 +1294,16 @@ export function App({
     return false;
   }
 
-  function addBoundaryPort(name: string, direction: "input" | "output" | "inout", rawWidth: string): string | undefined {
+  function addBoundaryPort(name: string, direction: "input" | "output" | "inout", rawWidth: string,
+    binding?: { struct_type: string; struct_bindings: Record<string, string> }): string | undefined {
     if (!document || !canAddBoundaryPort) return addPortDisabledReason ?? "Port creation is unavailable.";
     try {
       const label = cleanHumanName(name);
       if (!isSourceIdentifier(label)) return sourceBinding?.identifierHint ?? "Use a source-compatible port name.";
       if (document.design.boundary_terminals.some(port => humanNameKey(port.label) === humanNameKey(label))) return "A port with this name already exists.";
       const id = uniqueSlug(label, document.design.boundary_terminals.map(item => item.id));
-      const terminal = { id, label, direction, width: parseBoundaryPortWidth(rawWidth), category: "port" as const };
+      const terminal = { id, label, direction, width: binding ? binding.struct_type : parseBoundaryPortWidth(rawWidth),
+        category: "port" as const, ...binding };
       const validation = validateContractDefinition("TerminalDefinition", terminal);
       if (!validation.valid) return "Enter a valid port name, direction, and wire width or range.";
       if (!mutate({ operation_id: operationId("boundary"), type: "add_boundary_terminal", terminal }, `Added boundary port ${label}.`)) return "The port could not be added. Check the circuit status and edit access.";
@@ -2950,9 +2953,17 @@ export function App({
           <details><summary>Technical details</summary><pre>{JSON.stringify(selectedInstance, null, 2)}</pre></details>
         </>}
         {selectedBoundary && <><span className="kind">Design port</span><h2>{selectedBoundary.label}</h2>
+          {selectedBoundary.struct_type ? <>
+            <p>{selectedBoundary.struct_type}</p>
+            <dl>{Object.entries(selectedBoundary.struct_bindings ?? {}).map(([id, value]) => <div key={id}><dt>{id}</dt><dd>{value}</dd></div>)}</dl>
+            <ol>{selectedBoundary.struct_members?.map(member => <li key={member.name}>{member.name}
+              {member.left !== null && ` [${member.left}:${member.right}]`}</li>)}</ol>
+            <button type="button" disabled={!canEditCircuit} onClick={() => setEditingBoundaryStruct(selectedBoundary.id)}>Edit structured port</button>
+          </> : !selectedBoundary.member_of ? <>
           <CircuitPortEditorForm key={JSON.stringify(selectedBoundary)} terminal={selectedBoundary}
             disabled={!editablePort(`boundary:${selectedBoundary.id}`)}
             onApply={fields => applyPortEdit(`boundary:${selectedBoundary.id}`, fields)} />
+          </> : null}
           <details><summary>Technical details</summary><pre>{JSON.stringify(selectedBoundary, null, 2)}</pre></details>
         </>}
         {selectedNet && <><span className="kind">net</span><h2>{selectedNet.label || "Net"}</h2>
@@ -3059,6 +3070,7 @@ export function App({
       fsm={editingFsm}
       defaultName={uniqueSlug("port", editingFsm ? fsmPorts.map(port => port.id) : document?.design.boundary_terminals.flatMap(item => [item.id, item.label]) ?? [])}
       identifierPattern={sourceIdentifierPattern}
+      types={sourceBinding ? document?.struct_types : undefined}
       onCancel={() => setPortDialogOpen(false)}
       onCreate={editingFsm ? addFsmPort : addBoundaryPort}
     />}
@@ -3146,6 +3158,20 @@ export function App({
     )}
     {implementationChoice && <CircuitImplementationDialog componentName={implementationChoice.target.component_name}
       onChoose={chooseImplementation} onCancel={() => setImplementationChoice(undefined)} />}
+    {editingBoundaryStruct && document && <CircuitBoundaryPortDialog
+      defaultName=""
+      types={document.struct_types}
+      initial={document.design.boundary_terminals.find(item => item.id === editingBoundaryStruct)}
+      onCancel={() => setEditingBoundaryStruct(undefined)}
+      onCreate={(_name, direction, _width, binding) => {
+        const value = document.design.boundary_terminals.find(item => item.id === editingBoundaryStruct);
+        if (!value || !binding) return "Select a structured boundary port.";
+        const updated = { ...value, ...binding, direction };
+        if (!mutate({ operation_id: operationId("boundary"), type: "update_boundary_terminal",
+          terminal: updated, cascade: false }, `Updated boundary port ${value.label}.`)) return "The port could not be updated.";
+        return undefined;
+      }}
+    />}
     {confirmation && <CircuitConfirmationDialog
       confirmLabel={confirmation.confirmLabel}
       destructive={confirmation.destructive}

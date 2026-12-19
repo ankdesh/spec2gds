@@ -118,13 +118,12 @@ def validate_timing_annotations(manifest: typing.Any, files: typing.Mapping[str,
     if registered and not paths:
         raise ValueError("Circuit timing registration has no timing files.")
     known_designs = {item.entity_id: item for item in manifest.documents if item.kind == "design"}
+    from .packed_structs import component_terminal_names, design_terminal_names
+
     component_ports: dict[str, set[str]] = {}
     for entry in (item for item in manifest.documents if item.kind == "component"):
         root = etree.fromstring(files[entry.path])
-        component_ports[entry.vlnv] = {
-            str(node.text or "").strip()
-            for node in root.xpath("./*[local-name()='model']/*[local-name()='ports']/*[local-name()='port']/*[local-name()='name']")
-        }
+        component_ports[entry.vlnv] = component_terminal_names(root)
     owner_vlnv_by_design: dict[str, str] = {}
     for mapping in manifest.component_compositions:
         owner = next((item for item in manifest.documents if item.kind == "component" and item.entity_id == mapping.component.entity_id), None)
@@ -145,9 +144,8 @@ def validate_timing_annotations(manifest: typing.Any, files: typing.Mapping[str,
             str(node.xpath("string(./*[local-name()='name'])")).strip()
             for node in design_root.xpath("./*[local-name()='adHocConnections']/*[local-name()='adHocConnection']")
         }
-        from .design_interfaces import read_interface
         boundaries = component_ports.get(owner_vlnv_by_design.get(value.design.entity_id, ""),
-                                        {p.name for p in read_interface(files, value.design).ports})
+                                        design_terminal_names(files, value.design))
         known_subjects = {
             *(f"instance:{name}" for name in instances),
             *(f"boundary:{name}" for name in boundaries),

@@ -246,6 +246,9 @@ export interface CircuitDocument {
   timing?: CircuitTimingV1;
   fsm?: FsmDraftValue;
   fsm_interface?: FsmInterface;
+  struct_types?: {
+    [k: string]: PackedStructType;
+  };
 }
 export interface ComponentDefinition {
   id: Slug;
@@ -262,6 +265,17 @@ export interface TerminalDefinition {
   direction: "input" | "output" | "inout";
   width: number | string;
   category?: "port" | "interface";
+  struct_type?: string;
+  struct_bindings?: {
+    [k: string]: string;
+  };
+  struct_members?: StructMemberShape[];
+  member_of?: Slug;
+}
+export interface StructMemberShape {
+  name: string;
+  left: number | null;
+  right: number | null;
 }
 export interface StringParameterDefinition {
   id: Slug;
@@ -312,6 +326,12 @@ export interface BoundaryTerminal {
   direction: "input" | "output" | "inout";
   width: number | string;
   category?: "port" | "interface";
+  struct_type?: string;
+  struct_bindings?: {
+    [k: string]: string;
+  };
+  struct_members?: StructMemberShape[];
+  member_of?: Slug;
 }
 export interface CircuitInstance {
   id: Slug;
@@ -477,6 +497,15 @@ export interface FsmInterface {
   }[];
   active_sv: boolean;
   errors: string[];
+}
+export interface PackedStructType {
+  name: string;
+  parameters: string[];
+  members: {
+    name: string;
+    range: string;
+    description: string;
+  }[];
 }
 export interface CircuitSnapshot {
   revision: NonEmptyString;

@@ -21,7 +21,7 @@ module {{ smoke_top }};
 
     task automatic set_clock(input bit value);
         case (clock_index)
-{% for port in ports if port.direction == 'in' and port.width == 1 %}
+{% for port in ports if port.direction == 'in' and port.width == 1 and not port.type_id %}
             {{ port.index }}: smoke_io_{{ port.index }} = value;
 {% endfor %}
             default: begin end
@@ -30,7 +30,7 @@ module {{ smoke_top }};
 
     task automatic set_reset(input bit value);
         case (reset_index)
-{% for port in ports if port.direction == 'in' and port.width == 1 %}
+{% for port in ports if port.direction == 'in' and port.width == 1 and not port.type_id %}
             {{ port.index }}: smoke_io_{{ port.index }} = value;
 {% endfor %}
             default: begin end
@@ -71,7 +71,7 @@ module {{ smoke_top }};
         if (!$value$plusargs("clock=%s", clock_name)) clock_name = "";
         if (!$value$plusargs("reset=%s", reset_name)) reset_name = "";
         if (!$value$plusargs("reset_active=%s", reset_active)) reset_active = "0";
-{% for port in ports if port.direction == 'in' and port.width == 1 %}
+{% for port in ports if port.direction == 'in' and port.width == 1 and not port.type_id %}
         if (clock_name == "{{ port.name }}") clock_index = {{ port.index }};
         if (reset_name == "{{ port.name }}") reset_index = {{ port.index }};
 {% endfor %}

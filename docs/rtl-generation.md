@@ -19,10 +19,12 @@ flowchart LR
 ## 1. Supported Source Profile
 
 ### Hardware Ports
-- Ports must be physical wires with scalar or one packed range. Preserve the declared bounds, including `4:1`, `0:3`, negative bounds, and indexed one-bit ranges.
+- A physical wire port has a scalar or one packed range. Preserve the declared bounds, including `4:1`, `0:3`, negative bounds, and indexed one-bit ranges.
 - Symbolic ranges such as `DATA_WIDTH-1:0` use stored Component parameters and the local constants and constant functions in the SystemVerilog Section. Verilator elaboration resolves the bounds for validation. Generated RTL retains the source expressions. Missing values or dependencies stop generation with a diagnostic.
 - Literal bounds need no compiler elaboration. Calculate width as the absolute difference between evaluated bounds plus one; a scalar has width one.
-- Transactional and packed structured ports are rejected; direct wire connections only are supported.
+- Input and output ports can use a named packed struct type with ordered scalar and packed-range members. The Activity emits SystemVerilog `struct packed` ports and supports whole-port connections and direct member wiring to other members or wires.
+- Use stored port bindings to supply a type’s formal parameters. A binding can use Component or Design parameters and Spec-wide constants. A local parameter takes precedence over a Spec-wide constant with the same ID. The generated parameter package also exposes Spec-wide constants to SystemVerilog Sections.
+- Transactional and empty legacy struct ports cause an unsupported-port diagnostic.
 
 ### Interface elaboration
 
@@ -44,7 +46,7 @@ uses the same declarations and source ranges. Existing nonblocking compiler
 warnings remain warnings.
 
 ### Connections and Wiring
-- Only IP-XACT ad-hoc wire connections are supported.
+- The Activity supports IP-XACT ad-hoc connections for wires, whole structs, and complete struct members.
 - Each signal bit supports exactly one driver.
 - Multiple drivers on the same wire bit cause a generation error.
 - Bus interfaces and interface connections must be resolved into direct wire ports before generation.

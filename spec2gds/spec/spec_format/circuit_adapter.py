@@ -235,6 +235,48 @@ def _terminal(port: PortIR, terminal_id: str) -> dict[str, typing.Any]:
     }
 
 
+def _project_port(port, ids, shapes):
+    terminal_id = ids.get(port.name, "port")
+    shape = shapes.get(port.name)
+    if not port.members:
+        return [_terminal(replace(port, width=shape["width"] if shape else port.width), terminal_id)]
+    direction = _DIRECTION[port.direction]
+    members = shape["members"]
+    base = {"id": terminal_id, "label": port.name, "width": shape["width"], "direction": direction, "category": "port",
+            "struct_type": port.type_id, "struct_bindings": dict(port.bindings),
+            "struct_members": [{"name": member["name"], "left": member["left"], "right": member["right"]} for member in members]}
+    return [base, *[
+        {"id": ids.get(f"{port.name}.{member['name']}", "member"), "label": f"{port.name}.{member['name']}",
+         "width": member["width"], "direction": direction, "category": "port", "member_of": terminal_id}
+        for member in members
+    ]]
+
+
+def _endpoint_port(endpoint):
+    return f"{endpoint.port_name}.{endpoint.member_id}" if endpoint.member_id else endpoint.port_name
+
+
+def _port_input(terminal):
+    from .transactions import StructuredPortInput, WirePortInput
+    direction = _direction_to_source(terminal["direction"])
+    if terminal.get("struct_type"):
+        return StructuredPortInput(direction, type_id=terminal["struct_type"], bindings=terminal.get("struct_bindings", {}))
+    return WirePortInput(direction, _wire_range(terminal.get("width", 1)))
+
+
+def _project_types(revision):
+    types = revision.struct_catalogue.types
+    return {"struct_types": {key: value.model_dump(mode="json") for key, value in types.items()}} if types else {}
+
+
+def _project_shapes(revision, interface):
+    from .design_interfaces import resolve_ports
+    globals = revision.struct_catalogue.ordered_parameters()
+    if not globals and not interface.parameters and not any(port.members for port in interface.ports):
+        return {}
+    return resolve_ports(interface, globals=globals)
+
+
 def _component_port(component: ComponentIR, name: str) -> PortIR:
     port = next((item for item in component.ports if item.name == name), None)
     if port is None:
@@ -429,23 +471,23 @@ def project_design_to_circuit(
         mapped_ports = {physical for interface in component.interfaces for _, physical in interface.port_maps}
         terminal_ids = _Ids()
         terminals: list[dict[str, typing.Any]] = []
+        shapes = _project_shapes(revision, component)
         for port in component.ports:
             # Bus-mapped physical pins remain owned by the omitted bus interface,
             # unless the design also connects that pin explicitly as an ad-hoc port.
             if port.name in mapped_ports and port.name not in direct_ports.get(vlnv, set()):
                 continue
-            if port.style != "wire" or port.direction not in _DIRECTION or port.width is None:
+            if not port.connectable or port.direction not in _DIRECTION:
                 if port.name in direct_ports.get(vlnv, set()):
                     _terminal(port, "unreachable")  # raises a precise error
                 if port.style != "wire":
                     omitted_ports.append(f"{component.vlnv.split(':')[2]}.{port.name}")
                 continue
-            terminal_id = terminal_ids.get(port.name, "port")
-            terminal_id_by_port[(vlnv, port.name)] = terminal_id
-            terminal_name_by_component_id[component_id][terminal_id] = port.name
-            from .design_interfaces import resolve_ports
-            shape = resolve_ports(component).get(port.name) if component.parameters else None
-            terminals.append(_terminal(replace(port, width=shape["width"] if shape else port.width), terminal_id))
+            for terminal in _project_port(port, terminal_ids, shapes):
+                terminal_id = terminal["id"]
+                terminal_id_by_port[(vlnv, terminal["label"])] = terminal_id
+                terminal_name_by_component_id[component_id][terminal_id] = terminal["label"]
+                terminals.append(terminal)
         circuit_components.append(_component_definition(component, component_id, terminals))
 
     instance_ids = _Ids()
@@ -479,22 +521,16 @@ def project_design_to_circuit(
         raise CircuitAdapterError(
             f"Design {design.vlnv} exposes boundary ports but is not the internal design of a component."
         )
-    external_port_names = [
-        port.name for port in parent_component.ports
-        if port.style == "wire" and port.direction in _DIRECTION and port.width is not None
-    ] if parent_component else []
     boundary_ids = _Ids()
     boundary_id_by_port: dict[str, str] = {}
     boundary_terminals: list[dict[str, typing.Any]] = []
-    for name in external_port_names:
-        assert parent_component is not None
-        port = _component_port(parent_component, name)
-        if parent_component.parameters:
-            shape = resolve_ports(parent_component)[name]
-            port = replace(port, width=shape["width"])
-        terminal_id = boundary_ids.get(name, "port")
-        boundary_id_by_port[name] = terminal_id
-        boundary_terminals.append(_terminal(port, terminal_id))
+    if parent_component is not None:
+        shapes = _project_shapes(revision, parent_component)
+        for port in parent_component.ports:
+            if port.connectable and port.direction in _DIRECTION:
+                for terminal in _project_port(port, boundary_ids, shapes):
+                    boundary_id_by_port[terminal["label"]] = terminal["id"]
+                    boundary_terminals.append(terminal)
 
     from .design_interfaces import instance_interface, resolve_ports
     variant_id_by_instance = {}
@@ -506,10 +542,20 @@ def project_design_to_circuit(
             variant_id_by_instance[instance.name] = circuit_instance["component_id"]
             continue
         effective = instance_interface(revision, design, instance)
-        shapes = resolve_ports(effective)
+        shapes = _project_shapes(revision, effective)
         original_id = circuit_instance["component_id"]
         base_definition = next(c for c in circuit_components if c["id"] == original_id)
-        effective_terminals = [{**t, "width": shapes[terminal_name_by_component_id[original_id][t["id"]]]["width"]} for t in base_definition["terminals"]]
+        effective_terminals = []
+        for terminal in base_definition["terminals"]:
+            if terminal.get("member_of"):
+                port, _, member = terminal["label"].rpartition(".")
+                shape = next(item for item in shapes[port]["members"] if item["name"] == member)
+            else:
+                shape = shapes[terminal["label"]]
+            updated = {**terminal, "width": shape["width"]}
+            if "members" in shape:
+                updated["struct_members"] = [{key: item[key] for key in ("name", "left", "right")} for item in shape["members"]]
+            effective_terminals.append(updated)
         if effective_terminals != base_definition["terminals"]:
             from .naming import unique_name
             signature = (original_id, json.dumps(effective_terminals, sort_keys=True))
@@ -543,7 +589,7 @@ def project_design_to_circuit(
                 raise CircuitAdapterError(
                     f"Connection {connection.name} references missing instance {endpoint.instance_name}."
                 )
-            terminal_id = terminal_id_by_port.get((instance.component_vlnv, endpoint.port_name))
+            terminal_id = terminal_id_by_port.get((instance.component_vlnv, _endpoint_port(endpoint)))
             if terminal_id is None:
                 _terminal(_component_port(component_by_vlnv[instance.component_vlnv], endpoint.port_name), "unreachable")
                 raise CircuitAdapterError(
@@ -561,7 +607,7 @@ def project_design_to_circuit(
                     f"Connection {connection.name} uses symbolic part-select {endpoint.symbolic_slice} on "
                     f"boundary port {endpoint.port_name}; Circuit Designer requires numeric bounds."
                 )
-            terminal_id = boundary_id_by_port.get(endpoint.port_name)
+            terminal_id = boundary_id_by_port.get(_endpoint_port(endpoint))
             if terminal_id is None:
                 raise CircuitAdapterError(
                     f"Connection {connection.name} uses boundary port {endpoint.port_name}, which cannot be projected."
@@ -607,6 +653,7 @@ def project_design_to_circuit(
     timing = _project_timing(revision, design.ref, source_map)
     document = {
         "protocol_version": "circuit-designer.v1",
+        **_project_types(revision),
         "document_id": document_id,
         "label": f"{document_name(revision)} › {label}",
         "components": circuit_components,
@@ -666,13 +713,11 @@ def project_component_to_circuit(
 
     mapped_ports = {physical for interface in component.interfaces for _, physical in interface.port_maps}
     terminal_ids = _Ids()
+    shapes = _project_shapes(revision, component)
     terminals = [
-        _terminal(port, terminal_ids.get(port.name, "port"))
-        for port in component.ports
-        if port.name not in mapped_ports
-        and port.style == "wire"
-        and port.direction in _DIRECTION
-        and port.width is not None
+        terminal for port in component.ports
+        if port.name not in mapped_ports and port.connectable and port.direction in _DIRECTION
+        for terminal in _project_port(port, terminal_ids, shapes)
     ]
     revision_tag = revision.source_revision_hash.removeprefix("sha256:")[:12]
     document_id = session_document_id or _Ids().get(
@@ -707,6 +752,7 @@ def project_component_to_circuit(
     return CircuitProjection(
         document={
             "protocol_version": "circuit-designer.v1",
+        **_project_types(revision),
             "document_id": document_id,
             "label": label,
             "fsm_interface": fsm_interface,
@@ -753,7 +799,7 @@ def project_component_to_circuit(
         source_entity_id=component.ref.entity_id,
         source_entity_kind="component",
         omitted_bus_items=tuple(interface.name for interface in component.interfaces),
-        omitted_ports=tuple(port.name for port in component.ports if port.style != "wire"),
+        omitted_ports=tuple(port.name for port in component.ports if not port.connectable),
         source_map=source_map,
         editable_design_id=None,
         parent_component_id=None,
@@ -975,7 +1021,7 @@ def compile_circuit_sync_operations(
             operations.append(AddComponentPort(
                 component_ref,
                 terminal_name,
-                WirePortInput(_direction_to_source(terminal["direction"]), _wire_range(terminal.get("width", 1))),
+                _port_input(terminal),
             ))
         component_vlnv[component_id] = f"spec2gds.local:work:{name}:1.0"
 
@@ -1029,25 +1075,37 @@ def compile_circuit_sync_operations(
         operations.append(UpsertInstance(design_ref, InstanceIR(name, vlnv, instance.get("parameter_values", {}))))
 
     owner = next((item for item in revision.components if item.ref.entity_id == projection.parent_component_id), None)
-    base_boundaries = projection.source_map.boundary_name_by_id
-    candidate_boundaries = {item["id"]: item for item in candidate["design"]["boundary_terminals"]}
+    base_terminals = {t["id"]: t for t in projection.document["design"]["boundary_terminals"]}
+    base_boundaries = {item: name for item, name in projection.source_map.boundary_name_by_id.items()
+                       if not base_terminals[item].get("member_of")}
+    candidate_boundaries = {t["id"]: t for t in candidate["design"]["boundary_terminals"] if not t.get("member_of")}
     if owner is None:
-        from .design_interfaces import resolve_ports
         from .transactions import SetDesignInterface
-        shapes = resolve_ports(design)
+        from dataclasses import asdict
+
+        def port_record(port):
+            common = {"name": port.name, "direction": port.direction, "description": port.description}
+            if port.members:
+                return {**common, "family": "structured", "type_id": port.type_id, "bindings": dict(port.bindings)}
+            return {**common, "range": port.range}
+
         old_by_name = {p.name: p for p in design.ports}
         ports = []
         for terminal_id, terminal in candidate_boundaries.items():
-            name = str(terminal["label"]).strip()
-            old_name = base_boundaries.get(terminal_id)
-            old = old_by_name.get(old_name)
-            unchanged = old and terminal["width"] == shapes[old_name]["width"]
-            ports.append({"name": name, "direction": _direction_to_source(terminal["direction"]),
-                          "range": old.range if unchanged else (_wire_range(terminal["width"]) or ""),
-                          "description": old.description if old else ""})
-        from dataclasses import asdict
-        if ports != [{"name": p.name, "direction": p.direction, "range": p.range, "description": p.description} for p in design.ports]:
-            operations.append(SetDesignInterface(design.ref, tuple(ports), tuple(asdict(p) for p in design.parameters), tuple((base_boundaries[k], t["label"]) for k, t in candidate_boundaries.items() if k in base_boundaries and base_boundaries[k] != t["label"])))
+            old = old_by_name.get(base_boundaries.get(terminal_id))
+            value = _port_input(terminal)
+            record = {"name": str(terminal["label"]).strip(), "description": old.description if old else "",
+                      "direction": value.direction}
+            if terminal.get("struct_type"):
+                record.update(family="structured", type_id=value.type_id, bindings=value.bindings)
+            else:
+                unchanged = old and terminal["width"] == base_terminals[terminal_id]["width"]
+                record["range"] = old.range if unchanged else (value.range or "")
+            ports.append(record)
+        if ports != [port_record(port) for port in design.ports]:
+            operations.append(SetDesignInterface(design.ref, tuple(ports), tuple(asdict(p) for p in design.parameters),
+                tuple((base_boundaries[key], term["label"]) for key, term in candidate_boundaries.items()
+                      if key in base_boundaries and base_boundaries[key] != term["label"])))
     if owner is not None:
         owner_ports = {item.name: item for item in owner.ports}
         for terminal_id, old_name in base_boundaries.items():
@@ -1079,6 +1137,13 @@ def compile_circuit_sync_operations(
             source_port = owner_ports[old_name]
             direction = _direction_to_source(terminal["direction"])
             projected = next(t for t in projection.document["design"]["boundary_terminals"] if t["id"] == terminal_id)
+            if terminal.get("struct_type"):
+                value = replace(_port_input(terminal), description=source_port.description)
+                if (direction, value.type_id, value.bindings) != (source_port.direction, source_port.type_id, source_port.bindings):
+                    operations.append(UpdateComponentPort(owner.ref, active_name, value, True))
+                continue
+            if source_port.members:
+                raise CircuitAdapterError("A structured port cannot be converted to a wire.")
             port_range = source_port.range if terminal["width"] == projected["width"] else _wire_range(terminal.get("width", 1))
             if direction != source_port.direction or (port_range or "") != source_port.range:
                 operations.append(UpdateComponentPort(owner.ref, active_name, WirePortInput(direction, port_range), True))
@@ -1091,7 +1156,7 @@ def compile_circuit_sync_operations(
             operations.append(AddComponentPort(
                 owner.ref,
                 name,
-                WirePortInput(_direction_to_source(terminal["direction"]), _wire_range(terminal.get("width", 1))),
+                _port_input(terminal),
                 True,
             ))
 
@@ -1112,12 +1177,24 @@ def compile_circuit_sync_operations(
                 port_name = candidate_map.terminal_name_by_component_id.get(component_id or "", {}).get(endpoint["terminal_id"])
                 if not instance_name or not port_name:
                     raise CircuitAdapterError(f"Connection {name} contains an unknown instance port.")
-                internal.append(PortEndpointIR(instance_name, port_name, endpoint_slice(endpoint)))
+                terminal = next(item for item in candidate_components[component_id]["terminals"] if item["id"] == endpoint["terminal_id"])
+                member_id = None
+                if terminal.get("member_of"):
+                    port_name, _, member_id = port_name.rpartition(".")
+                internal.append(PortEndpointIR(instance_name, port_name, endpoint_slice(endpoint), member_id=member_id))
             else:
                 port_name = candidate_map.boundary_name_by_id.get(endpoint["terminal_id"])
                 if not port_name:
                     raise CircuitAdapterError(f"Connection {name} contains an unknown boundary port.")
-                external.append(ExternalPortEndpointIR(port_name, endpoint_slice(endpoint)))
+                terminal = next(item for item in candidate["design"]["boundary_terminals"] if item["id"] == endpoint["terminal_id"])
+                member_id = None
+                if terminal.get("member_of"):
+                    parent = candidate_boundaries.get(terminal["member_of"])
+                    if parent is None:
+                        raise CircuitAdapterError(f"Connection {name} uses a member of a missing boundary port.")
+                    member_id = port_name.rpartition(".")[2]
+                    port_name = parent["label"]
+                external.append(ExternalPortEndpointIR(port_name, endpoint_slice(endpoint), member_id=member_id))
         if len(internal) + len(external) < 2:
             raise CircuitAdapterError(f"Connection {name} needs at least two endpoints.")
         operations.append(UpsertConnection(

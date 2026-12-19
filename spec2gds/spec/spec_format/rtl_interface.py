@@ -15,6 +15,257 @@ RTL_NAMESPACE = "urn:spec2gds:rtl"
 IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_$]*\Z")
 LITERAL = re.compile(r"[+-]?[0-9][0-9_]*\Z")
 
+SV_KEYWORDS = {
+    "accept_on",
+    "alias",
+    "always",
+    "always_comb",
+    "always_ff",
+    "always_latch",
+    "and",
+    "assert",
+    "assign",
+    "assume",
+    "automatic",
+    "before",
+    "begin",
+    "bind",
+    "bins",
+    "binsof",
+    "bit",
+    "break",
+    "buf",
+    "bufif0",
+    "bufif1",
+    "byte",
+    "case",
+    "casex",
+    "casez",
+    "cell",
+    "chandle",
+    "checker",
+    "class",
+    "clocking",
+    "cmos",
+    "config",
+    "const",
+    "constraint",
+    "context",
+    "continue",
+    "cover",
+    "covergroup",
+    "coverpoint",
+    "cross",
+    "deassign",
+    "default",
+    "defparam",
+    "design",
+    "disable",
+    "dist",
+    "do",
+    "edge",
+    "else",
+    "end",
+    "endcase",
+    "endchecker",
+    "endclass",
+    "endclocking",
+    "endconfig",
+    "endfunction",
+    "endgenerate",
+    "endgroup",
+    "endinterface",
+    "endmodule",
+    "endpackage",
+    "endprimitive",
+    "endprogram",
+    "endproperty",
+    "endspecify",
+    "endsequence",
+    "endtable",
+    "endtask",
+    "enum",
+    "event",
+    "eventually",
+    "expect",
+    "export",
+    "extends",
+    "extern",
+    "final",
+    "first_match",
+    "for",
+    "force",
+    "foreach",
+    "forever",
+    "fork",
+    "forkjoin",
+    "function",
+    "generate",
+    "genvar",
+    "global",
+    "highz0",
+    "highz1",
+    "if",
+    "iff",
+    "ifnone",
+    "ignore_bins",
+    "illegal_bins",
+    "implements",
+    "implies",
+    "import",
+    "incdir",
+    "include",
+    "initial",
+    "inout",
+    "input",
+    "inside",
+    "int",
+    "integer",
+    "interconnect",
+    "interface",
+    "intersect",
+    "join",
+    "join_any",
+    "join_none",
+    "large",
+    "let",
+    "liblist",
+    "library",
+    "local",
+    "localparam",
+    "logic",
+    "longint",
+    "macromodule",
+    "matches",
+    "medium",
+    "modport",
+    "module",
+    "nand",
+    "negedge",
+    "nettype",
+    "new",
+    "nexttime",
+    "nmos",
+    "nor",
+    "noshowcancelled",
+    "not",
+    "notif0",
+    "notif1",
+    "null",
+    "or",
+    "output",
+    "package",
+    "packed",
+    "parameter",
+    "pmos",
+    "posedge",
+    "primitive",
+    "priority",
+    "program",
+    "property",
+    "protected",
+    "pull0",
+    "pull1",
+    "pulldown",
+    "pullup",
+    "pure",
+    "rand",
+    "randc",
+    "randcase",
+    "randsequence",
+    "rcmos",
+    "real",
+    "realtime",
+    "ref",
+    "reg",
+    "reject_on",
+    "release",
+    "repeat",
+    "restrict",
+    "return",
+    "rnmos",
+    "rpmos",
+    "rtran",
+    "rtranif0",
+    "rtranif1",
+    "s_always",
+    "s_eventually",
+    "s_nexttime",
+    "s_until",
+    "s_until_with",
+    "scalared",
+    "sequence",
+    "shortint",
+    "shortreal",
+    "showcancelled",
+    "signed",
+    "small",
+    "solve",
+    "specify",
+    "specparam",
+    "static",
+    "string",
+    "strong",
+    "strong0",
+    "strong1",
+    "struct",
+    "super",
+    "supply0",
+    "supply1",
+    "sync_accept_on",
+    "sync_reject_on",
+    "table",
+    "tagged",
+    "task",
+    "this",
+    "throughout",
+    "time",
+    "timeprecision",
+    "timeunit",
+    "tran",
+    "tranif0",
+    "tranif1",
+    "tri",
+    "tri0",
+    "tri1",
+    "triand",
+    "trior",
+    "trireg",
+    "type",
+    "typedef",
+    "union",
+    "unique",
+    "unique0",
+    "unsigned",
+    "until",
+    "until_with",
+    "untyped",
+    "use",
+    "uwire",
+    "var",
+    "vectored",
+    "virtual",
+    "void",
+    "wait",
+    "wait_order",
+    "wand",
+    "weak",
+    "weak0",
+    "weak1",
+    "while",
+    "wildcard",
+    "wire",
+    "with",
+    "within",
+    "wor",
+    "xnor",
+    "xor",
+}
+
+
+def is_plain_identifier(value: str) -> bool:
+    return IDENTIFIER.fullmatch(value) is not None and value not in SV_KEYWORDS
+
 
 def unbracket(value: str) -> str:
     value = value.strip()
@@ -79,8 +330,8 @@ def parameter_declarations(parameters) -> str:
     return ",\n    ".join(declarations)
 
 
-def module_declaration(name: str, ports, parameters=()) -> str:
-    header = f"module {name}"
+def module_declaration(name: str, ports, parameters=(), module_import="", struct_ports=()) -> str:
+    header = f"module {name}{module_import}"
     declarations = parameter_declarations(parameters)
     if declarations:
         header += f" #(\n    {declarations}\n)"
@@ -95,10 +346,16 @@ def module_declaration(name: str, ports, parameters=()) -> str:
         else:
             source_range = ""
         port_lines.append(f"    {direction} {'wire' if direction == 'inout' else 'logic'}{source_range} {port['name']}")
+    if struct_ports:
+        from .packed_structs import StructMember, member_type
+        for port in struct_ports:
+            direction = {"in": "input", "out": "output"}[port["direction"]]
+            members = tuple(StructMember.model_validate(member) for member in port["members"])
+            port_lines.append(f"    {direction} {member_type(members)} {port['name']}")
     return header + (" (\n" + ",\n".join(port_lines) + "\n);" if port_lines else ";")
 
 
-def resolve_interface(ports, parameters=None, systemverilog="", overrides=None):
+def resolve_interface(ports, parameters=None, systemverilog="", overrides=None, *, globals=(), struct_ports=()):
     """Resolve bounds from explicit source; never save or simulate a Spec."""
     if not isinstance(ports, list) or not isinstance(parameters or [], list):
         raise ValueError("Ports and parameters must be arrays.")
@@ -109,7 +366,7 @@ def resolve_interface(ports, parameters=None, systemverilog="", overrides=None):
     parameter_declarations(parameters)
     names = set()
     literal_ports = []
-    needs_compiler = bool(parameters)
+    needs_compiler = bool(parameters or globals)
     for port in ports:
         if not isinstance(port, dict):
             raise ValueError("Each port must contain an ID, direction, and range.")
@@ -138,14 +395,18 @@ def resolve_interface(ports, parameters=None, systemverilog="", overrides=None):
         return {"status": "unresolved", "ports": [], "parameter_values": {}, "compiler_required": True,
                 "diagnostics": [{"code": "VERILATOR_MISSING", "message": "Verilator is required to resolve the symbolic port bounds.", "blocking": True}]}
     version = subprocess.run([executable, "--version"], capture_output=True, text=True, timeout=5).stdout.strip()
-    payload = json.dumps({"ports": ports, "parameters": parameters, "systemverilog": systemverilog, "overrides": overrides}, sort_keys=True)
+    from .packed_structs import module_import, parameter_package
+    payload = json.dumps({
+        "ports": ports, "parameters": parameters, "systemverilog": systemverilog, "overrides": overrides,
+        "prelude": parameter_package(globals), "module_import": module_import(globals), "struct_ports": struct_ports,
+    }, sort_keys=True)
     return json.loads(_elaborate(executable, version, payload))
 
 
 @lru_cache(maxsize=128)
 def _elaborate(executable, version, payload):
     data = json.loads(payload)
-    source = module_declaration("interface_check", data["ports"], data["parameters"]) + "\n" + data["systemverilog"] + "\nendmodule\n"
+    source = data["prelude"] + module_declaration("interface_check", data["ports"], data["parameters"], data["module_import"], data["struct_ports"]) + "\n" + data["systemverilog"] + "\nendmodule\n"
     diagnostics = []
     with tempfile.TemporaryDirectory(prefix="spec2gds-interface-") as directory:
         root = Path(directory)

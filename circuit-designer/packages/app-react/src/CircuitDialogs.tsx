@@ -185,31 +185,48 @@ export function CircuitSvDispositionDialog({ onCancel, onSave }: {
   </CircuitModal>;
 }
 
-export function CircuitBoundaryPortDialog({ defaultName, identifierPattern, fsm = false, onCancel, onCreate }: {
+export function CircuitBoundaryPortDialog({ defaultName, identifierPattern, fsm = false, types, initial, onCancel, onCreate }: {
   defaultName: string;
   identifierPattern?: string;
-  fsm?: boolean;
   onCancel: () => void;
-  onCreate: (name: string, direction: "input" | "output" | "inout", width: string) => string | undefined;
+  fsm?: boolean;
+  types?: CircuitDocument["struct_types"];
+  initial?: CircuitDocument["design"]["boundary_terminals"][number];
+  onCreate: (name: string, direction: "input" | "output" | "inout", width: string, binding?: { struct_type: string; struct_bindings: Record<string, string> }) => string | undefined;
 }) {
-  const [name, setName] = useState(defaultName);
-  const [direction, setDirection] = useState<"input" | "output" | "inout">("input");
+  const [name, setName] = useState(initial?.label ?? defaultName);
+  const [direction, setDirection] = useState<"input" | "output" | "inout">(initial?.direction ?? "input");
+  const [typeId, setTypeId] = useState(initial?.struct_type ?? "");
+  const [bindings, setBindings] = useState(initial?.struct_bindings ?? {});
   const [width, setWidth] = useState("1");
   const [error, setError] = useState("");
-  return <CircuitModal onClose={onCancel} title="Add port">
+  return <CircuitModal onClose={onCancel} title={initial ? "Edit structured port" : "Add port"}>
     <form onSubmit={(event) => {
       event.preventDefault();
-      const failure = onCreate(name, direction, width);
+      if (typeId && direction === "inout") {
+        setError("Packed structs require input or output direction.");
+        return;
+      }
+      const failure = onCreate(name, direction, width, typeId ? { struct_type: typeId, struct_bindings: bindings } : undefined);
       if (failure) setError(failure);
       else onCancel();
     }}>
       <div className="circuit-dialog__form">
-        <label>{fsm ? "Port ID" : "Name"}<input autoFocus required value={name} pattern={identifierPattern} onChange={event => setName(event.target.value)} /></label>
+        <label>{fsm ? "Port ID" : "Name"}<input autoFocus required readOnly={!!initial} value={name} pattern={identifierPattern} onChange={event => setName(event.target.value)} /></label>
         <label>Direction<select value={direction} onChange={event => setDirection(event.target.value as typeof direction)}><option value="input">Input</option><option value="output">Output</option>{!fsm && <option value="inout">In/out</option>}</select></label>
-        <label>{fsm ? "Wire width" : "Wire width or range"}<input required value={width} onChange={event => setWidth(event.target.value)} /></label>
+        {!fsm && !!Object.keys(types ?? {}).length && <label>Port type<select value={typeId} onChange={event => {
+          setTypeId(event.target.value); setBindings({});
+        }}>{!initial && <option value="">Wire</option>}
+          {Object.keys(types ?? {}).map(id => <option key={id} value={id}>{id}</option>)}
+        </select></label>}
+        {typeId ? <>
+          {types?.[typeId]?.parameters.map(id => <label key={id}>{id}<input required value={bindings[id] ?? ""}
+            onChange={event => setBindings({ ...bindings, [id]: event.target.value })} /></label>)}
+          <p>Save to Spec to resolve the member ranges.</p>
+        </> : <label>{fsm ? "Wire width" : "Wire width or range"}<input required value={width} onChange={event => setWidth(event.target.value)} /></label>}
         {error && <p role="alert">{error}</p>}
       </div>
-      <div className="circuit-dialog__actions"><button type="button" onClick={onCancel}>Cancel</button><button type="submit">Add port</button></div>
+      <div className="circuit-dialog__actions"><button type="button" onClick={onCancel}>Cancel</button><button type="submit">{initial ? "Update draft" : "Add port"}</button></div>
     </form>
   </CircuitModal>;
 }
