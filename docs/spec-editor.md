@@ -167,7 +167,7 @@ Top-level interfaces use registered, versioned Spec metadata. No hidden Componen
 
 Components and Designs organize structured hardware content through a central section registry.
 
-To delete an unused Component, select **Options → Delete Component** in its heading and confirm. This removes the Component and its Sections, FSM data, and channel annotations. If a Design instance, internal Design assignment, or Spec narrative refers to the Component, Spec Editor identifies the reference. Clear it before retrying deletion.
+To delete an unused Component, select **Options → Delete Component** in its heading and confirm. This removes the Component and its owned internal Design, Sections, FSM data, and channel annotations. If an external Design instance or Spec narrative refers to the Component, Spec Editor identifies the reference. Clear it before retrying deletion.
 
 ### Section Types
 
