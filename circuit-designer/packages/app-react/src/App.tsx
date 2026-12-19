@@ -78,7 +78,7 @@ import {
 import { parseBoundaryPortWidth, portConnectionError } from "./boundary-port-input";
 import { CircuitPortEditor, CircuitPortEditorForm, type PortFields } from "./CircuitPortEditor";
 import { browserRandomUuid } from "./browser-id";
-import { connectionEndpoint, connectionErrorMessage } from "./connection-input";
+import { connectionEndpoint, connectionErrorMessage, wholePortWidthIssue } from "./connection-input";
 import { ActionSettingsPage } from "./ActionSettingsPage";
 import { TimingPanel } from "./TimingPanel";
 import { CircuitSystemVerilogPanel, type SystemVerilogPanelState } from "./CircuitSystemVerilogPanel";
@@ -203,6 +203,7 @@ export function App({
   const [fsmIssues, setFsmIssues] = useState<Diagnostic[]>([]);
   const fsmCanvasRef = useRef<CircuitDesignerCanvasHandle>(null);
   const [activePanel, setActivePanel] = useState<CircuitPanel>("inspector");
+  const [focusedTimingNet, setFocusedTimingNet] = useState<string>();
   const [catalogComponentId, setCatalogComponentId] = useState<string>();
   const [catalogImportDialog, setCatalogImportDialog] = useState<{ returnDialog: "catalog" | "place-instance" } | null>(null);
   const savingRef = useRef(false);
@@ -226,6 +227,8 @@ export function App({
   const [netName, setNetName] = useState("");
   const [existingNetId, setExistingNetId] = useState<string | undefined>();
   const [connectionError, setConnectionError] = useState("");
+  const [connectionAdvice, setConnectionAdvice] = useState<{ documentId: string; from: string; to: string; message: string }>();
+  const [connectionBitsOpen, setConnectionBitsOpen] = useState(false);
   const [canvasConnectionError, setCanvasConnectionError] = useState("");
   const [sliceLsb, setSliceLsb] = useState(0);
   const [sliceLsbB, setSliceLsbB] = useState(0);
@@ -1393,6 +1396,18 @@ export function App({
       connectionEndpoint(source, lsb, width, graph?.terminals.find(item => item.id === source)?.width),
       connectionEndpoint(target, lsbB, width, graph?.terminals.find(item => item.id === target)?.width),
     ], id, label);
+  }
+
+  function connectOnCanvas(from: string, to: string): void {
+    if (!document) return;
+    const describe = (id: string) => {
+      const terminal = graph?.terminals.find(item => item.id === id);
+      return terminal && { ...terminal, label: circuitTerminalLabel(document, id) };
+    };
+    const issue = wholePortWidthIssue(describe(from), describe(to));
+    setConnectionAdvice(issue ? { documentId: document.document_id, from, to, message: issue } : undefined);
+    if (issue) { setMessage(issue); setCanvasConnectionError(""); }
+    else createNet(from, to, "", 0, 0);
   }
 
   function applyConnection(endpoints: NetEndpoint[], id: string, label: string, selectedNetId?: string): boolean {
@@ -2733,6 +2748,12 @@ export function App({
         ? `Shared preference file · ${preferenceStatus === "loading" ? "loading…" : preferenceStatus === "saving" ? "saving…" : preferenceStatus === "saved" ? "saved" : "save failed"}`
         : sourceConflict ? "Review the save conflict below before saving." : layoutProgress || readableMessage}</span>
       {readableMessage !== message && <details><summary>Technical details</summary><pre>{message}</pre><button type="button" onClick={() => void navigator.clipboard.writeText(message)}>Copy details</button></details>}
+      {activePage === "canvas" && canEditCircuit && !sourceConflict && connectionAdvice?.documentId === document?.document_id
+        && connectionAdvice?.message === message && <button type="button" onClick={() => {
+          setEndpointA(connectionAdvice.from); setEndpointB(connectionAdvice.to); setExistingNetId(undefined);
+          setNetName(""); setSliceLsb(0); setSliceLsbB(0); setSliceWidth(0); setConnectionError("");
+          setConnectionBitsOpen(true); setConnectionAdvice(undefined); setDialog("connect");
+        }}>Connect ports</button>}
       {!systemVerilog && !lease && remoteLease && !leaseLost && !draftRef.current && <button disabled={recovering} onClick={confirmTakeover} type="button">{recovering ? "Recovering…" : "Take over editing"}</button>}
       {leaseLost && <span className="source-recovery">
         <button onClick={() => { if (document) void downloadCircuitDocument(document); }} type="button">Download Draft JSON</button>
@@ -2872,7 +2893,7 @@ export function App({
               else executeCircuitAction({ commandId: "open-child-design", source: "mouse-binding", target: { kind: "node", nodeId: id } });
             }}
             onNodeGeometryChanges={moveNodes}
-            onConnectTerminals={(source, target) => { setCanvasConnectionError(""); createNet(source, target, "", 0, 0); }}
+            onConnectTerminals={(source, target) => { setCanvasConnectionError(""); connectOnCanvas(source, target); }}
             onConnectionRejected={reportConnectionRejection}
             canEditPort={id => Boolean(editablePort(id))}
             onEditPort={(key, anchor) => {
@@ -2892,6 +2913,7 @@ export function App({
             timing={timing}
             timingAnalysis={timingAnalysis}
             onInspectTimingNet={netId => {
+              setFocusedTimingNet(netId);
               setSelection([{ kind: "net", id: netId }]);
               setActivePanel("timing");
               setPreferences(current => ({ ...current, ui: { ...current.ui, inspector_open: true } }));
@@ -2987,7 +3009,8 @@ export function App({
           setEndpointA(id); setEndpointB(""); setSliceLsb(0); setSliceLsbB(0); setSliceWidth(0);
           setExistingNetId(undefined); setConnectionError(""); setDialog("connect");
         }} />}
-        timing={document && <TimingPanel document={document} timing={timing} analysis={timingAnalysis} onSelect={netId => {
+        timing={document && <TimingPanel document={document} timing={timing} analysis={timingAnalysis} focusedNetId={focusedTimingNet} onSelect={netId => {
+          setFocusedTimingNet(undefined);
           setSelection([{ kind: "net", id: netId }]); requestAnimationFrame(() => canvasRef.current?.centerSelection());
         }} />}
       />}
@@ -3001,7 +3024,7 @@ export function App({
       endpointA={endpointA}
       endpointB={endpointB}
       netName={netName}
-      onClose={() => { setDialog(undefined); setInstancePlacementPoint(undefined); }}
+      onClose={() => { setDialog(undefined); setInstancePlacementPoint(undefined); setConnectionBitsOpen(false); }}
       onCreateComponent={addLocalComponent}
       editable={canEditCircuit}
       catalogComponentId={catalogComponentId}
@@ -3030,6 +3053,7 @@ export function App({
       sourceDescription={sourceDescription}
       existingNetId={existingNetId}
       connectionError={connectionError}
+      initialConnectionAdvanced={connectionBitsOpen}
       onExistingNetChange={(id) => {
         setExistingNetId(id);
         setConnectionError("");

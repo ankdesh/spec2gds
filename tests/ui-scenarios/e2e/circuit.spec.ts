@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { join } from "node:path";
 import { simpleDocumentFixture } from "../../../circuit-designer/packages/core/src/fixtures.js";
-import { test, expect, openSpec, type Stack } from "./fixtures.js";
+import { test, expect, openSpec, root, type Stack } from "./fixtures.js";
 import type { Page } from "@playwright/test";
 
 async function menu(page: Page, name: string, action: string | RegExp): Promise<void> {
@@ -1716,3 +1718,124 @@ test("saves and reopens a packed struct member connection", async ({ page, stack
   await page.reload();
   await expect(page.getByTestId("circuit-canvas")).toBeVisible();
 });
+
+test("@circuit-reports explains unequal widths and connects equal widths or explicit slices", async ({ page, stack }) => {
+  let snapshot = await sourceDesign(stack);
+  snapshot = (await stack.commit([{ type: "create_entity", kind: "component", name: "Receiver" }], snapshot)).snapshot;
+  const design = snapshot.designs[0].ref;
+  const component = snapshot.components[0];
+  await stack.commit([
+    ...["din", "full"].map(name => ({
+      type: "add_component_port", component: component.ref, port: { name, family: "wire", direction: "in", range: "15:0" },
+    })),
+    { type: "upsert_instance", design, instance: { name: "u_receiver", component_vlnv: component.vlnv } },
+  ], snapshot);
+  await launch(page, stack, "design", design.entity_id);
+  await menu(page, "Edit", "Begin editing");
+  await addTestBoundaryPort(page, "narrow", "8");
+  await addTestBoundaryPort(page, "wide", "16");
+
+  const pulse = (id: string) => page.locator(`[data-terminal-id="${id}"]`).press("Enter");
+  await pulse("boundary:wide");
+  await pulse("u_receiver:full");
+  await expect(page.locator(".react-flow__edge")).toHaveCount(1);
+  await pulse("boundary:narrow");
+  await pulse("u_receiver:din");
+  const notice = page.locator(".notice");
+  await expect(notice).toContainText(/narrow.*din.*8 bits → 16 bits/);
+  await expect(page.locator(".react-flow__edge")).toHaveCount(1);
+  await notice.getByRole("button", { name: "Connect ports" }).click();
+  const dialog = page.getByRole("dialog", { name: "Connect ports" });
+  await expect(dialog.getByLabel("From port")).toHaveValue("boundary:narrow");
+  await expect(dialog.getByLabel("To port")).toHaveValue("u_receiver:din");
+  await expect(dialog.getByRole("button", { name: "Connect", exact: true })).toBeDisabled();
+  await dialog.getByLabel("LSB for B").fill("8");
+  await dialog.getByLabel("Width (0=full)").fill("8");
+  await dialog.getByRole("button", { name: "Connect", exact: true }).click();
+  await expect(page.locator(".react-flow__edge")).toHaveCount(2);
+  await page.getByRole("button", { name: "Save to Spec", exact: true }).click();
+  await expect(notice).toContainText("Changes saved to the source");
+  const specPage = await page.context().newPage();
+  await openSpec(specPage, stack);
+  const rows = specPage.getByRole("region", { name: "Ad-hoc connections" }).getByRole("row");
+  await expect(rows.filter({ hasText: "u_receiver.full" })).toContainText("16 bits");
+  await expect(rows.filter({ hasText: "u_receiver.din[15:8]" })).toContainText("8 bits");
+});
+
+
+test("@smoke @circuit-reports explains a timing badge and selects every path on the net", async ({ page, stack }) => {
+  seedRouteReport(stack);
+  const snapshot = await stack.json("/documents/open", { path: stack.path() });
+  await launch(page, stack, "design", snapshot.designs[0].ref.entity_id);
+  const badges = page.getByRole("button", { name: "Backward path", exact: true });
+  await expect(badges).toHaveCount(2);
+  const badge = badges.first();
+  await badge.press("Enter");
+  const timing = page.getByRole("region", { name: "Timing analysis", exact: true });
+  const paths = timing.getByRole("button", { name: /^net_1/ });
+  await expect(timing).toContainText("each cycle edge between the two endpoints adds one annotated cycle");
+  await expect(paths).toHaveCount(2);
+  await expect(paths.first()).toBeFocused();
+  await expect(paths.first()).toContainText("The destination is in an earlier annotated stage");
+  await expect(paths.last()).toContainText("0 cycles");
+  async function downloadSvg() {
+    const downloaded = page.waitForEvent("download");
+    await page.getByRole("menuitem", { name: "File", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Download", exact: true }).hover();
+    await page.getByRole("menuitem", { name: /SVG/ }).click();
+    return readFileSync((await (await downloaded).path())!, "utf8");
+  }
+  expect(await downloadSvg()).toContain(">Backward path</text>");
+  await page.getByRole("menuitem", { name: "View", exact: true }).click();
+  await page.getByRole("menuitemcheckbox", { name: /Show timing overlay/ }).click();
+  await expect(badges).toHaveCount(0);
+  expect(await downloadSvg()).not.toContain(">Backward path</text>");
+});
+
+test("@smoke @circuit-reports reopens a stale route and persists the recovered route on Save to Spec", async ({ page, stack }) => {
+  seedRouteReport(stack, true);
+  const original = readFileSync(stack.path());
+  await openSpec(page, stack);
+  await expect(page.getByRole("img", { name: "Circuit topology circuit diagram" })).toBeVisible();
+  const before = await stack.snapshot();
+  const design = before.designs[0].ref;
+  const specPage = page;
+  const childPage = await specPage.context().newPage();
+  await launch(childPage, stack, "design", design.entity_id);
+  await expect(childPage.locator(".react-flow__edge")).toHaveCount(2);
+  expect(readFileSync(stack.path())).toEqual(original);
+
+  const annotation = `annotations/circuit-layout/${design.entity_id}.json`;
+  const savedBefore = JSON.parse(stack.archive(stack.path())[annotation]);
+  await menu(childPage, "Edit", "Begin editing");
+  await addTestBoundaryPort(childPage, "extra", "8");
+  await childPage.getByRole("button", { name: "Save to Spec", exact: true }).click();
+  await expect(childPage.locator(".notice")).toContainText("Changes saved to the source");
+  const saved = JSON.parse(stack.archive(stack.path())[annotation]);
+  expect(saved.net_routes.net_1.vertices.filter((vertex: any) => vertex.kind === "endpoint").map((vertex: any) => vertex.terminal_id)).toEqual(
+    expect.arrayContaining(["instance:u_receiver/port:new_pin", "instance:u_forward/port:new_pin", "instance:u_driver/port:data"]),
+  );
+  expect(saved.net_routes.net_2).toEqual(savedBefore.net_routes.net_2);
+  expect(saved.instance_geometry).toEqual(savedBefore.instance_geometry);
+  expect((await stack.snapshot()).designs[0].connections).toEqual(before.designs[0].connections);
+
+  await stack.restart("spec");
+  await openSpec(specPage, stack);
+  await expect(specPage.getByRole("img", { name: "Circuit topology circuit diagram" })).toBeVisible();
+  await launch(childPage, stack, "design", design.entity_id);
+  await expect(childPage.locator(".react-flow__edge")).toHaveCount(2);
+});
+
+async function addTestBoundaryPort(page: Page, name: string, width: string): Promise<void> {
+  await page.getByRole("button", { name: "Add port to Design", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Add port", exact: true });
+  await dialog.getByLabel("Name", { exact: true }).fill(name);
+  await dialog.getByLabel("Wire width or range", { exact: true }).fill(width);
+  await dialog.getByRole("button", { name: "Add port", exact: true }).click();
+}
+
+function seedRouteReport(stack: Stack, stale = false): void {
+  const script = join(root, "tests/ui-scenarios/e2e/seed_circuit_routes.py");
+  const result = spawnSync(join(root, ".venv/bin/python"), [script, stack.path(), ...(stale ? ["--stale"] : [])], { env: stack.env, encoding: "utf8" });
+  expect(result.status, result.stderr).toBe(0);
+}

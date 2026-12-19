@@ -13,7 +13,7 @@ export function TimingPanel({ document, timing, analysis, focusedNetId, onSelect
   useEffect(() => { focusedPath.current?.focus(); }, [focusedNetId, focusedIndex]);
   const domain = (id: string) => timing.clock_domains.find(item => item.id === id)?.label ?? id;
   return <section aria-label="Timing analysis" className="inspector timing-panel">
-    <p className="draw-hint">{timing.cycle_edges.length} cycle edges. Select a path to highlight its net in the circuit.</p>
+    <p className="draw-hint">For a forward path in one clock domain, each cycle edge between the two endpoints adds one annotated cycle. Select a path to highlight its net.</p>
     <div className="timing-analysis-list">{analysis.paths.map((path, index) => {
       const { net, source, target } = timingPathEndpoints(document, analysis.paths, index);
       return <button type="button" className="timing-path" data-status={path.status} aria-pressed={focusedNetId ? path.net_id === focusedNetId : selected === index} ref={index === focusedIndex ? focusedPath : undefined} key={index}

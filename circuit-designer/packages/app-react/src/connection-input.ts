@@ -2,6 +2,14 @@ import { circuitEndpointLabel, circuitTerminalLabel, ConnectionValidationError, 
 
 export interface ConnectionPort { id: string; label?: string; width?: number | string; direction?: string }
 
+export function wholePortWidthIssue(source: ConnectionPort | undefined, target: ConnectionPort | undefined): string | undefined {
+  const from = terminalBitWidth(source?.width);
+  const to = terminalBitWidth(target?.width);
+  if (from === undefined || to === undefined || from === to) return;
+  const bits = (width: number) => `${width} ${width === 1 ? "bit" : "bits"}`;
+  return `${source?.label ?? "Source"} and ${target?.label ?? "target"} have different widths (${bits(from)} → ${bits(to)}). Choose a matching port, or use Advanced to select bits.`;
+}
+
 export function connectionDiagnosticMessage(document: CircuitDocument, issue: Diagnostic, endpoints: NetEndpoint[]): string {
   const labels = endpoints.map(endpoint => circuitEndpointLabel(document, endpoint));
   const ports = new Intl.ListFormat("en", { type: "conjunction" }).format(labels);

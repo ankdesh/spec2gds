@@ -297,6 +297,7 @@ export interface CircuitDialogsProps {
   netName: string;
   existingNetId?: string;
   connectionError?: string;
+  initialConnectionAdvanced?: boolean;
   onExistingNetChange: (id: string | undefined) => void;
   endpointA: string;
   endpointB: string;
@@ -334,7 +335,7 @@ export function CircuitDialogs(props: CircuitDialogsProps) {
   const [selectedComponentId, setSelectedComponentId] = useState<string>();
   const [advanced, setAdvanced] = useState(false);
   useEffect(() => { setSelectedComponentId(props.catalogComponentId); }, [props.dialog, props.catalogComponentId]);
-  useEffect(() => { setAdvanced(false); }, [props.dialog]);
+  useEffect(() => { setAdvanced(props.initialConnectionAdvanced ?? false); }, [props.dialog, props.initialConnectionAdvanced]);
   const [instanceName, setInstanceName] = useState("");
   useEffect(() => setInstanceName(""), [props.dialog, selectedComponentId]);
   const [clockLabel, setClockLabel] = useState("clk");
