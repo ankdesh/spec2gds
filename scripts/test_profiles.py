@@ -171,9 +171,9 @@ def suite_catalogue() -> dict[str, Suite]:
         dependencies=("build-assistant", "build-circuit"),
         requirements=("python", "browser", "harness", "scenarios", "live", "hardware"),
         timeout=21_600)
-    add("evaluation-catalogue", ["npm", "run", "eval", "--", "--output", "{output}"],
-        ["assistant"], "catalogue validation", "catalogued-only", cwd="ai-assistant",
-        dependencies=("build-assistant",), requirements=("assistant",))
+    add("evaluation-catalogue", ["npm", "run", "test:capabilities", "--", "--catalog-only", "--output", "{output}"],
+        ["assistant"], "catalogue validation", "catalogued-only", cwd="tests/ui-scenarios",
+        dependencies=(), requirements=("scenarios",))
     return suites
 
 

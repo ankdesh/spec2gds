@@ -1,6 +1,8 @@
 # AI Assistant `focused` Preset Test Lists
 
-This catalog defines the multi-list evaluation suite for the **AI Assistant** `focused` preset in **spec2hw**. It separates **UI-based execution** (Playwright over real Assistant, **Spec Editor**, and **Circuit Designer** interfaces) from **Headless / API execution** (`spec2gds-assistant`, `ai-assistant/scripts/request.mjs`, and HTTP/Harness endpoints).
+This catalog defines the **multi-turn end-to-end regression suite** (35 cases) for the **AI Assistant** `focused` preset in **spec2hw**. It separates **UI-based execution** (Playwright over real Assistant, **Spec Editor**, and **Circuit Designer** interfaces) from **Headless / API execution** (`spec2gds-assistant`, `ai-assistant/scripts/request.mjs`, and HTTP/Harness endpoints).
+
+For the separate **comprehensive one-shot capability & Spec Editor / Circuit Designer integration reference suite** (79 cases with a zero-JS static `report.html` triage matrix), see the [AI Assistant Capability & Integration Reference Suite](ai-assistant-capability-suite.md).
 
 Both tracks run against **Amazon Bedrock** (`amazon-bedrock`) via a test-runner-generated `--patch` overlay (`SPEC2GDS_TEST_PATCH`), while OpenAI remains the default product configuration in [cordis.patch.yml](../ai-assistant/profile/cordis.patch.yml).
 

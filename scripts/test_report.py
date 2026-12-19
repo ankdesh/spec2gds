@@ -43,7 +43,7 @@ CHECK_NAMES = {
     "live-wire-range": "Live model: change a wire range",
     "live-restricted-description": "Live model: save after restricted approval",
     "live-generalization": "Live model: hardware behaviour evaluation",
-    "evaluation-catalogue": "Evaluation catalogue consistency",
+    "evaluation-catalogue": "AI Assistant capability catalogue consistency",
     "spec-smoke": "Spec Editor browser smoke checks",
     "circuit-smoke": "Circuit Designer browser smoke checks",
     "e2e-spec": "Spec Editor with the real Spec service",
