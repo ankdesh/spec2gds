@@ -30,6 +30,11 @@ import {
   type ServiceEvent,
   type SubgraphQuery,
   isCircuitSourceBindingV1,
+  isInstanceImplementation,
+  isSystemVerilogSection,
+  type InstanceImplementation,
+  type SystemVerilogSave,
+  type SystemVerilogSaveResult,
   validateCircuitDesignerPreferences,
 } from "@spec2gds/circuit-core";
 
@@ -313,6 +318,21 @@ export class HttpCircuitDesignerBackend implements CircuitDesignerBackend {
       { decision },
     );
     return value ? this.change(value) : undefined;
+  }
+
+  async resolveInstanceImplementation(documentId: string, instanceId: string): Promise<InstanceImplementation> {
+    const result = await this.sendJson(`${this.documentUrl(documentId)}/source/instance-implementation`, "POST", { instance_id: instanceId });
+    if (!isInstanceImplementation(result)) throw new Error("The Circuit service did not return a Component implementation.");
+    return result;
+  }
+
+  async saveSystemVerilog(documentId: string, request: SystemVerilogSave): Promise<SystemVerilogSaveResult> {
+    const result = await this.sendJson(`${this.documentUrl(documentId)}/source/systemverilog`, "POST", request) as SystemVerilogSaveResult | undefined;
+    if (typeof result?.accepted !== "boolean" || typeof result.source_revision_hash !== "string"
+      || !Array.isArray(result.diagnostics) || (result.accepted && !isSystemVerilogSection(result.section))) {
+      throw new Error("The Circuit service did not confirm the SystemVerilog save.");
+    }
+    return result;
   }
 
   async launchChildDesign(documentId: string, instanceId: string): Promise<string> {

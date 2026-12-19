@@ -7,7 +7,7 @@ import { EphemeralCircuitSessionBackend } from "../src/session-backend";
 
 afterEach(() => vi.unstubAllGlobals());
 
-async function fixture() {
+async function fixture(changedProjection = false) {
   const preview = createEmptyCircuitDocument("blank_component");
   const backend = new EphemeralCircuitSessionBackend({ documents: [preview] });
   const service = new CircuitDesignerService({ backend });
@@ -31,6 +31,13 @@ async function fixture() {
     expect((init.headers as Record<string, string>).Authorization).toBe("Bearer private-token");
     calls++;
     const body = JSON.parse(init.body as string);
+    if (url.pathname.endsWith("/systemverilog")) {
+      expect(body.lease_id).toBeUndefined();
+      return new Response(JSON.stringify({ accepted: true, source_revision_hash: "sv-saved", diagnostics: [],
+        section: { section_id: "section_sv_component", content: body.content },
+        binding: { ...binding, base_source_revision_hash: "sv-saved" },
+        document: changedProjection ? { ...preview, label: "Updated" } : preview }));
+    }
     const pending = url.pathname.endsWith("/prepare");
     const isSave = url.pathname.endsWith("/commit") || url.pathname.endsWith("/preview");
     return new Response(JSON.stringify({ accepted: true, source_revision_hash: isSave ? "saved" : "base",
@@ -106,4 +113,29 @@ it("preserves the preview and lease when the provider returns invalid binding me
   expect(await f.backend.get("blank_component")).toEqual(before);
   expect(await f.backend.getLease("blank_component")).toEqual(lease);
   expect((await f.send("/source-binding", {}, "GET")).body.writable).toBe(false);
+});
+
+it("requires the Component lease and replays a SystemVerilog receipt without writing again", async () => {
+  const f = await fixture();
+  const lease = await f.backend.acquireLease("blank_component", "designer");
+  const body = { request_id: "systemverilog", lease_id: lease.lease_id, base_source_revision_hash: "base", content: "" };
+  expect((await f.send("/source/systemverilog", { ...body, lease_id: "missing" })).status).toBe(423);
+  expect(f.calls()).toBe(0);
+  const saved = await f.send("/source/systemverilog", body);
+  expect(saved.body).toMatchObject({ accepted: true, section: { content: "" } });
+  expect(await f.backend.getLease("blank_component")).toBeNull();
+  expect((await f.send("/source/systemverilog", body)).body).toEqual(saved.body);
+  expect((await f.send("/source/systemverilog", { ...body, content: "// changed" })).status).toBeGreaterThanOrEqual(400);
+  expect(f.calls()).toBe(1);
+});
+
+it("retries Circuit refresh after the SystemVerilog source was saved", async () => {
+  const f = await fixture(true);
+  const lease = await f.backend.acquireLease("blank_component", "designer");
+  vi.spyOn(f.backend, "replace").mockRejectedValueOnce(new Error("refresh failed"));
+  const body = { request_id: "retry", lease_id: lease.lease_id, base_source_revision_hash: "base", content: "module m; endmodule" };
+  expect((await f.send("/source/systemverilog", body)).status).toBeGreaterThanOrEqual(400);
+  expect((await f.send("/source/systemverilog", body)).body).toMatchObject({ accepted: true });
+  expect((await f.backend.get("blank_component")).document.label).toBe("Updated");
+  expect(f.calls()).toBe(1);
 });

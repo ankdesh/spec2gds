@@ -91,6 +91,8 @@ export function createHttpSourceAdapter(backend: HttpCircuitDesignerBackend): Ci
   }) : undefined;
   return {
     checkAccess: documentId => backend.sourceAccess(documentId).then(access => access.mode === "edit"),
+    resolveInstanceImplementation: (documentId, instanceId) => backend.resolveInstanceImplementation(documentId, instanceId),
+    saveSystemVerilog: (documentId, request) => backend.saveSystemVerilog(documentId, request),
     launchChildDesign: (documentId, instanceId) => backend.launchChildDesign(documentId, instanceId),
     async load(documentId) {
       return state(await backend.getSourceBinding(documentId));

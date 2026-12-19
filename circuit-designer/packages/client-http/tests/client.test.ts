@@ -127,3 +127,19 @@ describe("HTTP circuit designer client", () => {
     });
   });
 });
+
+test("keeps the Component lookup and SystemVerilog request separate from Circuit operations", async () => {
+  const section = { section_id: "section_sv_leaf", content: "" };
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(response({ kind: "systemverilog", component_id: "leaf", component_name: "Leaf", can_edit: true,
+      source_revision_hash: "base", section }))
+    .mockResolvedValueOnce(response({ accepted: true, diagnostics: [], source_revision_hash: "saved", section }));
+  const client = new HttpCircuitDesignerBackend({ fetch });
+  await expect(client.resolveInstanceImplementation("parent", "u_leaf")).resolves.toMatchObject({ section });
+  expect(fetch.mock.calls[0][0]).toContain("/parent/source/instance-implementation");
+  expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ instance_id: "u_leaf" });
+  const save = { request_id: "save", base_source_revision_hash: "base", lease_id: "lease", content: "" };
+  await expect(client.saveSystemVerilog("child", save)).resolves.toMatchObject({ section });
+  expect(fetch.mock.calls[1][0]).toContain("/child/source/systemverilog");
+  expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual(save);
+});

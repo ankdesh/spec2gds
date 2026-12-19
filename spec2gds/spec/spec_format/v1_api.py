@@ -116,6 +116,7 @@ from spec2gds.spec.spec_format.spec_service_store import (
     document_key,
 )
 from spec2gds.spec.spec_format.sv_validation import cached_revision_sections
+from spec2gds.spec.spec_format.sections import SectionIR
 from spec2gds.spec.spec_format.transactions import (
     AddAsset,
     AddComponentPort,
@@ -248,6 +249,14 @@ class CircuitLaunchRequest(pydantic.BaseModel):
 class CircuitChildDesignRequest(pydantic.BaseModel):
     instance_id: str = pydantic.Field(min_length=1)
     base_source_revision_hash: str
+
+
+class CircuitSystemVerilogSaveRequest(pydantic.BaseModel):
+    model_config = pydantic.ConfigDict(extra="forbid")
+
+    request_id: str = pydantic.Field(min_length=1)
+    base_source_revision_hash: str
+    content: str
 
 
 class CircuitSourceSyncRequest(pydantic.BaseModel):
@@ -560,7 +569,11 @@ def create_app(require_designer_approval: bool | None = None, *, require_human_a
             "context_id": request.headers.get("x-spec-edit-context") or values.get("edit_context_id"),
             "participant_id": request.headers.get("x-spec-participant") or values.get("edit_participant_id"),
             "write": request.method not in {"GET", "HEAD", "OPTIONS"}
-            and request.url.path != "/circuit-designer/source/child-design"
+            and request.url.path not in {
+                "/circuit-designer/source/child-design",
+                "/circuit-designer/source/instance-implementation",
+                "/circuit-designer/source/systemverilog",
+            }
             and not request.url.path.endswith(("/preview", "/preconditions", "/verify", "/launch", "/launch/document", "/resolve"))
             and not request.url.path.startswith("/documents/edit-access")})
         correlation_id = request.headers.get("x-request-id") or uuid4().hex
@@ -1363,10 +1376,7 @@ def create_app(require_designer_approval: bool | None = None, *, require_human_a
         projection.document["label"] = record["projection_label"]
         return projection
 
-    @app.post("/circuit-designer/source/child-design")
-    def launch_circuit_child(
-        request: CircuitChildDesignRequest, authorization: str | None = fastapi.Header(default=None),
-    ) -> dict[str, typing.Any]:
+    def resolve_circuit_instance(request: CircuitChildDesignRequest, authorization: str | None):
         record = circuit_source_record(authorization)
         session = circuit_source_session(record)
         revision = session.revision
@@ -1383,6 +1393,40 @@ def create_app(require_designer_approval: bool | None = None, *, require_human_a
         component = next((item for item in revision.components if item.ref.entity_id == entity_id), None)
         if component is None:
             raise fastapi.HTTPException(status_code=404, detail="This instance is unavailable in the bound Design.")
+        return record, session, revision, component
+
+    def component_implementation(revision: SpecRevision, ref: EntityRef) -> tuple[str, SectionIR | None]:
+        section = next(iter(revision.entity_sections_for(ref, "sv")), None)
+        if revision.internal_design(ref) is not None:
+            return "internal_design", None
+        if revision.fsm(ref.entity_id) is not None:
+            return "fsm", None
+        if section is None:
+            return "unimplemented", None
+        if section.usage == "reference":
+            return "reference_only", None
+        return "systemverilog", section
+
+    @app.post("/circuit-designer/source/instance-implementation")
+    def circuit_instance_implementation(
+        request: CircuitChildDesignRequest, authorization: str | None = fastapi.Header(default=None),
+    ) -> dict[str, typing.Any]:
+        record, session, revision, component = resolve_circuit_instance(request, authorization)
+        kind, section = component_implementation(revision, component.ref)
+        return {
+            "kind": kind,
+            "component_id": component.ref.entity_id,
+            "component_name": reference_name(revision, component.ref),
+            "source_revision_hash": revision.source_revision_hash,
+            "can_edit": has_circuit_edit_access(record, session),
+            **({"section": {"section_id": section.section_id, "content": section.content}} if section else {}),
+        }
+
+    @app.post("/circuit-designer/source/child-design")
+    def launch_circuit_child(
+        request: CircuitChildDesignRequest, authorization: str | None = fastapi.Header(default=None),
+    ) -> dict[str, typing.Any]:
+        _, session, revision, component = resolve_circuit_instance(request, authorization)
         child = revision.internal_design(component)
         target = child.ref if child else component.ref
         launched = launch_circuit_projection(
@@ -1409,6 +1453,55 @@ def create_app(require_designer_approval: bool | None = None, *, require_human_a
     def has_circuit_edit_access(record: dict, session: V1Session) -> bool:
         participant = record.get("edit_access", {})
         return access.status(session.service_document_key, participant.get("context_id"), participant.get("participant_id"))["mode"] == "edit"
+
+    @app.post("/circuit-designer/source/systemverilog")
+    def save_circuit_systemverilog(
+        request: CircuitSystemVerilogSaveRequest, authorization: str | None = fastapi.Header(default=None),
+    ) -> dict[str, typing.Any]:
+        record = circuit_source_record(authorization)
+        session = circuit_source_session(record)
+        with session.lock:
+            revision = session.revision
+            binding = record["binding"]
+
+            def fail(code: str, message: str) -> dict[str, typing.Any]:
+                return sync_failure(code, message, revision.source_revision_hash)
+
+            key = (binding["binding_id"], "systemverilog", request.request_id)
+            replay = state["circuit_source_results"].get(key)
+            if replay is not None:
+                original, result = replay
+                if original != request:
+                    return fail("request_id_reused", "Use a new request ID for changed SystemVerilog.")
+                return result
+            if not has_circuit_edit_access(record, session):
+                return fail("source_read_only", "Spec edit access has expired. The draft is preserved.")
+            if request.base_source_revision_hash != revision.source_revision_hash or binding["base_source_revision_hash"] != revision.source_revision_hash:
+                return fail("source_revision_conflict", "The Spec changed. Copy your draft before opening the latest source.")
+            ref = EntityRef(**binding["source_entity"])
+            if ref.entity_kind != "component" or record.get("pending_internal_design"):
+                return fail("systemverilog_unavailable", "Select a Component that can use implementation SystemVerilog.")
+            kind, section = component_implementation(revision, ref)
+            if kind not in {"systemverilog", "unimplemented"}:
+                return fail("systemverilog_unavailable", "This Component cannot save implementation SystemVerilog.")
+            operation = UpsertSection(ref, "sv", {"content": request.content}, section.section_id if section else None)
+            result = SpecEditTransaction(revision.source_revision_hash, (operation,), "authoring").apply(revision)
+            if not result.succeeded or result.revision is None:
+                return fail("source_sync_rejected", " · ".join(result.diagnostics))
+            saved = result.revision
+            projection = circuit_source_projection(record, saved)
+            section = next(iter(saved.entity_sections_for(ref, "sv")))
+            binding = {**binding, "base_source_revision_hash": saved.source_revision_hash}
+            response = {
+                "accepted": True, "source_revision_hash": saved.source_revision_hash,
+                "document": projection.document, "binding": binding, "diagnostics": [],
+                "section": {"section_id": section.section_id, "content": section.content},
+            }
+            session.commit_revision(saved)
+            record["binding"] = binding
+            state["circuit_source_results"][key] = (request, response)
+            _publish_source_event(state, session, origin="circuit-designer", affected_entities=[ref.model_dump(mode="json")])
+            return response
 
     @app.post("/circuit-designer/source/internal-design/prepare")
     def prepare_internal_design(request: CircuitSourceSyncRequest, authorization: str | None = fastapi.Header(default=None)) -> dict:

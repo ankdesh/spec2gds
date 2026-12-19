@@ -155,6 +155,22 @@ export function CircuitReturnToParentDialog({
   </CircuitModal>;
 }
 
+export function CircuitImplementationDialog({ componentName, onChoose, onCancel }: {
+  componentName: string;
+  onChoose(choice: "topology" | "systemverilog" | "interface"): void;
+  onCancel(): void;
+}) {
+  return <CircuitModal title={`Add an implementation for ${componentName}`} onClose={onCancel}>
+    <div className="circuit-dialog__copy"><p>Choose how to implement this Component.</p></div>
+    <div className="circuit-sv-panel__actions">
+      <button type="button" onClick={() => onChoose("topology")}>Create circuit topology</button>
+      <button type="button" onClick={() => onChoose("systemverilog")}>Add SystemVerilog section</button>
+      <button type="button" onClick={() => onChoose("interface")}>View Component interface</button>
+      <button type="button" onClick={onCancel}>Cancel</button>
+    </div>
+  </CircuitModal>;
+}
+
 export function CircuitSvDispositionDialog({ onCancel, onSave }: {
   onCancel: () => void;
   onSave: (disposition: "retain_reference" | "remove") => void;

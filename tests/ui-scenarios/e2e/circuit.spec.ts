@@ -81,6 +81,7 @@ test("@component-topology child Design navigation opens the shared implementatio
   const title = (name: string) => titles.filter({ hasText: name });
   await expect(title("u_left")).toHaveAttribute("title", new RegExp(composite.display_name));
   await title("u_leaf").dblclick();
+  await page.getByRole("dialog", { name: /Add an implementation/ }).getByRole("button", { name: "View Component interface" }).click();
   await expect(circuitButton(page, "Create circuit topology")).toBeVisible();
   await circuitButton(page, "Back to parent").click();
   await circuitButton(page, "Begin editing").click();
@@ -179,10 +180,11 @@ test("@component-topology opens a new nested Component only after its parent sav
 
   await node.dblclick();
   await saveAndOpen.click();
+  const choice = page.getByRole("dialog", { name: /Add an implementation for Nested Probe/ });
+  await choice.getByRole("button", { name: "Create circuit topology" }).click();
   const back = circuitButton(page, "Back to parent");
-  const createTopology = circuitButton(page, "Create circuit topology");
   await expect(back).toBeVisible();
-  await expect(createTopology).toBeVisible();
+  await expect(page.locator(".notice")).toContainText("Private internal Design opened");
   const saved = await stack.snapshot();
   const child = saved.components.find((item: any) => item.display_name === "Nested Probe");
   expect(saved.components.filter((item: any) => item.vlnv === child.vlnv)).toHaveLength(1);
@@ -190,13 +192,73 @@ test("@component-topology opens a new nested Component only after its parent sav
     expect.objectContaining({ name: "nested_probe", component_vlnv: child.vlnv }),
   );
   expect(saved.component_compositions.some((item: any) => item.component.entity_id === child.ref.entity_id)).toBe(false);
-  await createTopology.click();
   await circuitButton(page, "Save to Spec").click();
   await expect(page.locator(".notice")).toContainText("Changes saved to the source");
   expect((await stack.snapshot()).component_compositions).toContainEqual(expect.objectContaining({ component: child.ref }));
   await back.click();
   await expect(page).toHaveURL(launched.editor_url);
   await expect(block).toHaveClass(/selected/);
+});
+
+test("@component-systemverilog saves one shared Component body and preserves rejected or cancelled drafts", async ({ page, context, stack }) => {
+  const snapshot = await sourceDesign(stack);
+  const parent = await launch(page, stack, "design", snapshot.designs[0].ref.entity_id);
+  await circuitButton(page, "Begin editing").click();
+  await localComponent(page, "Shared RTL");
+  await placeInstance(page, "Shared RTL", "u_shared");
+  const first = page.locator('.react-flow__node[data-id="shared_rtl"]');
+  const second = page.locator('.react-flow__node[data-id="u_shared"]');
+  await circuitButton(page, "Fit circuit").click();
+  await first.press("Shift+F10");
+  await page.getByRole("menuitem", { name: "Open Component", exact: true }).click();
+  await circuitButton(page, "Save to Spec and open").click();
+  const choice = page.getByRole("dialog", { name: /Add an implementation for Shared RTL/ });
+  await choice.getByRole("button", { name: "Add SystemVerilog section" }).click();
+  const body = page.getByLabel("SystemVerilog module body", { exact: true });
+  const save = circuitButton(page, "Save to Spec");
+  await expect(save).toBeEnabled();
+  await expect(page).toHaveURL(parent.editor_url);
+  await expect(first).toHaveClass(/selected/);
+  const before = stack.archive(stack.path());
+  await body.fill("module extra; endmodule");
+  await save.click();
+  await expect(page.locator(".save-error")).toContainText("module bodies");
+  expect(stack.archive(stack.path())).toEqual(before);
+  await expect(body).toHaveText("module extra; endmodule");
+
+  await body.fill("// shared implementation");
+  await page.route("**/source/systemverilog", async route => {
+    expect((await route.fetch()).ok()).toBe(true);
+    await route.abort("failed");
+  }, { times: 1 });
+  await save.click();
+  await expect(page.locator(".save-error")).toContainText("Could not confirm the save");
+  await save.click();
+  await expect(page.locator(".notice")).toContainText("SystemVerilog saved to Spec");
+  await expect(body).toHaveText("// shared implementation");
+  await expect(page).toHaveURL(parent.editor_url);
+  await expect(first).toHaveClass(/selected/);
+  const saved = stack.archive(stack.path());
+  expect(Object.entries(saved).filter(([name]) => name.endsWith(".sv"))).toEqual([
+    ["annotations/entity-sections/sv/section_sv_shared_rtl.sv", "// shared implementation"],
+  ]);
+
+  await circuitButton(page, "Close SystemVerilog panel").click();
+  await second.locator(".cd-node__title").dblclick();
+  await expect(body).toHaveText("// shared implementation");
+  await circuitButton(page, "Begin editing").click();
+  await expect(save).toBeVisible();
+  await body.fill("// discard");
+  await circuitButton(page, "Close SystemVerilog panel").click();
+  await page.getByRole("dialog", { name: "Discard SystemVerilog changes?" }).getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(body).toHaveText("// discard");
+  await circuitButton(page, "Cancel changes").click();
+  await expect(body).toHaveText("// shared implementation");
+  expect(stack.archive(stack.path())).toEqual(saved);
+
+  const specPage = await context.newPage();
+  await openSpec(specPage, stack);
+  await expect(specPage.locator(".spec-sv-source")).toContainText("// shared implementation");
 });
 
 test("wheel navigation pans, zooms, and retains a customized shortcut", async ({ page, stack }) => {

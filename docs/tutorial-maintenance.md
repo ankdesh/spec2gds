@@ -42,6 +42,11 @@ a path before it has a cycle edge, then show how the marker changes its analysis
 Review the Circuit screenshots in Lesson 06 and the hierarchy, preferences,
 and timing lessons before the next publication.
 
+Deferred update for the Circuit Designer hierarchy lesson. Show how to open
+a Component’s SystemVerilog section beside the parent Design. Show the
+implementation choices for a blank Component and check the saved section in
+Spec Editor.
+
 Deferred update for the Circuit Designer preferences lesson. Refresh the
 **Actions and shortcuts** capture to show **Add port…** as a shared action for
 Designs and FSMs.

@@ -1,0 +1,25 @@
+{
+  "name": "@spec2gds/systemverilog-editor-react",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.tsx"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@codemirror/language": "^6.12.4",
+    "@codemirror/legacy-modes": "^6.5.3",
+    "@codemirror/lint": "^6.9.7",
+    "@codemirror/state": "^6.7.1",
+    "@codemirror/view": "^6.43.9",
+    "@spec2gds/document-core": "0.0.0",
+    "codemirror": "^6.0.2",
+    "react": "18.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "18.3.20"
+  }
+}

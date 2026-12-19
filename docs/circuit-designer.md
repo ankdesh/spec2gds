@@ -86,11 +86,23 @@ If implementation SV exists, choose **Retain SV**, **Remove SV**, or **Cancel sa
 Retained SV becomes reference text and is excluded from hardware generation and lint.
 See the [Spec Editor guide](spec-editor.md#create-an-internal-design-for-a-blank-component).
 
-Double-click an Instance to open its Component. If the parent has changes, select
-**Save to Spec and open** to save the draft and enter the Component. A Component
-with saved topology opens that topology. Otherwise, the Component interface opens
-and **Create circuit topology** is available with Spec edit access. Select
-**Back to parent** to restore the parent viewport and Instance selection.
+Double-click an Instance, or select **Instances → Open Component**. If the
+parent has changes, select **Save to Spec and open** first. A Component with an
+internal Design opens on the canvas. Select **Back to parent** to restore the
+parent viewport and Instance selection. A Component with an FSM opens in the
+FSM editor.
+
+A Component with an implementation SystemVerilog section opens in the right
+panel. Select **Begin editing** to edit its module body. The body applies to
+every Instance of that Component. Select **Save to Spec** to save it or
+**Cancel changes** to discard the draft. Run lint with **Verify Component**
+in Spec Editor. **View Component interface** opens the port preview and
+provides access to the existing topology and FSM creation actions.
+
+When a Component has no implementation or SystemVerilog section, choose
+**Create circuit topology** or **Add SystemVerilog section**. Spec edit
+access is required. Use Spec Editor to view or edit retained reference
+SystemVerilog.
 
 The **Panels** button opens a 320 px right sidebar with **Inspector**, **Ports**,
 and **Timing** tabs. Each tab keeps its selection and scroll position. Opening

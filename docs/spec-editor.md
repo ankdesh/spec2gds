@@ -147,7 +147,12 @@ To remove an internal Design, select **Delete circuit topology** in the topology
 
 Retained SV is labelled **SystemVerilog reference — excluded from implementation**. It remains readable and editable. Hardware generation and hardware lint exclude it. Editing reference SV or removing its Design assignment does not activate it.
 
-The alternate Circuit Designer route remains available: open a blank Component, select **Begin editing → Create internal Design**, and use **Save to Spec** for its first save. Its preparation and cancellation leave saved source unchanged. Creation from a placed instance or child-Design navigation is outside this flow.
+The alternate Circuit Designer route remains available: open a blank Component, select **Begin editing → Create internal Design**, and use **Save to Spec** for its first save. Its preparation and cancellation leave saved source unchanged.
+
+In Circuit Designer, double-click a placed Instance to open its implementation.
+For a blank Component, choose **Create circuit topology** or
+**Add SystemVerilog section**. SystemVerilog edits saved from the right panel
+appear in the Component’s SystemVerilog section in Spec Editor.
 
 ### Top-level Design interfaces
 

@@ -637,3 +637,39 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .cd-source-catalog__markdown pre { padding: 8px; border-radius: 4px; border: 1px solid var(--cd-border); overflow-x: auto; font-size: 11px; }
 .cd-source-catalog__markdown code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; }
 .cd-source-catalog__warnings { margin: 0; padding-left: 18px; font-size: 12px; color: var(--cd-text-muted); }
+
+@scope (.cd-app) {
+.workspace--systemverilog-open {
+  grid-template-columns: minmax(0, 1fr) clamp(340px, 38%, 720px);
+}
+
+.circuit-sv-panel {
+  grid-column: 2;
+  grid-row: 2;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border-inline-start: 1px solid var(--cd-border);
+  background: var(--cd-surface);
+}
+
+.circuit-sv-panel__heading, .circuit-sv-panel__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.circuit-sv-panel__heading { justify-content: space-between; }
+.circuit-sv-panel__heading h2, .circuit-sv-panel p { margin: 0; }
+.circuit-sv-panel__heading h2 { font-size: 1rem; overflow-wrap: anywhere; }
+.circuit-sv-editor { overflow: auto; min-height: 180px; flex: 1; background: var(--cd-canvas); }
+.circuit-sv-editor .cm-editor { min-height: 100%; color: var(--cd-text); }
+.circuit-sv-editor .cm-gutters, .circuit-sv-editor .cm-activeLineGutter { color: inherit; background: var(--cd-surface); }
+.circuit-sv-editor .cm-activeLine { background: transparent; }
+.circuit-sv-editor .cm-cursor { border-color: currentColor; }
+}

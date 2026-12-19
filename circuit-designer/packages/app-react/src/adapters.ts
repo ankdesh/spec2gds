@@ -20,6 +20,9 @@ import type {
   Diagnostic,
   EditLease,
   ServiceEvent,
+  InstanceImplementation,
+  SystemVerilogSave,
+  SystemVerilogSaveResult,
 } from "@spec2gds/circuit-core";
 
 export type CircuitLaunch =
@@ -132,6 +135,8 @@ export interface CircuitSourceCatalogAdapter {
 
 export interface CircuitSourceAdapter {
   checkAccess?(documentId: string): Promise<boolean>;
+  resolveInstanceImplementation?(documentId: string, instanceId: string): Promise<InstanceImplementation>;
+  saveSystemVerilog?(documentId: string, request: SystemVerilogSave): Promise<SystemVerilogSaveResult>;
   launchChildDesign?(documentId: string, instanceId: string): Promise<string>;
   load(documentId: string): Promise<CircuitSourceState | undefined>;
   commit(documentId: string, batch: CircuitOperationBatch, leaseId: string, proposalId?: string, svDisposition?: "retain_reference" | "remove"): Promise<CircuitSourceSaveResult>;

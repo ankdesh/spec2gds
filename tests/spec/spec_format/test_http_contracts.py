@@ -17,8 +17,8 @@ from spec2gds.spec.spec_format.ir import SpecRevision
 
 
 @pytest.fixture
-def client():
-    with bound_http_client(create_app()) as client:
+def client(tmp_path):
+    with bound_http_client(create_app(spec_root=tmp_path)) as client:
         yield client
 
 
@@ -318,6 +318,53 @@ def test_circuit_child_design_launch_uses_bound_revision_and_access(client, tmp_
     assert client.get("/documents/snapshot", params={"owner_document_key": snapshot["owner_document_key"]}).json()["source_revision_hash"] == snapshot["source_revision_hash"]
 
 
+    def implementation(parent_token, instance_id, revision):
+        return client.post("/circuit-designer/source/instance-implementation",
+            headers={"Authorization": f"Bearer {parent_token}"},
+            json={"instance_id": instance_id, "base_source_revision_hash": revision})
+
+    revision = snapshot["source_revision_hash"]
+    assert implementation(token, "u_composite", revision).json()["kind"] == "internal_design"
+    assert implementation(token, "u_leaf", revision).json()["kind"] == "unimplemented"
+    assert implementation(read_only_token, "u_leaf", revision).json()["can_edit"] is False
+    assert implementation(token, "u_leaf", "stale").status_code == 409
+
+    def save(component_token, request_id, content, base=revision):
+        response = client.post("/circuit-designer/source/systemverilog",
+            headers={"Authorization": f"Bearer {component_token}"},
+            json={"request_id": request_id, "content": content, "base_source_revision_hash": base})
+        assert response.is_success, response.text
+        return response.json()
+
+    leaf_token = launches[leaf.json()["document_id"]][1]
+    assert save(launches[read_only_leaf.json()["document_id"]][1], "readonly", "")["diagnostics"][0]["code"] == "source_read_only"
+    assert save(launches[child.json()["document_id"]][1], "design", "")["diagnostics"][0]["code"] == "systemverilog_unavailable"
+    composite = client.post("/circuit-designer/launch",
+        params={"owner_document_key": snapshot["owner_document_key"]},
+        json={"entity_kind": "component", "entity_id": "composite"})
+    assert composite.is_success, composite.text
+    composite_token = launches[composite.json()["document_id"]][1]
+    assert save(composite_token, "composite", "")["diagnostics"][0]["code"] == "systemverilog_unavailable"
+    assert save(leaf_token, "stale", "", "stale")["diagnostics"][0]["code"] == "source_revision_conflict"
+    for index, text in enumerate(("module extra; endmodule", "`include \"elsewhere.sv\"", "é" * (128 * 1024 + 1))):
+        assert save(leaf_token, f"invalid-{index}", text)["diagnostics"][0]["code"] == "source_sync_rejected"
+    assert SpecRevision.from_package(SpecPackage.load(tmp_path / "source.spec")).source_revision_hash == revision
+
+    first = save(leaf_token, "create", "")
+    assert first["accepted"]
+    assert first["section"]["content"] == ""
+    assert save(leaf_token, "create", "") == first
+    assert save(leaf_token, "create", "// changed")["diagnostics"][0]["code"] == "request_id_reused"
+    saved = save(leaf_token, "edit", "// preserved\r\n", first["source_revision_hash"])
+    assert saved["accepted"]
+    assert saved["section"] == {"section_id": first["section"]["section_id"], "content": "// preserved\n"}
+    _, latest_parent_token = launch(client)
+    opened = implementation(latest_parent_token, "u_leaf", saved["source_revision_hash"]).json()
+    assert opened["component_id"] == "leaf"
+    assert opened["kind"] == "systemverilog"
+    assert opened["section"] == saved["section"]
+
+
 def test_fsm_creation_saves_draft_ports_and_graph_atomically(client, tmp_path, monkeypatch):
     projection, tokens = {}, []
 
@@ -380,3 +427,9 @@ def test_fsm_creation_saves_draft_ports_and_graph_atomically(client, tmp_path, m
     revision = SpecRevision.from_package(SpecPackage.from_bytes(persisted))
     assert [port.name for port in revision.components[0].ports] == ["clk", "rst_n", "status"]
     assert revision.fsm("control").model_dump(mode="json") == graph
+    rejected = client.post("/circuit-designer/source/systemverilog",
+        headers={"Authorization": f"Bearer {tokens[0]}"},
+        json={"request_id": "fsm_sv", "base_source_revision_hash": revision.source_revision_hash, "content": ""})
+    assert rejected.is_success, rejected.text
+    assert rejected.json()["diagnostics"][0]["code"] == "systemverilog_unavailable"
+    assert path.read_bytes() == persisted

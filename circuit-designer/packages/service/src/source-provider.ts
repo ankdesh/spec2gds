@@ -9,6 +9,8 @@ import {
   type CircuitOperationBatch,
   type CircuitSourceBindingV1,
   type CircuitSourceSyncResult,
+  type SystemVerilogSave,
+  type SystemVerilogSection,
 } from "@spec2gds/circuit-core";
 
 export type { CircuitSourceBindingV1, CircuitSourceSyncResult } from "@spec2gds/circuit-core";
@@ -87,8 +89,8 @@ export class HttpSourceDesignProvider {
     return await response.json() as Record<string, unknown>;
   }
 
-  async launchChildDesign(binding: CircuitSourceBindingV1, instanceId: string): Promise<Response> {
-    return this.fetchImpl(new URL("child-design", `${this.callback.toString().replace(/\/?$/, "/")}`), {
+  resolveInstance(binding: CircuitSourceBindingV1, instanceId: string, route: "child-design" | "instance-implementation"): Promise<Response> {
+    return this.fetchImpl(new URL(route, `${this.callback.toString().replace(/\/?$/, "/")}`), {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${this.token}` },
       body: JSON.stringify({ instance_id: instanceId, base_source_revision_hash: binding.base_source_revision_hash }),
@@ -124,7 +126,11 @@ export class HttpSourceDesignProvider {
     });
   }
 
-  private async call(action: string, body: Record<string, unknown>): Promise<CircuitSourceSyncResult> {
+  saveSystemVerilog(request: Omit<SystemVerilogSave, "lease_id">) {
+    return this.call("systemverilog", request, true);
+  }
+
+  private async call(action: string, body: Record<string, unknown> | Omit<SystemVerilogSave, "lease_id">, preserveUncertainty = false): Promise<CircuitSourceSyncResult & { section?: SystemVerilogSection }> {
     const response = await this.fetchImpl(new URL(action, `${this.callback.toString().replace(/\/?$/, "/")}`), {
       method: "POST",
       headers: {
@@ -134,8 +140,9 @@ export class HttpSourceDesignProvider {
       },
       body: JSON.stringify(body),
     });
-    const value = await response.json().catch(() => undefined) as CircuitSourceSyncResult | undefined;
+    const value = await response.json().catch(() => undefined) as (CircuitSourceSyncResult & { section?: SystemVerilogSection }) | undefined;
     if (!response.ok || !value || typeof value.accepted !== "boolean" || typeof value.source_revision_hash !== "string") {
+      if (preserveUncertainty) throw new Error("Could not confirm the SystemVerilog save from the Spec service.");
       return {
         accepted: false,
         source_revision_hash: body.base_source_revision_hash as string,

@@ -38,6 +38,7 @@ import {
   type CircuitSnapshot,
   type ComponentDefinition,
   type EditLease,
+  type InstanceImplementation,
   type Diagnostic,
   type FsmDraftValue,
   type FsmPoint,
@@ -79,10 +80,11 @@ import { browserRandomUuid } from "./browser-id";
 import { connectionEndpoint, connectionErrorMessage } from "./connection-input";
 import { ActionSettingsPage } from "./ActionSettingsPage";
 import { TimingPanel } from "./TimingPanel";
+import { CircuitSystemVerilogPanel, type SystemVerilogPanelState } from "./CircuitSystemVerilogPanel";
 import { CircuitSidebar, type CircuitPanel } from "./CircuitSidebar";
 import { CircuitPortsPanel } from "./CircuitPortsPanel";
 import { CircuitMenuBar } from "./CircuitMenuBar";
-import { CircuitBoundaryPortDialog, CircuitConfirmationDialog, CircuitReturnToParentDialog, CircuitSvDispositionDialog, CircuitDialogs, FsmTransitionDialog, type CircuitDialogId } from "./CircuitDialogs";
+import { CircuitBoundaryPortDialog, CircuitConfirmationDialog, CircuitImplementationDialog, CircuitReturnToParentDialog, CircuitSvDispositionDialog, CircuitDialogs, FsmTransitionDialog, type CircuitDialogId } from "./CircuitDialogs";
 import { buildCreateAndPlaceOperations, computeNewInstanceGeometry } from "./component-placement";
 import { decideReturnToParentAction, reloadParentSnapshot, type HierarchyParentEntry } from "./hierarchy-navigation";
 import { CatalogProvenance } from "./CatalogProvenance";
@@ -183,6 +185,11 @@ export function App({
   const [svChoice, setSvChoice] = useState<{ openInstanceName?: string; returnToParent?: boolean }>();
   const [returnConfirm, setReturnConfirm] = useState<{ canSave: boolean }>();
   const [navigationAlert, setNavigationAlert] = useState("");
+  const [implementationChoice, setImplementationChoice] = useState<{ instanceId: string; target: InstanceImplementation }>();
+  const [systemVerilog, setSystemVerilog] = useState<SystemVerilogPanelState>();
+  const [parentRefreshNeeded, setParentRefreshNeeded] = useState(false);
+  const activeSvEdit = systemVerilog?.edit;
+  const svDirty = Boolean(activeSvEdit && (systemVerilog?.pending || systemVerilog?.content !== systemVerilog?.target.section?.content));
   const [portDialogOpen, setPortDialogOpen] = useState(false);
   const [portEditor, setPortEditor] = useState<{ key: string; anchor: HTMLElement; documentId: string }>();
   const [sourceBusy, setSourceBusy] = useState(false);
@@ -424,6 +431,7 @@ export function App({
   }, [backend, initial, linkedDocumentId, source, telemetry]);
 
   function newDocument(): void {
+    setParentRefreshNeeded(false);
     setParents([]);
     setReturnConfirm(undefined);
     setNavigationAlert("");
@@ -772,7 +780,7 @@ export function App({
     }
   }
 
-  async function unlock(): Promise<void> {
+  async function unlock(snapshot = currentSnapshotRef.current): Promise<void> {
     if (!snapshot || !backend || lease || acquiringRef.current) return;
     if (draftRef.current || recovering) { setMessage("Download or discard the preserved draft before starting another draft."); return; }
     acquiringRef.current = true;
@@ -804,7 +812,7 @@ export function App({
   }
 
   function confirmTakeover(): void {
-    if (!snapshot || !remoteLease || lease || recovering || draftRef.current) return;
+    if (!snapshot || !remoteLease || lease || recovering || draftRef.current || systemVerilog) return;
     const documentId = snapshot.document.document_id;
     const expectedLeaseId = remoteLease.lease_id;
     setConfirmation({
@@ -845,12 +853,12 @@ export function App({
     });
   }
 
-  async function createInternalDesign(acquire = false): Promise<void> {
-    if (!snapshot || !source?.prepareInternalDesign || !sourceBinding?.capabilities.includes("create-internal-design") || sourceBusy || transitioningRef.current || acquiringRef.current) return;
-    if (acquire && !currentLeaseRef.current) await unlock();
+  async function createInternalDesign(acquire = false, target = snapshot, binding = sourceBinding): Promise<void> {
+    if (!target || !source?.prepareInternalDesign || !binding?.capabilities.includes("create-internal-design") || sourceBusy || transitioningRef.current || acquiringRef.current) return;
+    if (acquire && !currentLeaseRef.current) await unlock(target);
     const activeLease = currentLeaseRef.current;
     const activeSnapshot = currentSnapshotRef.current;
-    if (!activeLease || !activeSnapshot || activeSnapshot.document.document_id !== snapshot.document.document_id) return;
+    if (!activeLease || !activeSnapshot || activeSnapshot.document.document_id !== target.document.document_id) return;
     transitionRequestRef.current ??= operationId("prepare_design");
     creationLeaseRef.current = activeLease.lease_id;
     setSourceBusy(true);
@@ -1642,6 +1650,7 @@ export function App({
       setReturnConfirm(undefined);
       setNavigationAlert("");
       onLaunchChange?.({ kind: "new", document: next.document });
+      setParentRefreshNeeded(false);
       setSourceDescription(`Opened from ${displayName}; permanent changes are saved by downloading a new file.`);
       const warnings = parsed.diagnostics.filter((item) => item.severity === "warning");
       setMessage(
@@ -1685,6 +1694,7 @@ export function App({
     setDocument(next);
     setSnapshot(accepted);
     setSourceBinding(binding);
+    setParentRefreshNeeded(false);
     setLayout(undefined);
     setSelection([]);
     setFsmSelection(undefined);
@@ -1704,10 +1714,165 @@ export function App({
     if (accepted) onLaunchChange?.({ kind: "document", documentId: next.document_id });
   }
 
+  async function refreshSystemVerilogParent(documentId: string): Promise<CircuitSnapshot> {
+    const latest = await source?.reload(documentId);
+    if (!latest?.accepted || !latest.snapshot || !latest.state) {
+      throw new Error(latest?.diagnostics.map(issue => issue.message).join(" ") || "Could not refresh the parent Design.");
+    }
+    currentSnapshotRef.current = latest.snapshot;
+    setSnapshot(latest.snapshot);
+    setSourceBinding(latest.state);
+    setDocument(latest.snapshot.document);
+    setParentRefreshNeeded(false);
+    return latest.snapshot;
+  }
+
+  function leaveSystemVerilog(next: () => void, confirmDiscard = true) {
+    if (sourceBusy || transitioningRef.current) return;
+    const leave = async () => {
+      transitioningRef.current = true;
+      setSourceBusy(true);
+      try {
+        if (activeSvEdit) await backend.releaseLease(activeSvEdit.documentId, activeSvEdit.lease.lease_id).catch(reason => {
+          if (!isLeaseConflict(reason)) throw reason;
+        });
+        if (systemVerilog?.pending) setParentRefreshNeeded(true);
+        setSystemVerilog(undefined);
+      } catch (reason) {
+        setSystemVerilog(current => current && { ...current, error: String(reason) });
+        return;
+      } finally {
+        transitioningRef.current = false;
+        setSourceBusy(false);
+      }
+      next();
+    };
+    if (svDirty && confirmDiscard) {
+      setConfirmation({
+        title: "Discard SystemVerilog changes?",
+        message: systemVerilog?.pending ? "The save may already be in the Spec. Retry Save to Spec to confirm it, or discard this local draft."
+          : "Copy any text you want to keep before discarding this draft.",
+        confirmLabel: "Discard changes",
+        destructive: true,
+        onConfirm: () => { setConfirmation(undefined); void leave(); },
+      });
+    } else void leave();
+  }
+
+  async function beginSystemVerilog(state: SystemVerilogPanelState, parentId: string) {
+    if (!source?.launchChildDesign || !source.saveSystemVerilog || !state.target.can_edit || transitioningRef.current) return;
+    transitioningRef.current = true;
+    setSourceBusy(true);
+    try {
+      const childId = await source.launchChildDesign(parentId, state.instanceId);
+      const childBinding = await source.load(childId);
+      if (!childBinding || childBinding.revision !== state.target.source_revision_hash || !childBinding.interfacePreview
+        || !childBinding.capabilities.includes("create-internal-design")) {
+        throw new Error("The Component changed. Open the latest source before editing.");
+      }
+      const childLease = await backend.acquireLease(childId, clientId);
+      setSystemVerilog({ ...state, error: undefined, edit: { documentId: childId, lease: childLease } });
+    } catch (reason) {
+      if (reason && typeof reason === "object" && "status" in reason && reason.status === 409) setParentRefreshNeeded(true);
+      setSystemVerilog({ ...state, error: reason instanceof Error ? reason.message : String(reason) });
+    } finally {
+      transitioningRef.current = false;
+      setSourceBusy(false);
+    }
+  }
+
+  function cancelSystemVerilog() {
+    if (!systemVerilog || !activeSvEdit) return;
+    const { target, instanceId } = systemVerilog;
+    leaveSystemVerilog(() => {
+      if (target.kind === "systemverilog") setSystemVerilog({ target, instanceId, content: target.section.content });
+    }, false);
+  }
+
+  async function saveSystemVerilog() {
+    if (!systemVerilog || !activeSvEdit || !snapshot || !source?.saveSystemVerilog || sourceBusy || transitioningRef.current || systemVerilog.blocked) return;
+    const request = systemVerilog.pending ?? {
+      request_id: operationId("save_systemverilog"),
+      base_source_revision_hash: systemVerilog.target.source_revision_hash,
+      lease_id: activeSvEdit.lease.lease_id,
+      content: systemVerilog.content,
+    };
+    const parentId = snapshot.document.document_id;
+    transitioningRef.current = true;
+    setSourceBusy(true);
+    setSystemVerilog({ ...systemVerilog, pending: request, error: undefined });
+    try {
+      const result = await source.saveSystemVerilog(activeSvEdit.documentId, request);
+      if (!result.accepted || !result.section) {
+        const blocked = result.diagnostics.some(issue => ["source_read_only", "source_revision_conflict", "systemverilog_unavailable"].includes(issue.code));
+        setSystemVerilog({ ...systemVerilog, pending: undefined, blocked, error: result.diagnostics.map(issue => issue.message).join(" ") || "The Spec service rejected the save." });
+        return;
+      }
+      setSystemVerilog({ instanceId: systemVerilog.instanceId, content: result.section.content,
+        target: { ...systemVerilog.target, kind: "systemverilog", section: result.section, source_revision_hash: result.source_revision_hash } });
+      setMessage("SystemVerilog saved to Spec.");
+      setParentRefreshNeeded(true);
+      try {
+        await refreshSystemVerilogParent(parentId);
+      } catch {
+        setMessage("SystemVerilog saved to Spec. Open latest source to refresh the parent Design.");
+      }
+    } catch (reason) {
+      const blocked = isLeaseConflict(reason);
+      setSystemVerilog({ ...systemVerilog, pending: blocked ? undefined : request, blocked,
+        error: blocked ? "The edit lease ended. Your SystemVerilog draft is preserved." : "Could not confirm the save. Retry Save to Spec." });
+    } finally {
+      transitioningRef.current = false;
+      setSourceBusy(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!activeSvEdit) return;
+    const { documentId, lease: svLease } = activeSvEdit;
+    let active = true;
+    const pause = () => setSystemVerilog(current => current?.edit?.lease.lease_id === svLease.lease_id && !current.pending
+      ? { ...current, blocked: true, error: "Editing access ended. Your SystemVerilog draft is preserved." } : current);
+    const renew = async () => {
+      try {
+        if (source?.checkAccess && !await source.checkAccess(documentId)) {
+          if (active) pause();
+          return;
+        }
+        await backend.renewLease(documentId, svLease.lease_id);
+      } catch (reason) {
+        if (active && isLeaseConflict(reason)) pause();
+      }
+    };
+    const timer = window.setInterval(() => void renew(), 30_000);
+    const release = () => backend.releaseLeaseOnExit?.(documentId, svLease.lease_id);
+    window.addEventListener("pagehide", release);
+    const keepDraft = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
+    if (svDirty) window.addEventListener("beforeunload", keepDraft);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      window.removeEventListener("pagehide", release);
+      window.removeEventListener("beforeunload", keepDraft);
+    };
+  }, [activeSvEdit, backend, source, svDirty]);
+
+  function openLatestSystemVerilog() {
+    if (!snapshot || !systemVerilog) return;
+    const instanceId = systemVerilog.instanceId;
+    leaveSystemVerilog(() => void openSavedComponent(snapshot.document, instanceId, false, "resolve", true));
+  }
+
   function openComponent(instanceId: string): void {
     if (!snapshot || !document || transitioningRef.current || sourceBusy || editingBusy || recovering) return;
     const instance = document.design.instances.find(item => item.id === instanceId);
     if (!instance) return;
+    if (systemVerilog) {
+      if (systemVerilog.instanceId !== instanceId) {
+        leaveSystemVerilog(() => void openSavedComponent(snapshot.document, instanceId));
+      }
+      return;
+    }
     const editing = Boolean(draftRef.current || currentLeaseRef.current);
     const hasUnsavedParentEdits = Boolean(draftRef.current?.dirty || sourceBinding?.pendingInternalDesign || sourceSaveRef.current);
     if (editing && !sourceBinding && hasUnsavedParentEdits) {
@@ -1731,12 +1896,14 @@ export function App({
     void openSavedComponent(snapshot.document, instanceId, editing);
   }
 
-  async function openSavedComponent(parentDocument: CircuitDocument, instanceId: string, releaseUnchangedDraft = false): Promise<void> {
+  async function openSavedComponent(parentDocument: CircuitDocument, instanceId: string, releaseUnchangedDraft = false,
+    destination: "resolve" | "topology" | "interface" = "resolve", refresh = parentRefreshNeeded): Promise<void> {
     const instance = parentDocument.design.instances.find(item => item.id === instanceId);
     if (!instance) return;
     transitioningRef.current = true;
     setSourceBusy(true);
     setNavigationAlert("");
+    let topology: { child: CircuitSnapshot; binding: CircuitSourceState } | undefined;
     try {
       if (releaseUnchangedDraft) {
         await cancel(true);
@@ -1747,6 +1914,34 @@ export function App({
       const parent: HierarchyParentEntry = { documentId: parentDocument.document_id, instanceId, viewport, linked: Boolean(sourceBinding) };
       if (sourceBinding) {
         if (!source?.launchChildDesign) throw new Error("This host cannot open a linked child Design.");
+        const refreshParent = async () => {
+          const latest = await refreshSystemVerilogParent(parent.documentId);
+          if (latest.document.design.instances.find(item => item.id === instanceId)?.component_id !== instance.component_id) {
+            throw new Error("The Instance changed. Select it again in the latest parent Design.");
+          }
+        };
+        if (refresh) await refreshParent();
+        let referenceOnly = false;
+        if (destination === "resolve" && source.resolveInstanceImplementation && source.saveSystemVerilog) {
+          let implementation;
+          try {
+            implementation = await source.resolveInstanceImplementation(parent.documentId, instanceId);
+          } catch (reason) {
+            if (!reason || typeof reason !== "object" || !("status" in reason) || reason.status !== 409 || refresh) throw reason;
+            await refreshParent();
+            implementation = await source.resolveInstanceImplementation(parent.documentId, instanceId);
+          }
+          referenceOnly = implementation.kind === "reference_only";
+          if (implementation.kind === "systemverilog") {
+            setSelection([{ kind: "node", id: instanceId }]);
+            setSystemVerilog({ instanceId, target: implementation, content: implementation.section.content });
+            return;
+          }
+          if (implementation.kind === "unimplemented" && implementation.can_edit) {
+            setImplementationChoice({ instanceId, target: implementation });
+            return;
+          }
+        }
         const childId = await source.launchChildDesign(parent.documentId, instanceId);
         if (childId === parent.documentId || parentsRef.current.some(item => item.documentId === childId)) {
           throw new Error("This internal Design is already open in the current hierarchy.");
@@ -1754,6 +1949,8 @@ export function App({
         const [child, binding] = await Promise.all([backend.get(childId), source.load(childId)]);
         if (!binding) throw new Error("The child Design is unavailable from the Spec.");
         showHierarchyDocument(child.document, child, binding);
+        if (referenceOnly) setMessage("Use Spec Editor to view or edit retained reference SystemVerilog.");
+        if (destination === "topology") topology = { child, binding };
       } else {
         const result = await backend.resolveComponentDesign(parent.documentId, instance.component_id);
         if (result.status !== "available" || !result.document) {
@@ -1770,6 +1967,19 @@ export function App({
       transitioningRef.current = false;
       setSourceBusy(false);
     }
+    if (topology) await createInternalDesign(true, topology.child, topology.binding);
+  }
+
+  function chooseImplementation(choice: "topology" | "systemverilog" | "interface") {
+    if (!snapshot || !implementationChoice) return;
+    const { instanceId, target } = implementationChoice;
+    setImplementationChoice(undefined);
+    if (choice === "systemverilog") {
+      const state = { instanceId, target, content: "" };
+      setSelection([{ kind: "node", id: instanceId }]);
+      setSystemVerilog(state);
+      void beginSystemVerilog(state, snapshot.document.document_id);
+    } else void openSavedComponent(snapshot.document, instanceId, false, choice);
   }
 
   async function navigateToParent(): Promise<void> {
@@ -2176,14 +2386,15 @@ export function App({
     const contextualCycleEdgeId = invocation.target?.kind === "cycle-edge" ? invocation.target.edgeId : selectedCycleEdge?.id;
     const contextualCycleEdge = timing.cycle_edges.find((edge) => edge.id === contextualCycleEdgeId);
     switch (actionId) {
-      case "new-document": return !lease && !draftRef.current && !openingFile;
-      case "open-document": return Boolean(snapshot) && !lease && !draftRef.current && !openingFile;
-      case "save-document": return !sourceConflict && Boolean((canEditCircuit || canEditFsm && editingFsm || (sourceSaveRef.current && (editingFsm || sourceBinding?.writable))) && !sourceBusy && (!sourceBinding || editingFsm || (layout && layoutGraphRef.current === graph)));
-      case "cancel-changes": return Boolean(lease || draftRef.current) && !sourceBusy;
+      case "new-document": return !lease && !sourceBusy && !draftRef.current && !openingFile;
+      case "open-document": return !sourceBusy && Boolean(snapshot) && !lease && !draftRef.current && !openingFile;
+      case "save-document": if (systemVerilog) return svDirty && !systemVerilog.blocked && !sourceBusy;
+        return !sourceConflict && Boolean((canEditCircuit || canEditFsm && editingFsm || (sourceSaveRef.current && (editingFsm || sourceBinding?.writable))) && !sourceBusy && (!sourceBinding || editingFsm || (layout && layoutGraphRef.current === graph)));
+      case "cancel-changes": return Boolean(activeSvEdit || lease || draftRef.current) && !sourceBusy;
       case "download-json":
       case "export-svg":
       case "export-png": return Boolean(snapshot && layout && layoutGraphRef.current === graph) && !lease;
-      case "begin-edit": return Boolean(snapshot) && !lease && !draftRef.current && Boolean(!sourceBinding || sourceBinding.writable || sourceBinding.capabilities.includes("create-internal-design")) && !sourceBusy && !editingBusy;
+      case "begin-edit": return !systemVerilog && !parentRefreshNeeded && Boolean(snapshot) && !lease && !draftRef.current && Boolean(!sourceBinding || sourceBinding.writable || sourceBinding.capabilities.includes("create-internal-design")) && !sourceBusy && !editingBusy;
       case "create-internal-design": return Boolean(lease && source?.prepareInternalDesign && sourceBinding?.capabilities.includes("create-internal-design") && !sourceBinding.pendingInternalDesign && !sourceBusy);
       case "undo": return Boolean((canEditCircuit || canEditFsm) && draftRef.current?.canUndo);
       case "redo": return Boolean((canEditCircuit || canEditFsm) && draftRef.current?.canRedo);
@@ -2191,7 +2402,7 @@ export function App({
       case "open-component-catalog": return Boolean(document);
       case "create-local-component": return Boolean(canEditCircuit && document);
       case "place-instance": return Boolean(canEditCircuit && (document?.components.length || canImportCatalog));
-      case "review-proposals": return proposals.length > 0;
+      case "review-proposals": return !systemVerilog && !parentRefreshNeeded && proposals.length > 0;
       case "open-child-design": return Boolean(snapshot && contextualInstance && (!leaseLost || sourceSaveRef.current)
         && !sourceBusy && !editingBusy && !sourceBinding?.interfacePreview
         && (sourceBinding || (!draftRef.current && !lease)));
@@ -2265,10 +2476,10 @@ export function App({
     const contextualCycleEdgeId = invocation.target?.kind === "cycle-edge" ? invocation.target.edgeId : selectedCycleEdge?.id;
     const contextualCycleEdge = timing.cycle_edges.find((edge) => edge.id === contextualCycleEdgeId);
     switch (actionId) {
-      case "new-document": newDocument(); return true;
-      case "open-document": void openCircuitFile(); return true;
-      case "save-document": void save(); return true;
-      case "cancel-changes": void cancel(); return true;
+      case "new-document": if (systemVerilog) leaveSystemVerilog(newDocument); else newDocument(); return true;
+      case "open-document": if (systemVerilog) leaveSystemVerilog(() => void openCircuitFile()); else void openCircuitFile(); return true;
+      case "save-document": if (systemVerilog) void saveSystemVerilog(); else void save(); return true;
+      case "cancel-changes": if (systemVerilog) void cancelSystemVerilog(); else void cancel(); return true;
       case "download-json": void download("json"); return true;
       case "export-svg": void download("svg"); return true;
       case "export-png": void download("png"); return true;
@@ -2280,7 +2491,7 @@ export function App({
         invocation.target ? selectionItemForTarget(invocation.target) : undefined,
         invocation.source === "context-menu" ? contextRequest?.selection : undefined,
       );
-      case "open-preferences": setActivePage("actions"); return true;
+      case "open-preferences": if (systemVerilog) leaveSystemVerilog(() => setActivePage("actions")); else setActivePage("actions"); return true;
       case "open-component-catalog": setCatalogComponentId(undefined); setDialog("catalog"); return true;
       case "create-local-component":
         setInstancePlacementPoint(invocation.source === "context-menu" && invocation.target?.kind === "canvas" ? invocation.circuitPoint : undefined);
@@ -2397,9 +2608,10 @@ export function App({
   }, [Boolean(editedPort), dialog, portDialogOpen, contextRequest, confirmation, activePage]);
 
   useEffect(() => {
-    if (activePage !== "canvas" || dialog || portDialogOpen || portEditor || fsmTransitionDialog) return;
+    if (activePage !== "canvas" || dialog || portDialogOpen || portEditor || fsmTransitionDialog || confirmation || implementationChoice) return;
     const runShortcut = (event: KeyboardEvent) => {
       const target = event.target;
+      if (target instanceof Element && target.closest(".circuit-sv-editor")) return;
       if (target instanceof HTMLInputElement || target instanceof HTMLSelectElement || target instanceof HTMLTextAreaElement
         || (target instanceof HTMLElement && target.isContentEditable)) return;
       const action = circuitActionDefinitions.find((definition) => definition.id !== "pan-canvas"
@@ -2409,7 +2621,7 @@ export function App({
     };
     window.addEventListener("keydown", runShortcut);
     return () => window.removeEventListener("keydown", runShortcut);
-  }, [actionBindings, activePage, dialog, portDialogOpen, portEditor, fsmTransitionDialog]);
+  }, [actionBindings, activePage, dialog, portDialogOpen, portEditor, fsmTransitionDialog, confirmation, implementationChoice]);
 
   function actionForMouseShortcut(mouse: MouseShortcut): CircuitActionId | undefined {
     return circuitActionDefinitions.find((action) => actionBindings[action.id].mouse === mouse)?.id;
@@ -2444,6 +2656,9 @@ export function App({
   const saveLabel = sourceBinding ? sourceBinding.saveLabel ?? "Save to Spec" : "Save circuit";
   const saveState = sourceBusy ? savingRef.current ? "Saving…" : "Preparing…" : editingBusy ? "Starting editing…"
     : saveError || sourceConflict ? draftRef.current ? "Save failed · Draft preserved" : "Saved · Download failed"
+    : systemVerilog?.blocked ? "SystemVerilog draft preserved"
+    : svDirty ? "Unsaved SystemVerilog"
+    : activeSvEdit ? "Editing SystemVerilog"
     : leaseLost ? "Editing access lost · Draft preserved"
     : sourceBinding?.pendingInternalDesign ? "Unsaved Design"
     : hasChanges ? "Unsaved changes"
@@ -2482,7 +2697,7 @@ export function App({
           : !lease ? "Select Begin editing first."
           : sourceBusy ? "Wait for the current action to finish." : undefined}
         tools={tools}
-        toolsEnabled={Boolean(snapshot) && !lease && !draftRef.current && !recovering}
+        toolsEnabled={Boolean(snapshot) && !systemVerilog && !lease && !draftRef.current && !recovering}
         onRunTool={runTool}
       />
       <div className="document-status" title={sourceBinding ? sourceDescription : `${document?.components.length ?? 0} Components · ${document?.design.instances.length ?? 0} instances · ${document?.design.nets.length ?? 0} nets`}>
@@ -2517,7 +2732,7 @@ export function App({
         ? `Shared preference file · ${preferenceStatus === "loading" ? "loading…" : preferenceStatus === "saving" ? "saving…" : preferenceStatus === "saved" ? "saved" : "save failed"}`
         : sourceConflict ? "Review the save conflict below before saving." : layoutProgress || readableMessage}</span>
       {readableMessage !== message && <details><summary>Technical details</summary><pre>{message}</pre><button type="button" onClick={() => void navigator.clipboard.writeText(message)}>Copy details</button></details>}
-      {!lease && remoteLease && !leaseLost && !draftRef.current && <button disabled={recovering} onClick={confirmTakeover} type="button">{recovering ? "Recovering…" : "Take over editing"}</button>}
+      {!systemVerilog && !lease && remoteLease && !leaseLost && !draftRef.current && <button disabled={recovering} onClick={confirmTakeover} type="button">{recovering ? "Recovering…" : "Take over editing"}</button>}
       {leaseLost && <span className="source-recovery">
         <button onClick={() => { if (document) void downloadCircuitDocument(document); }} type="button">Download Draft JSON</button>
         <button onClick={() => void cancel()} type="button">Discard preserved draft</button>
@@ -2553,14 +2768,20 @@ export function App({
       onPreferencesChange={setPreferences}
       preferences={preferences}
       preferenceStatus={preferenceStatus}
-    /> : <section className={`workspace${inspectorOpen ? " workspace--inspector-open" : ""}`}>
+    /> : <section className={`workspace${systemVerilog ? " workspace--systemverilog-open" : inspectorOpen ? " workspace--inspector-open" : ""}`}>
       <div className="stage">
         <div className="stage-tools">
         <div className="canvas-actions" aria-label="Circuit view controls">
+          {!systemVerilog && parentRefreshNeeded && snapshot && <button type="button" disabled={sourceBusy} onClick={() => {
+            setSourceBusy(true);
+            void refreshSystemVerilogParent(snapshot.document.document_id)
+              .catch(reason => setMessage(String(reason)))
+              .finally(() => setSourceBusy(false));
+          }}>Open latest source</button>}
           {parents.length > 0 && <button type="button" disabled={sourceBusy || editingBusy || recovering}
             onClick={() => void returnToParent()}>Back to parent</button>}
           {canCreateInternalDesign ? <button className="primary" type="button" disabled={!!startDisabledReason} aria-describedby="editing-guidance" onClick={() => void createInternalDesign(true)}>{sourceBusy ? "Preparing…" : "Create circuit topology"}</button>
-            : snapshot && !lease && <button className="primary" type="button" disabled={!!startDisabledReason} aria-describedby="editing-guidance" onClick={() => void unlock()}>{editingBusy ? "Starting…" : "Begin editing"}</button>}
+            : snapshot && !lease && !systemVerilog && <button className="primary" type="button" disabled={!!startDisabledReason} aria-describedby="editing-guidance" onClick={() => void unlock()}>{editingBusy ? "Starting…" : "Begin editing"}</button>}
           {mayCreateFsm && !editingFsm && <button type="button"
             disabled={!isCommandEnabled({ commandId: "create-fsm", source: "toolbar" })}
             onClick={() => executeCircuitAction({ commandId: "create-fsm", source: "toolbar" })}>Create FSM</button>}
@@ -2579,7 +2800,7 @@ export function App({
             <button type="button" disabled={!canEditCircuit || terminals.length < 2} onClick={() => executeCircuitAction({ commandId: "open-connect", source: "menubar" })}>Connect ports</button>
           </>}
           {editingFsm && document?.fsm && lease && <button type="button" aria-label="Add port to FSM" disabled={!canAddFsmPort} onClick={openAddPort}>Add port</button>}
-          <div className="canvas-actions__draft" role="group" aria-label="Draft controls">
+          {!systemVerilog && <div className="canvas-actions__draft" role="group" aria-label="Draft controls">
             {lease && (editingFsm || !sourceBinding?.interfacePreview) && <button type="button" disabled={sourceBusy}
               onClick={() => executeCircuitAction({ commandId: "cancel-changes", source: "toolbar" })}>Cancel changes</button>}
             <button
@@ -2590,15 +2811,15 @@ export function App({
               type="button"
             >{savingRef.current ? "Saving…" : saveLabel}</button>
             <span id="save-destination" className="sr-only">{sourceBinding ? "Save this draft to the linked Spec." : "Commit changes and download the circuit file."}</span>
-          </div>
+          </div>}
           {!editingFsm && <><button className="canvas-actions__view-start" type="button" disabled={!layout} onClick={() => executeCircuitAction({ commandId: "fit-circuit", source: "menubar" })}>Fit circuit</button>
           <button type="button" disabled={!canEditCircuit || !layout || Boolean(layoutProgress)} onClick={() => executeCircuitAction({ commandId: "arrange-all", source: "menubar" })}>Arrange</button>
-          <button type="button" aria-label="Panels" aria-expanded={inspectorOpen} onClick={() => {
+          {!systemVerilog && <button type="button" aria-label="Panels" aria-expanded={inspectorOpen} onClick={() => {
             if (inspectorOpen) closeSidebar();
             else setPreferences(current => ({ ...current, ui: { ...current.ui, inspector_open: true } }));
-          }}>Panels</button></>}
+          }}>Panels</button>}</>}
         </div>
-        {startDisabledReason && !lease && <p className="editing-guidance" id="editing-guidance">{startDisabledReason}</p>}
+        {startDisabledReason && !lease && !systemVerilog && !parentRefreshNeeded && <p className="editing-guidance" id="editing-guidance">{startDisabledReason}</p>}
         {canCreateInternalDesign && !startDisabledReason && <p className="editing-guidance" id="editing-guidance">Create a private Design inside this Component. Use Save to Spec to keep it.</p>}
 
         </div>
@@ -2688,7 +2909,18 @@ export function App({
           {layout && <details className="layout-time"><summary>Layout diagnostics</summary>Grid router · {layout.elapsed_ms} ms</details>}
         </div>}
       </div>
-      {editingFsm ? document?.fsm && document.fsm_interface && <CircuitSidebar open={inspectorOpen}
+      {systemVerilog && snapshot ? <CircuitSystemVerilogPanel state={systemVerilog} busy={sourceBusy}
+        parentRefreshNeeded={parentRefreshNeeded}
+        onChange={content => setSystemVerilog(current => current && { ...current, content })}
+        onBegin={() => void beginSystemVerilog(systemVerilog, snapshot.document.document_id)}
+        onSave={() => void saveSystemVerilog()}
+        onCancel={() => void cancelSystemVerilog()}
+        onClose={() => leaveSystemVerilog(() => {
+          requestAnimationFrame(() => appRef.current?.querySelector<HTMLElement>(`.react-flow__node[data-id="${CSS.escape(systemVerilog.instanceId)}"]`)?.focus({ preventScroll: true }));
+        })}
+        onInterface={() => leaveSystemVerilog(() => void openSavedComponent(snapshot.document, systemVerilog.instanceId, false, "interface"))}
+        onRefresh={openLatestSystemVerilog}
+      /> : editingFsm ? document?.fsm && document.fsm_interface && <CircuitSidebar open={inspectorOpen}
         active={activePanel === "settings" ? "settings" : "inspector"} onSelect={setActivePanel} onClose={closeSidebar}
         inspector={<FsmInspector value={document.fsm} interfaceInfo={document.fsm_interface}
           editable={canEditFsm} onChange={saveFsmDraft} selection={fsmSelection} onSelect={setFsmSelection} />}
@@ -2912,6 +3144,8 @@ export function App({
         }}
       />
     )}
+    {implementationChoice && <CircuitImplementationDialog componentName={implementationChoice.target.component_name}
+      onChoose={chooseImplementation} onCancel={() => setImplementationChoice(undefined)} />}
     {confirmation && <CircuitConfirmationDialog
       confirmLabel={confirmation.confirmLabel}
       destructive={confirmation.destructive}

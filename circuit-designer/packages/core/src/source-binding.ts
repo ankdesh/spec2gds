@@ -32,6 +32,48 @@ export interface CircuitSourceBindingV1 {
   message?: string;
 }
 
+export interface SystemVerilogSection {
+  section_id: string;
+  content: string;
+}
+
+export type InstanceImplementation = {
+  component_id: string;
+  component_name: string;
+  source_revision_hash: string;
+  can_edit: boolean;
+} & (
+  | { kind: "systemverilog"; section: SystemVerilogSection }
+  | { kind: "internal_design" | "fsm" | "unimplemented" | "reference_only"; section?: never }
+);
+
+export interface SystemVerilogSave {
+  request_id: string;
+  base_source_revision_hash: string;
+  lease_id: string;
+  content: string;
+}
+
+export interface SystemVerilogSaveResult {
+  accepted: boolean;
+  source_revision_hash: string;
+  diagnostics: Diagnostic[];
+  section?: SystemVerilogSection;
+}
+
+export function isSystemVerilogSection(value: unknown): value is SystemVerilogSection {
+  return isRecord(value) && typeof value.section_id === "string" && typeof value.content === "string";
+}
+
+export function isInstanceImplementation(value: unknown): value is InstanceImplementation {
+  if (!isRecord(value) || typeof value.component_id !== "string"
+    || typeof value.component_name !== "string" || typeof value.source_revision_hash !== "string"
+    || typeof value.can_edit !== "boolean") return false;
+  return value.kind === "systemverilog" ? isSystemVerilogSection(value.section)
+    : ["internal_design", "fsm", "unimplemented", "reference_only"].includes(String(value.kind))
+      && value.section === undefined;
+}
+
 /** Provider response shared by source resolve, preview, and commit callbacks. */
 export interface CircuitSourceSyncResult {
   accepted: boolean;

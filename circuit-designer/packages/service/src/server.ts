@@ -11,6 +11,11 @@ import {
   assistantCircuitOperationSchema,
   createEmptyCircuitDocument,
   isCircuitSourceBindingV1,
+  isInstanceImplementation,
+  isSystemVerilogSection,
+  type SystemVerilogSaveResult,
+  type CircuitSourceSyncResult,
+  type SystemVerilogSection,
   validateContractDefinition,
   type CircuitChangeResult,
   type CircuitDesignerBackend,
@@ -66,6 +71,8 @@ export class CircuitDesignerService {
   private readonly sourceBindings = new Map<string, StoredSourceBinding>();
   private readonly pendingSourceBindings = new Map<string, StoredSourceBinding>();
   private readonly sourceResults = new Map<string, CircuitSourceSyncResponse>();
+  private readonly systemVerilogResults = new Map<string, { fingerprint: string; result: SystemVerilogSaveResult }>();
+  private readonly pendingSystemVerilog = new Map<string, { fingerprint: string; result: CircuitSourceSyncResult & { section?: SystemVerilogSection } }>();
   private readonly internalDesignResults = new Map<string, CircuitSourceSyncResponse>();
   private readonly documentWrites = new Map<string, Promise<void>>();
 
@@ -340,25 +347,34 @@ export class CircuitDesignerService {
           return this.jsonResponse(response, 200, body.binding);
         }
       }
-      if (method === "POST" && tail[0] === "source" && tail[1] === "child-design") {
+      if (method === "POST" && tail[0] === "source" && (tail[1] === "child-design" || tail[1] === "instance-implementation")) {
         const { instance_id: instanceId } = await this.json(request) as { instance_id?: unknown };
         const parent = await this.backend.get(documentId);
         if (typeof instanceId !== "string" || !parent.document.design.instances.some(item => item.id === instanceId)) {
           return this.error(response, 404, "not_found", "This instance is unavailable in the bound Design.");
         }
         const stored = this.sourceBinding(documentId);
-        const launched = await stored.provider.launchChildDesign(stored.binding, instanceId);
+        const launched = await stored.provider.resolveInstance(stored.binding, instanceId, tail[1]);
         const result = await launched.json().catch(() => undefined);
         if (!launched.ok) {
           const detail = typeof result?.detail === "string" ? result.detail
-            : result?.detail?.message ?? "Could not open the internal Design.";
+            : result?.detail?.message ?? "Could not open the Component.";
           return this.error(response, launched.status, "provider_failed", detail);
+        }
+        if (tail[1] === "instance-implementation") {
+          if (!isInstanceImplementation(result)) throw new CircuitBackendError("provider_failed", "The Spec service did not return a Component implementation.");
+          response.setHeader("Cache-Control", "no-store");
+          return this.jsonResponse(response, 200, result);
         }
         if (typeof result?.document_id !== "string" || !this.sourceBindings.has(result.document_id)
           || this.sourceBindings.get(result.document_id)?.binding.source_owner_document_key !== stored.binding.source_owner_document_key) {
           throw new CircuitBackendError("provider_failed", "The Spec service did not return a linked child Design.");
         }
         return this.jsonResponse(response, 200, { document_id: result.document_id });
+      }
+      if (method === "POST" && tail[0] === "source" && tail[1] === "systemverilog") {
+        response.setHeader("Cache-Control", "no-store");
+        return await this.saveSystemVerilog(response, documentId, await this.json(request, 2 * 1024 * 1024));
       }
       if (method === "POST" && tail[0] === "source" && tail[1] === "renew") {
         const stored = this.sourceBindings.get(documentId);
@@ -578,6 +594,57 @@ export class CircuitDesignerService {
     const responseBody = { ...result, binding: stored.binding, snapshot: replaced.snapshot };
     this.sourceResults.set(replayKey, responseBody);
     return this.jsonResponse(response, 200, responseBody);
+  }
+
+  private async saveSystemVerilog(response: ServerResponse, documentId: string, input: unknown): Promise<void> {
+    const body = input as Record<string, unknown> | null;
+    if (!body || typeof body.request_id !== "string" || !body.request_id
+      || typeof body.lease_id !== "string" || typeof body.base_source_revision_hash !== "string"
+      || typeof body.content !== "string") {
+      throw new CircuitBackendError("validation_failed", "A request ID, source revision, edit lease, and SystemVerilog body are required.");
+    }
+    const stored = this.sourceBinding(documentId);
+    const key = `${stored.binding.binding_id}:${body.request_id}`;
+    const fingerprint = createHash("sha256").update(JSON.stringify([body.lease_id, body.base_source_revision_hash, body.content])).digest("hex");
+    const replay = this.systemVerilogResults.get(key);
+    if (replay) {
+      if (replay.fingerprint !== fingerprint) throw new CircuitBackendError("validation_failed", "Use a new request ID for changed SystemVerilog.");
+      return this.jsonResponse(response, 200, replay.result);
+    }
+    if (stored.binding.source_entity.entity_kind !== "component" || stored.binding.editable_design_id) {
+      throw new CircuitBackendError("validation_failed", "Select a Component that can use implementation SystemVerilog.");
+    }
+    const pending = this.pendingSystemVerilog.get(key);
+    if (pending && pending.fingerprint !== fingerprint) throw new CircuitBackendError("validation_failed", "Use a new request ID for changed SystemVerilog.");
+    const currentLease = await this.backend.getLease(documentId);
+    if ((!pending && currentLease?.lease_id !== body.lease_id) || (pending && currentLease && currentLease.lease_id !== body.lease_id)) {
+      throw new CircuitBackendError("lock_conflict", "The edit lease is missing or expired.");
+    }
+    const result = pending?.result ?? await stored.provider.saveSystemVerilog({
+      request_id: body.request_id, base_source_revision_hash: body.base_source_revision_hash, content: body.content,
+    });
+    const { accepted, source_revision_hash, diagnostics, section } = result;
+    if (!accepted) return this.jsonResponse(response, 200, { accepted, source_revision_hash, diagnostics });
+    if (!isSystemVerilogSection(section) || result.document?.document_id !== documentId || !result.binding) {
+      throw new CircuitBackendError("provider_failed", "Could not confirm the saved SystemVerilog section.");
+    }
+    const binding = this.returnedSourceBinding(stored, result.binding);
+    const receipt = { accepted, source_revision_hash, diagnostics, section };
+    this.pendingSystemVerilog.set(key, { fingerprint, result });
+    const before = await this.backend.get(documentId);
+    if ((await this.backend.getLease(documentId))?.lease_id === body.lease_id) await this.backend.releaseLease(documentId, body.lease_id);
+    this.emit(documentId, "lock.changed");
+    if (JSON.stringify(before.document) !== JSON.stringify(result.document)) {
+      const refreshed = await this.backend.replace(documentId, result.document, before.revision, `systemverilog:${body.request_id}`);
+      if (refreshed.status !== "accepted" || !refreshed.snapshot) {
+        throw new CircuitBackendError("provider_failed", "SystemVerilog was saved, but the Circuit session could not refresh. Retry Save to Spec.", refreshed.diagnostics);
+      }
+      this.emit(documentId, "document.changed", refreshed.snapshot.revision);
+    }
+    stored.binding = { ...binding, base_source_revision_hash: source_revision_hash };
+    this.systemVerilogResults.set(key, { fingerprint, result: receipt });
+    this.pendingSystemVerilog.delete(key);
+    return this.jsonResponse(response, 200, receipt);
   }
 
   private async sourceReload(response: ServerResponse, documentId: string): Promise<void> {
