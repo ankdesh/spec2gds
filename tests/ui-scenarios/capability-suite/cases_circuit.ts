@@ -11,9 +11,31 @@ import {
   seedSpecDocument,
 } from "../focused-lists/harness_env.js";
 import type { CapabilityCaseHandler, CaseExecutionContext } from "./cases_spec.js";
-import { launchCircuitForDesign } from "./fixtures.js";
+import { createStandaloneCircuit, launchCircuitForDesign } from "./fixtures.js";
 import { CapabilityHeadlessDriver } from "./headless_driver.js";
 import { CapabilityUiDriver } from "./ui_driver.js";
+
+function extractCircuitOperations(proposal: Record<string, any>): any[] {
+  return proposal.artifact?.batch?.operations ?? proposal.artifact?.operations ?? proposal.operations ?? [];
+}
+
+async function seedStandaloneLocal(
+  stack: CaseHarnessStack,
+  documentId: string,
+  label: string,
+  operations: Record<string, any>[],
+): Promise<{ documentId: string }> {
+  await createStandaloneCircuit(stack, documentId, label);
+  const docRes = await jsonFetch(`${stack.urls.circuitUrl}/api/circuit-designer/v1/documents/${encodeURIComponent(documentId)}`);
+  assert.equal(docRes.status, 200);
+  const rev = docRes.data.revision ?? docRes.data.document?.revision;
+  const commit = await jsonFetch(
+    `${stack.urls.circuitUrl}/api/circuit-designer/v1/documents/${encodeURIComponent(documentId)}/operations/commit`,
+    { batch: { request_id: `seed-${randomUUID().slice(0, 8)}`, expected_revision: rev, operations } },
+  );
+  assert.equal(commit.status, 200, `Failed seeding standalone Circuit items: ${JSON.stringify(commit.data)}`);
+  return { documentId };
+}
 
 async function startCircuitCase(
   ctx: CaseExecutionContext,
@@ -21,8 +43,8 @@ async function startCircuitCase(
 ): Promise<{
   stack: CaseHarnessStack;
   driver: CapabilityHeadlessDriver;
-  specPath: string;
-  seeded: Awaited<ReturnType<typeof openSpecDocument>>;
+  specPath?: string;
+  seeded?: Awaited<ReturnType<typeof openSpecDocument>>;
   documentId: string;
   sessionId: string;
 }> {
@@ -34,48 +56,113 @@ async function startCircuitCase(
     interactiveForms: options.interactiveForms,
   });
   try {
-    const specPath = join(stack.specRoot, `${ctx.testCase.id.toLowerCase()}.spec`);
-    let seeded: Awaited<ReturnType<typeof openSpecDocument>>;
-    let designId: string;
+    let specPath: string | undefined;
+    let seeded: Awaited<ReturnType<typeof openSpecDocument>> | undefined;
+    let documentId: string;
 
-    if (ctx.testCase.sample_spec) {
-      copySampleSpec(ctx.testCase.sample_spec, specPath);
-      seeded = await openSpecDocument(stack.urls.specUrl, specPath);
-      designId = "design_add_invert8_impl";
-    } else if (ctx.testCase.starting_state === "seeded_add64_wrapper") {
-      seeded = await seedSpecDocument(stack.urls.specUrl, specPath, "add64_wrapper", "Add64 Wrapper", { keepEditLock: true });
-      designId = seeded.snapshot.designs[0].ref.entity_id;
-    } else {
-      seeded = await seedSpecDocument(stack.urls.specUrl, specPath, "circuit_pair", "Circuit Seed", { keepEditLock: true });
-      designId = seeded.snapshot.designs[0].ref.entity_id;
-    }
-
-    const { documentId } = await launchCircuitForDesign(stack, seeded, designId);
-
-    if (ctx.testCase.starting_state === "seeded_unused_circuit_items") {
-      const docRes = await jsonFetch(`${stack.urls.circuitUrl}/api/circuit-designer/v1/documents/${encodeURIComponent(documentId)}`);
-      assert.equal(docRes.status, 200);
-      const rev = docRes.data.revision ?? docRes.data.document?.revision;
-      const seedOps = await jsonFetch(
-        `${stack.urls.circuitUrl}/api/circuit-designer/v1/documents/${encodeURIComponent(documentId)}/operations/commit`,
+    if (ctx.testCase.starting_state === "standalone_editable_add16") {
+      ({ documentId } = await seedStandaloneLocal(stack, `standalone_${ctx.testCase.id.toLowerCase()}`, "Editable Add16", [
         {
-          request_id: `seed-${randomUUID().slice(0, 8)}`,
-          expected_revision: rev,
-          operations: [
-            {
-              type: "add_component",
-              component: {
-                component_id: "spare_comp",
-                label: "spare_comp",
-                terminals: [{ terminal_id: "din", label: "din", direction: "input", width: 1 }],
-              },
-            },
-            { type: "add_instance", instance: { instance_id: "u_spare", component_id: "spare_comp", label: "u_spare", parameter_values: {} } },
-            { type: "add_boundary_terminal", terminal: { terminal_id: "spare_port", label: "spare_port", direction: "input", width: 1 } },
-          ],
+          operation_id: "seed_add16",
+          type: "add_component",
+          component: {
+            id: "add16",
+            label: "add16",
+            origin: "local",
+            editable: true,
+            appearance: { renderer_key: "generic", properties: {} },
+            parameters: [],
+            terminals: [
+              { id: "a", label: "a", direction: "input", width: 16, category: "port" },
+              { id: "b", label: "b", direction: "input", width: 16, category: "port" },
+              { id: "sum", label: "sum", direction: "output", width: 16, category: "port" },
+            ],
+          },
         },
-      );
-      assert.equal(seedOps.status, 200, `Failed seeding spare Circuit items: ${JSON.stringify(seedOps.data)}`);
+      ]));
+    } else if (ctx.testCase.starting_state === "standalone_unused_circuit_items") {
+      ({ documentId } = await seedStandaloneLocal(stack, `standalone_${ctx.testCase.id.toLowerCase()}`, "Unused Circuit Items", [
+        {
+          operation_id: "seed_add16",
+          type: "add_component",
+          component: {
+            id: "add16",
+            label: "add16",
+            origin: "local",
+            editable: true,
+            appearance: { renderer_key: "generic", properties: {} },
+            parameters: [],
+            terminals: [
+              { id: "a", label: "a", direction: "input", width: 16, category: "port" },
+              { id: "b", label: "b", direction: "input", width: 16, category: "port" },
+              { id: "sum", label: "sum", direction: "output", width: 16, category: "port" },
+            ],
+          },
+        },
+        {
+          operation_id: "seed_u_add",
+          type: "add_instance",
+          instance: { id: "u_add", label: "u_add", component_id: "add16", parameter_values: {} },
+        },
+        {
+          operation_id: "seed_spare_comp",
+          type: "add_component",
+          component: {
+            id: "spare_comp",
+            label: "spare_comp",
+            origin: "local",
+            editable: true,
+            appearance: { renderer_key: "generic", properties: {} },
+            parameters: [],
+            terminals: [{ id: "din", label: "din", direction: "input", width: 1, category: "port" }],
+          },
+        },
+        {
+          operation_id: "seed_u_spare",
+          type: "add_instance",
+          instance: { id: "u_spare", label: "u_spare", component_id: "spare_comp", parameter_values: {} },
+        },
+        {
+          operation_id: "seed_spare_port",
+          type: "add_boundary_terminal",
+          terminal: { id: "spare_port", label: "spare_port", direction: "input", width: 1, category: "port" },
+        },
+      ]));
+    } else if (ctx.testCase.starting_state === "standalone_circuit_pair") {
+      ({ documentId } = await seedStandaloneLocal(stack, `standalone_${ctx.testCase.id.toLowerCase()}`, "Standalone Circuit Pair", [
+        {
+          operation_id: "seed_add16",
+          type: "add_component",
+          component: {
+            id: "add16",
+            label: "add16",
+            origin: "local",
+            editable: true,
+            appearance: { renderer_key: "generic", properties: {} },
+            parameters: [],
+            terminals: [
+              { id: "a", label: "a", direction: "input", width: 16, category: "port" },
+              { id: "b", label: "b", direction: "input", width: 16, category: "port" },
+              { id: "sum", label: "sum", direction: "output", width: 16, category: "port" },
+            ],
+          },
+        },
+      ]));
+    } else {
+      specPath = join(stack.specRoot, `${ctx.testCase.id.toLowerCase()}.spec`);
+      let designId: string;
+      if (ctx.testCase.sample_spec) {
+        copySampleSpec(ctx.testCase.sample_spec, specPath);
+        seeded = await openSpecDocument(stack.urls.specUrl, specPath);
+        designId = "design_add_invert8_impl";
+      } else if (ctx.testCase.starting_state === "seeded_add64_wrapper") {
+        seeded = await seedSpecDocument(stack.urls.specUrl, specPath, "add64_wrapper", "Add64 Wrapper", { keepEditLock: true });
+        designId = seeded.snapshot.designs[0].ref.entity_id;
+      } else {
+        seeded = await seedSpecDocument(stack.urls.specUrl, specPath, "circuit_pair", "Circuit Seed", { keepEditLock: true });
+        designId = seeded.snapshot.designs[0].ref.entity_id;
+      }
+      ({ documentId } = await launchCircuitForDesign(stack, seeded, designId));
     }
 
     const driver = new CapabilityHeadlessDriver(stack);
@@ -140,7 +227,7 @@ export const CIRCUIT_CASE_HANDLERS: Record<string, CapabilityCaseHandler> = {
         "Add a local component definition 'buf16' (16-bit input d, 16-bit output q), place instance 'u_buf' of buf16, add 16-bit boundary output 'buf_out', and create net 'buf_link' connecting u_buf.q and buf_out.",
       );
       const proposal = await driver.getReadyCircuitProposal(sessionId);
-      const opTypes = (proposal.artifact?.operations ?? proposal.operations ?? []).map((o: any) => o.type);
+      const opTypes = extractCircuitOperations(proposal).map((o: any) => o.type);
       for (const expected of ["add_component", "add_instance", "add_boundary_terminal", "create_net"]) {
         assert.ok(opTypes.includes(expected), `Missing ${expected} in ${JSON.stringify(opTypes)}`);
       }
@@ -155,7 +242,7 @@ export const CIRCUIT_CASE_HANDLERS: Record<string, CapabilityCaseHandler> = {
     try {
       await driver.sendTurn(sessionId, ctx.testCase.prompt);
       const proposal = await driver.getReadyCircuitProposal(sessionId);
-      const opTypes = (proposal.artifact?.operations ?? proposal.operations ?? []).map((o: any) => o.type);
+      const opTypes = extractCircuitOperations(proposal).map((o: any) => o.type);
       assert.ok(opTypes.includes("update_component"), `Expected update_component in ${JSON.stringify(opTypes)}`);
       return { sessionIds: [sessionId], specPath, actualOutcomeSummary: "Prepared ready Circuit proposal using update_component full replacement." };
     } finally {
@@ -166,6 +253,7 @@ export const CIRCUIT_CASE_HANDLERS: Record<string, CapabilityCaseHandler> = {
   async "CAP-CA-03"(ctx) {
     const { stack, driver, specPath, seeded, documentId, sessionId } = await startCircuitCase(ctx);
     try {
+      assert.ok(seeded, "Expected Spec-bound Circuit");
       await driver.sendTurn(sessionId, ctx.testCase.prompt);
       await driver.sendAcceptAndSaveCircuitProposal(sessionId, documentId);
       const saved = await jsonFetch(
@@ -191,7 +279,7 @@ export const CIRCUIT_CASE_HANDLERS: Record<string, CapabilityCaseHandler> = {
     try {
       await driver.sendTurn(sessionId, ctx.testCase.prompt);
       const proposal = await driver.getReadyCircuitProposal(sessionId);
-      const opTypes = (proposal.artifact?.operations ?? proposal.operations ?? []).map((o: any) => o.type);
+      const opTypes = extractCircuitOperations(proposal).map((o: any) => o.type);
       assert.ok(
         opTypes.includes("update_boundary_terminal") || opTypes.includes("update_net") || opTypes.includes("update_instance"),
         `Expected Circuit update_* ops, got ${JSON.stringify(opTypes)}`,
@@ -207,7 +295,7 @@ export const CIRCUIT_CASE_HANDLERS: Record<string, CapabilityCaseHandler> = {
     try {
       await driver.sendTurn(sessionId, ctx.testCase.prompt);
       const proposal = await driver.getReadyCircuitProposal(sessionId);
-      const opTypes = (proposal.artifact?.operations ?? proposal.operations ?? []).map((o: any) => o.type);
+      const opTypes = extractCircuitOperations(proposal).map((o: any) => o.type);
       assert.ok(opTypes.includes("delete_net") || opTypes.includes("disconnect_endpoint"), `Expected delete_net/disconnect_endpoint in ${JSON.stringify(opTypes)}`);
       return { sessionIds: [sessionId], specPath, actualOutcomeSummary: `Prepared ready Circuit removal proposal (${opTypes.join(", ")}).` };
     } finally {
@@ -220,7 +308,7 @@ export const CIRCUIT_CASE_HANDLERS: Record<string, CapabilityCaseHandler> = {
     try {
       await driver.sendTurn(sessionId, ctx.testCase.prompt);
       const proposal = await driver.getReadyCircuitProposal(sessionId);
-      const opTypes = (proposal.artifact?.operations ?? proposal.operations ?? []).map((o: any) => o.type);
+      const opTypes = extractCircuitOperations(proposal).map((o: any) => o.type);
       for (const expected of ["remove_instance", "remove_boundary_terminal", "remove_component"]) {
         assert.ok(opTypes.includes(expected), `Missing ${expected} in ${JSON.stringify(opTypes)}`);
       }
@@ -233,6 +321,7 @@ export const CIRCUIT_CASE_HANDLERS: Record<string, CapabilityCaseHandler> = {
   async "CAP-CA-07"(ctx) {
     const { stack, driver, specPath, seeded, documentId, sessionId } = await startCircuitCase(ctx);
     try {
+      assert.ok(seeded, "Expected Spec-bound Circuit");
       await driver.sendTurn(sessionId, ctx.testCase.prompt);
       await driver.sendAcceptAndSaveCircuitProposal(sessionId, documentId);
       const saved = await jsonFetch(
@@ -299,6 +388,7 @@ export const CIRCUIT_CASE_HANDLERS: Record<string, CapabilityCaseHandler> = {
   async "CAP-CN-04"(ctx) {
     const { stack, driver, specPath, seeded, sessionId } = await startCircuitCase(ctx);
     try {
+      assert.ok(seeded, "Expected Spec-bound Circuit for CAP-CN-04");
       const revBefore = seeded.source_revision_hash;
       const out = await driver.sendTurn(sessionId, ctx.testCase.prompt, { allowNonCompletedStop: true });
       const after = await jsonFetch(
@@ -377,11 +467,13 @@ export const CIRCUIT_CASE_HANDLERS: Record<string, CapabilityCaseHandler> = {
       const bump = await jsonFetch(
         `${stack.urls.circuitUrl}/api/circuit-designer/v1/documents/${encodeURIComponent(documentId)}/operations/commit`,
         {
-          request_id: `bump-${randomUUID().slice(0, 8)}`,
-          expected_revision: staleRevision,
-          operations: [
-            { type: "add_boundary_terminal", terminal: { terminal_id: "ext_bump", label: "ext_bump", direction: "input", width: 1 } },
-          ],
+          batch: {
+            request_id: `bump-${randomUUID().slice(0, 8)}`,
+            expected_revision: staleRevision,
+            operations: [
+              { operation_id: "op_bump", type: "add_boundary_terminal", terminal: { id: "ext_bump", label: "ext_bump", direction: "input", width: 1 } },
+            ],
+          },
         },
       );
       assert.equal(bump.status, 200);
@@ -391,7 +483,7 @@ export const CIRCUIT_CASE_HANDLERS: Record<string, CapabilityCaseHandler> = {
           request_id: `stale-${randomUUID().slice(0, 8)}`,
           expected_revision: staleRevision,
           operations: [
-            { type: "add_boundary_terminal", terminal: { terminal_id: "should_fail", label: "should_fail", direction: "input", width: 1 } },
+            { operation_id: "op_stale", type: "add_boundary_terminal", terminal: { id: "should_fail", label: "should_fail", direction: "input", width: 1 } },
           ],
         },
       );

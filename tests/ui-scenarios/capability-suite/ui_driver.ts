@@ -200,6 +200,8 @@ export class CapabilityUiDriver {
   }
 
   async fillAndSubmitClarification(page: Page, answers: readonly string[]): Promise<void> {
+    const anyCard = page.locator('[data-s2g-required-input="pending"], [data-question-key]').first();
+    await anyCard.waitFor({ state: "visible", timeout: READY_TIMEOUT_MS });
     const reqInput = page.locator('[data-s2g-required-input="pending"]');
     if ((await reqInput.count()) > 0) {
       const inputs = reqInput.locator("input, textarea, select");

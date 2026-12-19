@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import math
 import typing
@@ -184,6 +185,48 @@ def delete_design_layout(package: typing.Any, design_id: str) -> None:
                 item for item in package.manifest.annotation_schemas if item.namespace != LAYOUT_NAMESPACE
             ]
         })
+
+
+def prune_design_layout(
+    package: typing.Any,
+    design: EntityRef,
+    *,
+    instance_name: str | None = None,
+    connection_name: str | None = None,
+) -> None:
+    """Prune layout entries referencing a deleted instance or connection."""
+    data = package.files.get(layout_path(design.entity_id))
+    if data is None:
+        return
+    layout = DesignCircuitLayoutV1.model_validate_json(data)
+    updates: dict[str, typing.Any] = {}
+    if instance_name is not None:
+        port_prefix = f"instance:{instance_name}/port:"
+        inst_label = f"instance:{instance_name}"
+        updates["instance_geometry"] = {k: v for k, v in layout.instance_geometry.items() if k != instance_name}
+        updates["terminal_placements"] = {
+            k: v for k, v in layout.terminal_placements.items() if not k.startswith(port_prefix)
+        }
+        updates["label_geometry"] = {
+            k: v
+            for k, v in (updates.get("label_geometry", layout.label_geometry)).items()
+            if k != inst_label and not k.startswith(port_prefix)
+        }
+        routes = copy.deepcopy(layout.net_routes)
+        for route in routes.values():
+            for vertex in route.get("vertices", []):
+                tid = vertex.get("terminal_id")
+                if isinstance(tid, str) and tid.startswith(port_prefix):
+                    vertex.pop("terminal_id", None)
+        updates["net_routes"] = routes
+    if connection_name is not None:
+        net_label = f"net:{connection_name}"
+        current_routes = updates.get("net_routes", layout.net_routes)
+        updates["net_routes"] = {k: v for k, v in current_routes.items() if k != connection_name}
+        current_labels = updates.get("label_geometry", layout.label_geometry)
+        updates["label_geometry"] = {k: v for k, v in current_labels.items() if k != net_label}
+    if updates:
+        upsert_design_layout(package, layout.model_copy(update=updates))
 
 
 def validate_layout_annotations(manifest: typing.Any, files: typing.Mapping[str, bytes]) -> None:

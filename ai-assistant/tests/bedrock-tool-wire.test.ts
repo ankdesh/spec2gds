@@ -118,6 +118,23 @@ test("Circuit operation arrays recover only complete, uniquely identified object
   assert.deepEqual(await dispatch(circuit, incomplete), incomplete);
 });
 
+test("Bedrock never truncates malformed operation arrays or discards conflicting IDs", async () => {
+  const malformed = '[{"type":"add_instance","operation_id":"a"}],{"type":"add_instance","operation_id":"b"}]';
+  assert.deepEqual(await dispatch(circuit, { operations: malformed }), { operations: malformed });
+  const conflicting = { type: "create_net", id: "first", operation_id: "second" };
+  const result = await dispatch(circuit, { supported: false, operations: [conflicting] });
+  assert.deepEqual(result.operations, [conflicting]);
+});
+
+test("Bedrock preserves unsupported Design fields for schema validation", async () => {
+  const operation = {
+    type: "create_entity", kind: "design", name: "top",
+    description: "Keep this description", parameters: [{ name: "WIDTH", value: "8" }],
+  };
+  const result = await dispatch(directFlow, { operations: [operation] });
+  assert.deepEqual(result.operations, [operation]);
+});
+
 test("a missing architecture array delimiter can be recovered when every named interface is present", async () => {
   const properties = { components: { type: "array" }, interfaces: { type: "array" } };
   const tool = { ...flow, parameters: { properties: { value: { type: "object", properties } } } };

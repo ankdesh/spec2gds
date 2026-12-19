@@ -74,17 +74,88 @@ function completeInterfaceList(text: string, components: unknown): unknown[] | u
 }
 
 function circuitOperationList(text: string): unknown[] | undefined {
+  const repaired = repairOperationArray(text);
+  if (!repaired) return undefined;
   const complete = jsonArray(text);
   if (complete) return complete;
-  const list = finishRecordList(text);
-  if (!list) return undefined;
   const ids = new Set<string>();
-  for (const item of list) {
-    if (!isRecord(item) || typeof item.type !== "string" || typeof item.operation_id !== "string"
-      || !item.operation_id || ids.has(item.operation_id)) return undefined;
-    ids.add(item.operation_id);
+  for (const item of repaired) {
+    const opId = isRecord(item) ? (typeof item.operation_id === "string" ? item.operation_id : typeof item.id === "string" ? item.id : undefined) : undefined;
+    if (!isRecord(item) || typeof item.type !== "string" || !opId || ids.has(opId)) return undefined;
+    ids.add(opId);
   }
-  return list;
+  return repaired;
+}
+
+/** Accept complete arrays or a single missing closing bracket without dropping content. */
+function repairOperationArray(text: string): unknown[] | undefined {
+  return jsonArray(text) ?? finishRecordList(text);
+}
+
+/** Trim accidental leading/trailing whitespace on keys emitted by Bedrock models. */
+function trimObjectKeys(value: unknown): boolean {
+  if (Array.isArray(value)) {
+    let changed = false;
+    for (const item of value) if (trimObjectKeys(item)) changed = true;
+    return changed;
+  }
+  if (!isRecord(value)) return false;
+  let changed = false;
+  for (const key of Object.keys(value)) {
+    const trimmed = key.trim();
+    const targetKey = trimmed && trimmed !== "__proto__" && trimmed !== key && !Object.hasOwn(value, trimmed) ? trimmed : key;
+    if (targetKey !== key) {
+      value[targetKey] = value[key];
+      delete value[key];
+      changed = true;
+    }
+    if (trimObjectKeys(value[targetKey])) changed = true;
+  }
+  return changed;
+}
+
+function specDraftWireFields(value: Record<string, unknown>, schema: unknown): boolean {
+  let changed = false;
+  const fields = properties(schema);
+  if (fields.assumptions && isRecord(fields.assumptions) && fields.assumptions.type === "array" && typeof value.assumptions === "string") {
+    const decoded = assumptionsList(value.assumptions);
+    if (decoded !== undefined) { value.assumptions = decoded; changed = true; }
+  }
+  if (fields.operations && !Object.hasOwn(value, "supported") && typeof value.status === "string") {
+    const normalizedStatus = value.status.trim().toLowerCase();
+    if (normalizedStatus === "supported" || normalizedStatus === "unsupported") {
+      value.supported = normalizedStatus === "supported";
+      delete value.status;
+      changed = true;
+    }
+  }
+  if (fields.operations && value.supported === true && value.unsupported_reason === "") {
+    value.unsupported_reason = null;
+    changed = true;
+  }
+  if (fields.title && value.supported === true && (typeof value.title !== "string" || !value.title.trim())
+    && typeof value.summary === "string" && value.summary.trim()) {
+    value.title = value.summary.trim().slice(0, 120);
+    changed = true;
+  }
+  if (Array.isArray(value.operations)) {
+    for (const op of value.operations) {
+      if (!isRecord(op)) continue;
+      if (typeof op.type !== "string") {
+        if (typeof op.op === "string" && op.op.trim()) {
+          op.type = op.op;
+          delete op.op;
+          changed = true;
+        } else if (typeof op.kind === "string" && /^(?:create_entity|set_entity_metadata|upsert_|delete_|set_internal_design|set_narrative_entity_links|reorder_)/.test(op.kind)) {
+          op.type = op.kind;
+          delete op.kind;
+          changed = true;
+        }
+      }
+
+    }
+  }
+  return changed;
 }
 
 function architectureWireFields(value: Record<string, unknown>, schema: unknown): boolean {
@@ -154,6 +225,12 @@ function circuitWireFields(value: Record<string, unknown>, schema: unknown): boo
   const preceding = new Set<string>();
   for (const operation of value.operations) {
     if (!isRecord(operation)) continue;
+    // Bedrock models frequently emit "id" instead of or alongside "operation_id" on Circuit operations.
+    if (typeof operation.id === "string" && (operation.operation_id === undefined || operation.operation_id === operation.id)) {
+      if (operation.operation_id === undefined) operation.operation_id = operation.id;
+      delete operation.id;
+      changed = true;
+    }
     // The service applies batches in array order. Preserve any dependence
     // that cannot be represented by the order already supplied.
     if (Array.isArray(operation.dependencies) && operation.dependencies.every(id => typeof id === "string" && preceding.has(id))) {
@@ -215,9 +292,9 @@ export async function* bedrockToolWire(
       if ("index" in chunk) highestIndex = Math.max(highestIndex, chunk.index);
       if (chunk.type === "tool-call-delta" || (chunk.type === "block-end" && chunk.block.type === "tool-call")) calledTool = true;
       if (chunk.type === "block-end" && chunk.block.type === "text" && chunk.block.text.trim()) completedText.push(chunk.block.text);
-      if (chunk.type === "finish" && chunk.reason.kind === "stop" && !calledTool && completedText.length === 1) {
-        const body = completedText[0]!.trim();
-        const json = /^```(?:json)?\s*\n([\s\S]+)\n```$/i.exec(body)?.[1] ?? body;
+      if (chunk.type === "finish" && chunk.reason.kind === "stop" && !calledTool && completedText.length >= 1) {
+        const body = completedText.join("\n").trim();
+        const json = /^```(?:json)?\s*\n([\s\S]+)\n```$/i.exec(body)?.[1]?.trim() ?? body;
         const parsed = argumentsRecord(json);
         const circuit = textTool.name === "prepare_circuit_proposal";
         if (circuit && parsed && typeof parsed.operations === "string") {
@@ -228,6 +305,7 @@ export async function* bedrockToolWire(
           continue;
         }
         if (circuit && parsed) circuitWireFields(parsed, textTool.parameters);
+        if (!circuit && parsed) specDraftWireFields(parsed, selectedPayload(textTool)?.schema);
         const schema = textTool.parameters as JsonSchemaNode;
         const wrapped = !circuit && parsed && !Object.hasOwn(parsed, "value") && Object.hasOwn(properties(schema), "value")
           ? { value: parsed } : undefined;
@@ -249,25 +327,39 @@ export async function* bedrockToolWire(
     }
     const selected = schemas.get(chunk.block.name);
     const fields = arrayFields(selected?.schema);
-    const args = fields.length ? argumentsRecord(chunk.block.arguments) : undefined;
+    const shouldInspect = fields.length > 0 || chunk.block.name === "structured_output"
+      || chunk.block.name === "prepare_circuit_proposal" || chunk.block.name === "flow_edit_spec"
+      || chunk.block.name === "get_bound_context";
+    const args = shouldInspect ? argumentsRecord(chunk.block.arguments) : undefined;
     const value = selected?.nested && args && Object.hasOwn(args, "value") ? args.value : args;
     let changed = false;
     if (isRecord(value)) {
+      if ((chunk.block.name === "structured_output" || chunk.block.name === "prepare_circuit_proposal")
+        && trimObjectKeys(value)) changed = true;
       for (const field of fields) {
-        if (typeof value[field] !== "string") continue;
-        const encoded = value[field];
-        const decoded = field === "assumptions" ? assumptionsList(encoded)
-          : chunk.block.name === "prepare_circuit_proposal" && field === "operations" ? circuitOperationList(encoded)
-          : jsonArray(encoded) ?? (chunk.block.name === "structured_output" && field === "interfaces"
-            ? completeInterfaceList(encoded, value.components) : undefined);
-        if (decoded === undefined) continue;
-        value[field] = decoded;
-        changed = true;
+        if (typeof value[field] === "string") {
+          const encoded = value[field];
+          const decoded = field === "assumptions" ? assumptionsList(encoded)
+            : chunk.block.name === "prepare_circuit_proposal" && field === "operations" ? circuitOperationList(encoded)
+            : chunk.block.name === "structured_output" && field === "operations" ? repairOperationArray(encoded)
+            : jsonArray(encoded) ?? (chunk.block.name === "structured_output" && field === "interfaces"
+              ? completeInterfaceList(encoded, value.components) : undefined);
+          if (decoded !== undefined) {
+            value[field] = decoded;
+            changed = true;
+          }
+        }
+        if ((field === "operations" || field === "assumptions")
+          && Array.isArray(value[field]) && value[field].some(Array.isArray)) {
+          value[field] = value[field].flat();
+          changed = true;
+        }
       }
       if (chunk.block.name === "prepare_circuit_proposal" && circuitWireFields(value, selected?.schema)) changed = true;
+      if (chunk.block.name === "structured_output" && specDraftWireFields(value, selected?.schema)) changed = true;
       if (chunk.block.name === "structured_output" && architectureWireFields(value, selected?.schema)) changed = true;
       if (chunk.block.name === "get_bound_context") {
-        if (value.cursor === null) { delete value.cursor; changed = true; }
+        if (value.cursor === null || value.cursor === "") { delete value.cursor; changed = true; }
         if (Array.isArray(value.entity_ids) && value.entity_ids.length === 0) {
           delete value.entity_ids;
           changed = true;

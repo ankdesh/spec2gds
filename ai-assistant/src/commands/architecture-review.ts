@@ -39,7 +39,7 @@ export function prepareArchitectureCommand(
         }
         const portLists = groups.flatMap(item => "ports" in item ? [item.ports] : []);
         for (const ports of portLists) {
-          if (ports.some(port => !port.name.trim() || !["in", "out", "inout"].includes(port.direction) || !(port.range === null || typeof port.range === "string") || !port.description?.trim() || Object.hasOwn(port, "width"))
+          if (ports.some(port => !port.name.trim() || !["in", "out", "inout"].includes(port.direction) || !(port.range === null || typeof port.range === "string") || (!hasExactEditBatch && !port.description?.trim()) || (hasExactEditBatch && typeof port.description !== "string") || Object.hasOwn(port, "width"))
             || new Set(ports.map(port => port.name)).size !== ports.length) {
             throw new Error("Interface ports require distinct IDs, directions, exact ranges, and descriptions; width is calculated from bounds.");
           }
@@ -57,6 +57,7 @@ export function prepareArchitectureCommand(
           }
           const originalRequest = currentRequest();
           record = { reviewId: randomUUID(), sessionId: String(agent.id), callId: String(exec.callId), status: "pending",
+            hasExactEditBatch,
             plan: args, digest: artifactDigest(args), originalRequest,
             documentId: binding?.documentId ?? null, serviceDocumentKey: context?.owner_document_key ?? binding?.serviceDocumentKey ?? null,
             scope: binding?.scope ?? null, entityId: binding?.entityId ?? null,

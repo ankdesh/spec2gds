@@ -117,7 +117,7 @@ test("writeProviderPatchFile emits valid Bedrock and OpenAI Harness patch files"
 
 test("triage classification, baseline diffing, secret redaction, and zero-JS HTML report rendering", () => {
   const manifest = loadCapabilityManifest();
-  const driftCase = manifest.cases.find((c) => c.id === "CAP-INT-SE-01")!;
+  const driftCase = manifest.cases.find((c) => c.id === "CAP-SP-07")!;
   const normalCase = manifest.cases.find((c) => c.id === "CAP-QA-01")!;
   const emptyTelemetry = {
     available: true,
@@ -142,12 +142,21 @@ test("triage classification, baseline diffing, secret redaction, and zero-JS HTM
   const driftFail = classifyCapabilityOutcome({
     testCase: driftCase,
     status: "failed",
-    errorMessage: 'AS-29 ui_contract_mismatch: Spec Editor displayed "Opened a read-only AI Assistant chat"',
+    errorMessage: "AS-17 verification mismatch on parameterized component",
     telemetry: emptyTelemetry,
   });
   assert.equal(driftFail.triageBucket, "expectation_or_contract_drift");
   assert.ok(driftFail.failureCuesDetected.includes("expectation_drift"));
-  assert.ok(driftFail.failureCuesDetected.includes("ui_contract_mismatch"));
+
+  const uiCase = manifest.cases.find((c) => c.id === "CAP-INT-SE-01")!;
+  const uiFail = classifyCapabilityOutcome({
+    testCase: uiCase,
+    status: "failed",
+    errorMessage: 'AS-29 ui_contract_mismatch: Spec Editor displayed "Opened a read-only AI Assistant chat"',
+    telemetry: emptyTelemetry,
+  });
+  assert.equal(uiFail.triageBucket, "ui_integration_defect");
+  assert.ok(uiFail.failureCuesDetected.includes("ui_contract_mismatch"));
 
   const stepFail = classifyCapabilityOutcome({
     testCase: normalCase,

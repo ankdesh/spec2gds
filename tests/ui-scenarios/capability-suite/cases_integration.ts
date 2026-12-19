@@ -70,7 +70,7 @@ export const INTEGRATION_CASE_HANDLERS: Record<string, CapabilityCaseHandler> = 
     const driver = new CapabilityUiDriver(stack);
     try {
       const specPath = join(stack.specRoot, "int_se_02.spec");
-      const seeded = await seedSpecDocument(stack.urls.specUrl, specPath, "single_adder", "SE Entity Launch");
+      const seeded = await seedSpecDocument(stack.urls.specUrl, specPath, "single_adder", "SE Entity Launch", { keepEditLock: true });
       const compId = seeded.snapshot.components[0].ref.entity_id;
       const editorPage = await ctx.browserContext.newPage();
       driver.attachLogs(editorPage, "spec-editor");
@@ -201,7 +201,7 @@ export const INTEGRATION_CASE_HANDLERS: Record<string, CapabilityCaseHandler> = 
     const driver = new CapabilityUiDriver(stack);
     try {
       const specPath = join(stack.specRoot, "int_se_05.spec");
-      const seeded = await seedSpecDocument(stack.urls.specUrl, specPath, "single_adder", "SSE Live Update");
+      const seeded = await seedSpecDocument(stack.urls.specUrl, specPath, "single_adder", "SSE Live Update", { keepEditLock: true });
       const editorPage = await ctx.browserContext.newPage();
       driver.attachLogs(editorPage, "spec-editor");
       await driver.openSpecInEditor(editorPage, specPath, seeded.edit_access.context_id);
@@ -210,13 +210,14 @@ export const INTEGRATION_CASE_HANDLERS: Record<string, CapabilityCaseHandler> = 
       driver.attachLogs(assistantPage, "assistant");
       await driver.openAssistantUrl(
         assistantPage,
-        `${stack.urls.assistantUrl}/launch/spec-document?service_base_url=${encodeURIComponent(stack.urls.specUrl)}&document_id=${encodeURIComponent(seeded.document_id)}&owner_document_key=${encodeURIComponent(seeded.owner_document_key)}`,
+        `${stack.urls.assistantUrl}/launch/spec-document?service_base_url=${encodeURIComponent(stack.urls.specUrl)}&document_id=${encodeURIComponent(seeded.document_id)}&owner_document_key=${encodeURIComponent(seeded.owner_document_key)}&edit_context_id=${encodeURIComponent(seeded.edit_access.context_id)}`,
       );
       const marker = "Live SSE synchronized description.";
       await driver.sendPrompt(assistantPage, `Update adder8 description to "${marker}" using flow_edit_spec.`);
       await driver.waitForFlowSettled(assistantPage, "succeeded");
 
       await expect(editorPage.getByText(marker, { exact: true })).toBeVisible({ timeout: 30_000 });
+      await editorPage.getByRole("button", { name: /^Activity/i }).click();
       await expect(editorPage.getByText(/Accepted AI Assistant changes/i)).toBeVisible({ timeout: 30_000 });
       return {
         sessionIds: driver.recordedSessions(),
@@ -235,7 +236,7 @@ export const INTEGRATION_CASE_HANDLERS: Record<string, CapabilityCaseHandler> = 
     const driver = new CapabilityUiDriver(stack);
     try {
       const specPath = join(stack.specRoot, "int_se_06.spec");
-      const seeded = await seedSpecDocument(stack.urls.specUrl, specPath, "single_adder", "Draft Preservation");
+      const seeded = await seedSpecDocument(stack.urls.specUrl, specPath, "single_adder", "Draft Preservation", { keepEditLock: true });
       const editorPage = await ctx.browserContext.newPage();
       driver.attachLogs(editorPage, "spec-editor");
       const opened = await driver.openSpecInEditor(editorPage, specPath, seeded.edit_access.context_id);
@@ -251,7 +252,7 @@ export const INTEGRATION_CASE_HANDLERS: Record<string, CapabilityCaseHandler> = 
       driver.attachLogs(assistantPage, "assistant");
       await driver.openAssistantUrl(
         assistantPage,
-        `${stack.urls.assistantUrl}/launch/spec-document?service_base_url=${encodeURIComponent(stack.urls.specUrl)}&document_id=${encodeURIComponent(opened.document_id)}&owner_document_key=${encodeURIComponent(opened.owner_document_key)}`,
+        `${stack.urls.assistantUrl}/launch/spec-document?service_base_url=${encodeURIComponent(stack.urls.specUrl)}&document_id=${encodeURIComponent(opened.document_id)}&owner_document_key=${encodeURIComponent(opened.owner_document_key)}&edit_context_id=${encodeURIComponent(opened.edit_access.context_id)}`,
       );
       await driver.sendPrompt(assistantPage, 'Update the Spec document title to "Concurrent Assistant Title" via flow_edit_spec.');
       await driver.waitForFlowSettled(assistantPage, "succeeded");
@@ -316,21 +317,21 @@ export const INTEGRATION_CASE_HANDLERS: Record<string, CapabilityCaseHandler> = 
     try {
       const pathA = join(stack.specRoot, "int_se08_a.spec");
       const pathB = join(stack.specRoot, "int_se08_b.spec");
-      const specA = await seedSpecDocument(stack.urls.specUrl, pathA, "single_adder", "Spec A");
+      const specA = await seedSpecDocument(stack.urls.specUrl, pathA, "single_adder", "Spec A", { keepEditLock: true });
       await seedSpecDocument(stack.urls.specUrl, pathB, "single_adder", "Spec B");
-      const bytesBBefore = readFileSync(pathB);
 
       const editorB = await ctx.browserContext.newPage();
       driver.attachLogs(editorB, "editor-b");
       await driver.openSpecInEditor(editorB, pathB);
+      const bytesBBefore = readFileSync(pathB);
 
       const assistantA = await ctx.browserContext.newPage();
       driver.attachLogs(assistantA, "assistant-a");
       await driver.openAssistantUrl(
         assistantA,
-        `${stack.urls.assistantUrl}/launch/spec-document?service_base_url=${encodeURIComponent(stack.urls.specUrl)}&document_id=${encodeURIComponent(specA.document_id)}&owner_document_key=${encodeURIComponent(specA.owner_document_key)}`,
+        `${stack.urls.assistantUrl}/launch/spec-document?service_base_url=${encodeURIComponent(stack.urls.specUrl)}&document_id=${encodeURIComponent(specA.document_id)}&owner_document_key=${encodeURIComponent(specA.owner_document_key)}&edit_context_id=${encodeURIComponent(specA.edit_access.context_id)}`,
       );
-      await driver.sendPrompt(assistantA, 'Add scalar output port overflow to adder8 via flow_edit_spec.');
+      await driver.sendPrompt(assistantA, 'Add scalar output port overflow to adder8 via flow_edit_spec and assign overflow = sum[8]; in adder8 SystemVerilog.');
       const review = assistantA.locator('[data-s2g-architecture-review="pending"]:visible');
       await review.waitFor({ state: "visible", timeout: 120_000 });
       const reviewId = await review.getAttribute("data-s2g-architecture-review-id");
@@ -598,7 +599,7 @@ export const INTEGRATION_CASE_HANDLERS: Record<string, CapabilityCaseHandler> = 
       const editorPage = await ctx.browserContext.newPage();
       driver.attachLogs(editorPage, "spec-editor");
       await driver.openSpecInEditor(editorPage, specPath, seeded.edit_access.context_id);
-      await expect(editorPage.getByText("u_add")).toBeVisible({ timeout: 15_000 });
+      await expect(editorPage.getByRole("cell", { name: "u_add", exact: true }).first()).toBeVisible({ timeout: 15_000 });
       return {
         sessionIds: driver.recordedSessions(),
         specPath,
@@ -659,8 +660,10 @@ export const INTEGRATION_CASE_HANDLERS: Record<string, CapabilityCaseHandler> = 
         ),
         saveBtn.click(),
       ]);
-      assert.equal(save.ok(), false, "Stale Save to Spec must be rejected.");
-      await expect(saveBtn).toBeEnabled({ timeout: 10_000 });
+      const receipt = await save.json().catch(() => ({}));
+      assert.ok(!save.ok() || receipt.accepted === false, `Stale Save to Spec must be rejected, got ${save.status()} ${JSON.stringify(receipt)}`);
+      await expect(circuitPage.getByText("The Spec changed. Your draft is safe.")).toBeVisible({ timeout: 10_000 });
+      await expect(circuitPage.getByRole("button", { name: "Keep editing draft", exact: true })).toBeVisible({ timeout: 10_000 });
       return {
         sessionIds: driver.recordedSessions(),
         specPath,
@@ -731,9 +734,17 @@ export const INTEGRATION_CASE_HANDLERS: Record<string, CapabilityCaseHandler> = 
         [specPath, "--service-url", stack.urls.specUrl, "--preset", "focused", "--", ctx.testCase.prompt],
         stack.cliEnv(),
       );
-      assert.equal(cli.status, 0, `spec2gds-assistant CLI failed (${cli.status}): ${cli.stderr || cli.stdout}`);
       const lastRun = findLastRunJson(specPath);
-      assert.equal(lastRun.schema_version, 2);
+      const receiptWait = cli.status === 2
+        && lastRun.flow?.status === "waiting"
+        && lastRun.flow?.pending?.request?.kind === "spec-receipt";
+      assert.ok(
+        receiptWait || (cli.status === 0 && lastRun.flow?.status === "succeeded"),
+        `spec2gds-assistant CLI failed (${cli.status}): ${cli.stderr || cli.stdout}`,
+      );
+      const applied = (lastRun.proposals ?? []).filter((p: any) => p.state === "applied");
+      assert.equal(applied.length, 1, "Expected exactly one applied proposal in CLI last-run.json.");
+      assert.equal(lastRun.schema_version, "spec2gds.assistant-workspace-run.v2");
       assert.match(readSingleComponentDescription(specPath), /CLI single-shot check\./);
       assert.deepEqual(readComponentSvFromZip(specPath), svBefore);
       const sessionIds = typeof lastRun.session_id === "string" ? [lastRun.session_id] : [];

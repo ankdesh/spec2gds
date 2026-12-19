@@ -614,7 +614,7 @@ export default function App() {
       if (pendingWindow) pendingWindow.location.replace(launch.assistant_url);
       else window.open(launch.assistant_url, "_blank", "noopener,noreferrer");
       setNotice(launch.scope === "document"
-        ? `Opened a read-only AI Assistant chat for ${snapshot?.narrative.title || "this specification"}.`
+        ? `Opened a new AI Assistant conversation for ${snapshot?.narrative.title || "this specification"}.`
         : "Opened the AI Assistant without an attached specification.");
     } catch (caught) {
       pendingWindow?.close();

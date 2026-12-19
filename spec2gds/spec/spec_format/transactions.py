@@ -14,6 +14,7 @@ from spec2gds.spec.spec_format.archive import SpecPackage, SpecValidationError, 
 from spec2gds.spec.spec_format.circuit_layouts import (
     DesignCircuitLayoutV1,
     delete_design_layout,
+    prune_design_layout,
     upsert_design_layout,
 )
 from spec2gds.spec.spec_format.circuit_timings import (
@@ -669,6 +670,7 @@ def _apply_operation(package: SpecPackage, operation: EditOperation) -> EntityRe
         if not len(container):
             root.remove(container)
         package.add_document("design", _serialize(root))
+        prune_design_layout(package, operation.design, instance_name=operation.instance_name)
         timing_data = package.files.get(f"annotations/circuit-timing/{operation.design.entity_id}.json")
         if timing_data is not None:
             timing = DesignCircuitTimingV1.model_validate_json(timing_data)
@@ -694,6 +696,7 @@ def _apply_operation(package: SpecPackage, operation: EditOperation) -> EntityRe
         if not _delete_connection(root, operation.connection_name):
             raise KeyError(f"Design has no connection named {operation.connection_name}.")
         package.add_document("design", _serialize(root))
+        prune_design_layout(package, operation.design, connection_name=operation.connection_name)
         timing_data = package.files.get(f"annotations/circuit-timing/{operation.design.entity_id}.json")
         if timing_data is not None:
             timing = DesignCircuitTimingV1.model_validate_json(timing_data)

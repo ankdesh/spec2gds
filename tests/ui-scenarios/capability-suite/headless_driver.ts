@@ -39,30 +39,40 @@ export class CapabilityHeadlessDriver {
 
   /** Call a Typert Gateway RPC endpoint on the AI Assistant server. */
   async rpc<T = any>(endpoint: string, args: Record<string, any>): Promise<T> {
-    const rpcId = randomUUID();
-    const res = await fetch(`${this.stack.urls.assistantUrl}/api/${endpoint}`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Origin: this.stack.urls.assistantUrl,
-      },
-      body: JSON.stringify({
-        type: "client-request",
-        rpcId,
-        method: endpoint,
-        payload: { args },
-      }),
-    });
-    if (!res.ok) {
-      throw new Error(`RPC /api/${endpoint} failed (${res.status}): ${await res.text()}`);
+    const maxAttempts = 5;
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      const rpcId = randomUUID();
+      const res = await fetch(`${this.stack.urls.assistantUrl}/api/${endpoint}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Origin: this.stack.urls.assistantUrl,
+        },
+        body: JSON.stringify({
+          type: "client-request",
+          rpcId,
+          method: endpoint,
+          payload: { args },
+        }),
+      });
+      if (!res.ok) {
+        throw new Error(`RPC /api/${endpoint} failed (${res.status}): ${await res.text()}`);
+      }
+      const envelope = (await res.json()) as {
+        result: { ok: true; value: T } | { ok: false; error: { code: string; message: string } };
+      };
+      if (!envelope.result.ok) {
+        const transient = envelope.result.error.code === "gateway/service-unavailable"
+          || /sessionController.*unavailable/i.test(envelope.result.error.message);
+        if (transient && attempt < maxAttempts) {
+          await new Promise((r) => setTimeout(r, 400 * attempt));
+          continue;
+        }
+        throw new Error(`RPC /api/${endpoint} error [${envelope.result.error.code}]: ${envelope.result.error.message}`);
+      }
+      return envelope.result.value;
     }
-    const envelope = (await res.json()) as {
-      result: { ok: true; value: T } | { ok: false; error: { code: string; message: string } };
-    };
-    if (!envelope.result.ok) {
-      throw new Error(`RPC /api/${endpoint} error [${envelope.result.error.code}]: ${envelope.result.error.message}`);
-    }
-    return envelope.result.value;
+    throw new Error(`RPC /api/${endpoint} failed after ${maxAttempts} attempts`);
   }
 
   /** Create an unbound focused-preset conversation. */
@@ -241,8 +251,8 @@ export class CapabilityHeadlessDriver {
   /** Cancel an active/waiting flow execution. */
   async cancelFlow(sessionId: string, flow: any): Promise<any> {
     const res = await this.assistantJsonFetch(
-      `${this.stack.urls.assistantUrl}/spec2gds-api/flows/${encodeURIComponent(sessionId)}/${encodeURIComponent(flow.id)}/control`,
-      { action: "cancel", revision: flow.revision },
+      `${this.stack.urls.assistantUrl}/spec2gds-api/flow-runs/${encodeURIComponent(flow.id)}/cancel`,
+      { sessionId, revision: flow.revision },
     );
     assert.equal(res.status, 200, `Flow cancel failed: ${JSON.stringify(res.data)}`);
     return await this.waitForFlowState(sessionId, (item) => item.status === "cancelled", {

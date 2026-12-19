@@ -177,6 +177,97 @@ def test_rename_instance_validates_id_and_revision_and_preserves_circuit_metadat
     assert load_design_timing(reopened, design_ref).subject_domain_overrides == {"instance:rx": "default"}
 
 
+def test_delete_instance_and_connection_prune_circuit_layout(tmp_path, monkeypatch) -> None:
+    """Deleting a Design instance or connection must prune stale layout references."""
+    from spec2gds.spec.spec_format.circuit_layouts import (
+        DesignCircuitLayoutV1, layout_path, load_design_layout, prune_design_layout, upsert_design_layout,
+    )
+
+    monkeypatch.setenv("SPEC_EDITOR_STATE_ROOT", str(tmp_path / "state"))
+    api = direct_api_endpoints(create_app(spec_root=tmp_path))
+    path = tmp_path / "prune_layout.spec"
+    snapshot = api["create_document"](CreateDocumentRequest(path=str(path)))
+
+    def edit(base, *operations):
+        return api["transaction"](TransactionRequest(
+            expected_source_revision_hash=base["source_revision_hash"], operations=list(operations),
+        ))["snapshot"]
+
+    created = edit(snapshot, {"type": "create_entity", "kind": "component", "name": "Buf"},
+                   {"type": "create_entity", "kind": "design", "name": "Top"})
+    comp, design = created["components"][0], created["designs"][0]["ref"]
+    added_ports = edit(
+        created,
+        {"type": "add_component_port", "component": comp["ref"],
+         "port": {"name": "a", "family": "wire", "direction": "in", "range": None}},
+        {"type": "add_component_port", "component": comp["ref"],
+         "port": {"name": "y", "family": "wire", "direction": "out", "range": None}},
+    )
+    wired = edit(
+        added_ports,
+        {"type": "upsert_instance", "design": design, "instance": {"name": "u0", "component_vlnv": comp["vlnv"]}},
+        {"type": "upsert_instance", "design": design, "instance": {"name": "u1", "component_vlnv": comp["vlnv"]}},
+        {"type": "upsert_connection", "design": design, "connection": {
+            "name": "n0", "kind": "ad_hoc",
+            "port_endpoints": [{"instance_name": "u0", "port_name": "y"}, {"instance_name": "u1", "port_name": "a"}],
+            "external_ports": [], "interface_endpoints": [], "hierarchy_interfaces": [],
+        }},
+    )
+
+    package = SpecRevision.load(path).to_package()
+    design_ref = EntityRef.model_validate(design)
+    upsert_design_layout(package, DesignCircuitLayoutV1(
+        design=design_ref,
+        instance_geometry={
+            "u0": {"x": 10, "y": 20, "width": 120, "height": 80},
+            "u1": {"x": 200, "y": 20, "width": 120, "height": 80},
+        },
+        terminal_placements={
+            "instance:u0/port:y": {"side": "EAST", "order": 0},
+            "instance:u1/port:a": {"side": "WEST", "order": 0},
+        },
+        label_geometry={
+            "instance:u0": {"x": 10, "y": 10},
+            "instance:u0/port:y": {"x": 125, "y": 40},
+            "net:n0": {"x": 160, "y": 40},
+            "instance:u1": {"x": 200, "y": 10},
+        },
+        net_routes={
+            "n0": {
+                "vertices": [
+                    {"id": "v0", "kind": "endpoint", "point": {"x": 130, "y": 40}, "terminal_id": "instance:u0/port:y"},
+                    {"id": "v1", "kind": "endpoint", "point": {"x": 200, "y": 40}, "terminal_id": "instance:u1/port:a"},
+                ],
+                "segments": [{"id": "s0", "from_vertex": "v0", "to_vertex": "v1"}],
+            }
+        },
+    ))
+    package.save(path)
+    # Prune a detached package while the connection still has a route.
+    prune_design_layout(package, design_ref, instance_name="u0")
+    pruned = DesignCircuitLayoutV1.model_validate_json(package.files[layout_path(design_ref.entity_id)])
+    assert "u0" not in pruned.instance_geometry
+    assert "instance:u0/port:y" not in pruned.terminal_placements
+    assert pruned.net_routes["n0"]["vertices"][0].get("terminal_id") is None
+    assert pruned.net_routes["n0"]["vertices"][1]["terminal_id"] == "instance:u1/port:a"
+    seeded = api["open_document"](OpenDocumentRequest(path=str(path)))
+
+    after = edit(
+        seeded,
+        {"type": "delete_connection", "design": design, "connection_name": "n0"},
+        {"type": "delete_instance", "design": design, "instance_name": "u0"},
+    )
+    assert [item["name"] for item in after["designs"][0]["instances"]] == ["u1"]
+    assert after["designs"][0]["connections"] == []
+    reopened = SpecRevision.load(path)
+    layout = load_design_layout(reopened, design_ref)
+    assert layout is not None
+    assert set(layout.instance_geometry) == {"u1"}
+    assert set(layout.terminal_placements) == {"instance:u1/port:a"}
+    assert set(layout.label_geometry) == {"instance:u1"}
+    assert layout.net_routes == {}
+
+
 def test_open_reports_saved_name_normalization_and_reopen_does_not_write(tmp_path, monkeypatch) -> None:
     from spec2gds.spec.spec_format.archive import SpecPackage
     monkeypatch.setenv("SPEC_EDITOR_STATE_ROOT", str(tmp_path / "state"))

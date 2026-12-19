@@ -36,6 +36,22 @@ export interface CaseHandlerResult {
   readonly consoleLogs?: string[];
 }
 
+function assertAdHocConnection(
+  design: any, name: string | undefined,
+  instancePorts: string[], boundaryPorts: string[] = [],
+): any {
+  const connections = (design.connections ?? []).filter((connection: any) =>
+    connection.kind === "ad_hoc" && (name === undefined || connection.name === name));
+  const match = connections.find((connection: any) => {
+    const instances = (connection.port_endpoints ?? []).map((port: any) => `${port.instance_name}.${port.port_name}`).sort();
+    const boundaries = (connection.external_ports ?? []).map((port: any) => port.port_name).sort();
+    return JSON.stringify(instances) === JSON.stringify([...instancePorts].sort())
+      && JSON.stringify(boundaries) === JSON.stringify([...boundaryPorts].sort());
+  });
+  assert.ok(match, `Expected ad-hoc connection ${name ?? ""} between ${[...instancePorts, ...boundaryPorts].join(", ")}.`);
+  return match;
+}
+
 export type CapabilityCaseHandler = (ctx: CaseExecutionContext) => Promise<CaseHandlerResult>;
 
 async function withHeadlessStack<T>(
@@ -97,6 +113,14 @@ async function openSampleOrSeededSpec(
   }
   if (state === "seeded_two_leaves_no_design") {
     const seeded = await seedCustomSpec(stack.urls.specUrl, specPath, "two_leaves_no_design");
+    return { specPath, opened: seeded };
+  }
+  if (state === "seeded_two_leaves_with_composite") {
+    const seeded = await seedCustomSpec(stack.urls.specUrl, specPath, "two_leaves_with_composite");
+    return { specPath, opened: seeded };
+  }
+  if (state === "seeded_add64_wrapper_ports") {
+    const seeded = await seedCustomSpec(stack.urls.specUrl, specPath, "add64_wrapper_ports");
     return { specPath, opened: seeded };
   }
   throw new Error(`Unsupported Spec starting_state "${state}" for ${testCase.id}`);
@@ -510,7 +534,8 @@ export const SPEC_CASE_HANDLERS: Record<string, CapabilityCaseHandler> = {
       await driver.approveArchitecture(s1, waitFlow);
       const after = await openSpecDocument(stack.urls.specUrl, specPath, { releaseLock: true });
       const txPort = after.snapshot.components[0].ports.find((p: any) => p.name === "req_tx");
-      assert.equal(txPort?.family, "transactional");
+      assert.equal(txPort?.family ?? txPort?.style, "transactional");
+      assert.equal(txPort?.initiative, "requires");
       return { sessionIds: [s1], specPath, actualOutcomeSummary: "Added transactional port req_tx after architecture approval." };
     });
   },
@@ -524,7 +549,7 @@ export const SPEC_CASE_HANDLERS: Record<string, CapabilityCaseHandler> = {
       await driver.approveArchitecture(s1, waitFlow);
       const after = await openSpecDocument(stack.urls.specUrl, specPath, { releaseLock: true });
       const stPort = after.snapshot.components[0].ports.find((p: any) => p.name === "cfg_pkt");
-      assert.equal(stPort?.family, "structured");
+      assert.equal(stPort?.family ?? stPort?.style, "structured");
       return { sessionIds: [s1], specPath, actualOutcomeSummary: "Added structured port cfg_pkt after architecture approval." };
     });
   },
@@ -581,7 +606,7 @@ export const SPEC_CASE_HANDLERS: Record<string, CapabilityCaseHandler> = {
       const after = await openSpecDocument(stack.urls.specUrl, specPath, { releaseLock: true });
       assert.deepEqual(after.snapshot.components[0].ports, portsBefore);
       const sv = Object.values(readComponentSvFromZip(specPath)).join("\n");
-      assert.match(sv, /8'h[Aa]{2}/);
+      assert.match(sv, /32'h(?:0|_)*[Aa]{2}/);
       await verifyAndGenerateRtl({
         specUrl: stack.urls.specUrl,
         ownerDocumentKey: after.owner_document_key,
@@ -665,7 +690,8 @@ export const SPEC_CASE_HANDLERS: Record<string, CapabilityCaseHandler> = {
       const design = after.snapshot.designs.find((d: any) => /top_pipeline/i.test(d.display_name) || /top_pipeline/i.test(d.vlnv));
       assert.ok(design, "Expected top_pipeline entry Design created.");
       assert.equal(design.instances.length, 2);
-      assert.equal(design.connections.length, 3);
+      assert.deepEqual(design.instances.map((instance: any) => instance.name).sort(), ["u_inc", "u_inv"]);
+      assertAdHocConnection(design, "net_inc_inv", ["u_inc.y", "u_inv.d"]);
       await verifyAndGenerateRtl({
         specUrl: stack.urls.specUrl,
         ownerDocumentKey: after.owner_document_key,
@@ -686,7 +712,16 @@ export const SPEC_CASE_HANDLERS: Record<string, CapabilityCaseHandler> = {
       await driver.approveArchitecture(s1, waitFlow);
       const after = await openSpecDocument(stack.urls.specUrl, specPath, { releaseLock: true });
       const design = after.snapshot.designs[0];
-      assert.equal(design.instances.length, 2);
+      assert.deepEqual(design.instances.map((instance: any) => instance.name).sort(), ["u_high", "u_low"]);
+      for (const [instance, lsb] of [["u_low", 0], ["u_high", 32]] as const) {
+        for (const [boundary, port] of [["in_a", "a"], ["in_b", "b"], ["sum_out", "sum"]] as const) {
+          const connection = assertAdHocConnection(design, undefined, [`${instance}.${port}`], [boundary]);
+          assert.deepEqual(connection.external_ports[0].slice, { lsb, width: 32 });
+        }
+      }
+      assertAdHocConnection(design, undefined, ["u_low.cin"], ["cin"]);
+      assertAdHocConnection(design, undefined, ["u_low.cout", "u_high.cin"]);
+      assertAdHocConnection(design, undefined, ["u_high.cout"], ["cout"]);
       await verifyAndGenerateRtl({
         specUrl: stack.urls.specUrl,
         ownerDocumentKey: after.owner_document_key,
@@ -701,15 +736,25 @@ export const SPEC_CASE_HANDLERS: Record<string, CapabilityCaseHandler> = {
   async "CAP-SH-04"(ctx) {
     return withHeadlessStack(ctx, {}, async (stack, driver) => {
       const { specPath, opened } = await openSampleOrSeededSpec(stack, ctx.testCase, "sh04.spec");
-      const beforeConns = opened.snapshot.designs[0].connections.length;
-      const compCountBefore = opened.snapshot.components.length;
+      const componentIds = opened.snapshot.components.map((component: any) => component.ref.entity_id).sort();
+      const originalDesign = opened.snapshot.designs[0];
+      const target = originalDesign.connections.find((connection: any) =>
+        connection.port_endpoints?.some((port: any) => port.instance_name === "u_reg" && port.port_name === "d"))
+        ?? originalDesign.connections[0];
+      assert.ok(target, "Expected a connection to remove.");
+      const removeAnd = target.port_endpoints?.some((port: any) => port.instance_name === "u_reg" && port.port_name === "d")
+        && originalDesign.instances.some((instance: any) => instance.name === "u_and");
       const s1 = await bindSpecDocument(driver, stack, opened);
       await driver.sendTurn(s1, ctx.testCase.prompt);
       const waitFlow = await driver.waitForFlowState(s1, (f) => f.status === "waiting");
       await driver.approveArchitecture(s1, waitFlow);
       const after = await openSpecDocument(stack.urls.specUrl, specPath, { releaseLock: true });
-      assert.ok(after.snapshot.designs[0].connections.length < beforeConns, "Expected connection removed.");
-      assert.equal(after.snapshot.components.length, compCountBefore, "Component definitions must stay intact.");
+      assert.ok(!after.snapshot.designs[0].connections.some((connection: any) => connection.name === target.name),
+        `Expected connection ${target.name} removed.`);
+      if (removeAnd) assert.ok(!after.snapshot.designs[0].instances.some((instance: any) => instance.name === "u_and"),
+        "Expected u_and removed.");
+      assert.deepEqual(after.snapshot.components.map((component: any) => component.ref.entity_id).sort(), componentIds,
+        "Component definitions must stay intact.");
       return { sessionIds: [s1], specPath, actualOutcomeSummary: "Removed Design connection/instance while preserving Component definitions." };
     });
   },
@@ -726,7 +771,17 @@ export const SPEC_CASE_HANDLERS: Record<string, CapabilityCaseHandler> = {
       assert.ok(pipe, "Expected composite Component pipe_comp.");
       const internal = after.snapshot.designs.find((d: any) => /pipe_comp_impl/i.test(d.display_name) || /pipe_comp_impl/i.test(d.vlnv));
       assert.ok(internal, "Expected internal Design pipe_comp_impl.");
-      assert.equal(internal.entry_design, false, "Internal Design must have entry_design=false.");
+      const entryIds = new Set((after.snapshot.entry_designs ?? []).map((e: any) => e.ref?.entity_id ?? e.entity_id));
+      assert.equal(entryIds.has(internal.ref.entity_id), false, "Internal Design must not be an entry design.");
+      const attachedId =
+        pipe.internal_design?.entity_id ??
+        after.snapshot.component_compositions?.find((c: any) => c.component?.entity_id === pipe.ref.entity_id)
+          ?.internal_design?.entity_id;
+      assert.equal(attachedId, internal.ref.entity_id, "Expected pipe_comp internal_design bound to pipe_comp_impl.");
+      assert.deepEqual(internal.instances.map((instance: any) => instance.name).sort(), ["u_inc", "u_inv"]);
+      assertAdHocConnection(internal, undefined, ["u_inc.x"], ["din"]);
+      assertAdHocConnection(internal, undefined, ["u_inc.y", "u_inv.d"]);
+      assertAdHocConnection(internal, undefined, ["u_inv.q"], ["dout"]);
       return { sessionIds: [s1], specPath, actualOutcomeSummary: "Created composite pipe_comp with internal Design pipe_comp_impl (entry_design=false)." };
     });
   },

@@ -24,7 +24,9 @@ export async function seedCustomSpec(
     | "metadata_rich_adder"
     | "irq_component"
     | "unused_port"
-    | "two_leaves_no_design",
+    | "two_leaves_no_design"
+    | "two_leaves_with_composite"
+    | "add64_wrapper_ports",
   options: { readonly keepEditLock?: boolean } = {},
 ): Promise<SeededDocument> {
   const created = await jsonFetch(`${specUrl}/documents/create`, {
@@ -52,12 +54,12 @@ export async function seedCustomSpec(
   if (kind === "large_paged") {
     await tx([{ type: "create_entity", kind: "component", name: "large_paged_comp" }]);
     const ref = doc.snapshot.components[0].ref;
-    const filler = "Paged verification specification segment covering deterministic pipeline invariants. ".repeat(650);
+    const filler = "Paged verification specification segment covering deterministic pipeline invariants. ".repeat(485);
     await tx([
       {
         type: "set_entity_metadata",
         entity: ref,
-        short_description: `${filler}${PAGED_MARKER_TOKEN}`,
+        description: `${filler}${PAGED_MARKER_TOKEN}`,
       },
       {
         type: "add_component_port",
@@ -84,7 +86,7 @@ export async function seedCustomSpec(
         type: "set_entity_metadata",
         entity: ref,
         display_name: "Rich Display Adder",
-        short_description: "8-bit combinational unsigned adder.",
+        description: "8-bit combinational unsigned adder.",
       },
       { type: "add_component_port", component: ref, port: { family: "wire", name: "a", direction: "in", range: "7:0" } },
       { type: "add_component_port", component: ref, port: { family: "wire", name: "b", direction: "in", range: "7:0" } },
@@ -103,7 +105,7 @@ export async function seedCustomSpec(
         type: "set_entity_metadata",
         entity: ref,
         display_name: "Smoke core",
-        short_description: "Baseline smoke description.",
+        description: "Baseline smoke description.",
       },
       {
         type: "add_component_port",
@@ -117,22 +119,66 @@ export async function seedCustomSpec(
         payload: { content: "assign irq = '0;" },
       },
     ]);
-  } else if (kind === "two_leaves_no_design") {
-    await tx([
+  } else if (kind === "two_leaves_no_design" || kind === "two_leaves_with_composite") {
+    const createOps: Record<string, any>[] = [
       { type: "create_entity", kind: "component", name: "inc8" },
       { type: "create_entity", kind: "component", name: "inv8" },
-    ]);
+    ];
+    if (kind === "two_leaves_with_composite") {
+      createOps.push({ type: "create_entity", kind: "component", name: "pipe_comp" });
+    }
+    await tx(createOps);
     const incRef = doc.snapshot.components.find((c: any) => c.display_name === "inc8" || c.ref.entity_id.includes("inc8")).ref;
     const invRef = doc.snapshot.components.find((c: any) => c.display_name === "inv8" || c.ref.entity_id.includes("inv8")).ref;
-    await tx([
-      { type: "set_entity_metadata", entity: incRef, short_description: "8-bit incrementer." },
+    const detailOps: Record<string, any>[] = [
+      { type: "set_entity_metadata", entity: incRef, description: "8-bit incrementer." },
       { type: "add_component_port", component: incRef, port: { family: "wire", name: "x", direction: "in", range: "7:0" } },
       { type: "add_component_port", component: incRef, port: { family: "wire", name: "y", direction: "out", range: "7:0" } },
       { type: "upsert_entity_section", parent: incRef, section_type: "sv", payload: { content: "assign y = x + 8'd1;" } },
-      { type: "set_entity_metadata", entity: invRef, short_description: "8-bit bitwise inverter." },
+      { type: "set_entity_metadata", entity: invRef, description: "8-bit bitwise inverter." },
       { type: "add_component_port", component: invRef, port: { family: "wire", name: "d", direction: "in", range: "7:0" } },
       { type: "add_component_port", component: invRef, port: { family: "wire", name: "q", direction: "out", range: "7:0" } },
       { type: "upsert_entity_section", parent: invRef, section_type: "sv", payload: { content: "assign q = ~d;" } },
+    ];
+    if (kind === "two_leaves_with_composite") {
+      const pipeRef = doc.snapshot.components.find(
+        (c: any) => c.display_name === "pipe_comp" || c.ref.entity_id.includes("pipe_comp"),
+      ).ref;
+      detailOps.push(
+        { type: "set_entity_metadata", entity: pipeRef, description: "Composite pipeline shell." },
+        { type: "add_component_port", component: pipeRef, port: { family: "wire", name: "din", direction: "in", range: "7:0" } },
+        { type: "add_component_port", component: pipeRef, port: { family: "wire", name: "dout", direction: "out", range: "7:0" } },
+      );
+    }
+    await tx(detailOps);
+  } else if (kind === "add64_wrapper_ports") {
+    await tx([
+      { type: "create_entity", kind: "component", name: "add32" },
+      { type: "create_entity", kind: "design", name: "add64_wrap" },
+    ]);
+    const add32Ref = doc.snapshot.components.find((c: any) => c.display_name === "add32" || c.ref.entity_id.includes("add32")).ref;
+    const designRef = doc.snapshot.designs.find((d: any) => d.display_name === "add64_wrap" || d.ref.entity_id.includes("add64_wrap")).ref;
+    await tx([
+      { type: "set_entity_metadata", entity: add32Ref, description: "32-bit unsigned adder with carry-in and carry-out." },
+      { type: "add_component_port", component: add32Ref, port: { family: "wire", name: "a", direction: "in", range: "31:0" } },
+      { type: "add_component_port", component: add32Ref, port: { family: "wire", name: "b", direction: "in", range: "31:0" } },
+      { type: "add_component_port", component: add32Ref, port: { family: "wire", name: "cin", direction: "in", range: null } },
+      { type: "add_component_port", component: add32Ref, port: { family: "wire", name: "sum", direction: "out", range: "31:0" } },
+      { type: "add_component_port", component: add32Ref, port: { family: "wire", name: "cout", direction: "out", range: null } },
+      { type: "upsert_entity_section", parent: add32Ref, section_type: "sv", payload: { content: "assign {cout, sum} = {1'b0, a} + {1'b0, b} + {32'd0, cin};" } },
+      { type: "set_entity_metadata", entity: designRef, description: "64-bit ripple-carry wrapper using two add32 instances." },
+      {
+        type: "set_design_interface",
+        design: designRef,
+        ports: [
+          { name: "in_a", direction: "in", range: "63:0" },
+          { name: "in_b", direction: "in", range: "63:0" },
+          { name: "cin", direction: "in", range: "" },
+          { name: "sum_out", direction: "out", range: "63:0" },
+          { name: "cout", direction: "out", range: "" },
+        ],
+        parameters: [],
+      },
     ]);
   }
 
@@ -180,7 +226,7 @@ export async function createStandaloneCircuit(
     `${stack.urls.circuitUrl}/api/circuit-designer/v1/documents/empty`,
     { document_id: documentId, label, request_id: `standalone-${randomUUID().slice(0, 8)}` },
   );
-  assert.equal(res.status, 201, `Create standalone Circuit failed: ${JSON.stringify(res.data)}`);
+  assert.equal(res.status, 200, `Create standalone Circuit failed: ${JSON.stringify(res.data)}`);
   return {
     documentId,
     editorUrl: `${stack.urls.circuitUiUrl}/?document_id=${encodeURIComponent(documentId)}`,

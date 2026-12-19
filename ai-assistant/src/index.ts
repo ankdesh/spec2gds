@@ -939,6 +939,11 @@ export function apply(ctx: AppContext, rawConfig: Record<string, unknown>): void
     webCtx.effect(() => webCtx.webServer.register({ kind: "exact", path: "/readyz", handler: async (_request: any, response: any) => {
       try {
         await ready;
+        const native = ctx as unknown as { get?: (serviceId: string) => unknown };
+        if (typeof native.get === "function" && !native.get("sessionController")) {
+          writeJson(response, 503, { status: "not_ready", error: "sessionController service is unavailable." });
+          return;
+        }
         const modelConfigured = config.provider === "amazon-bedrock"
           ? hasBedrockCredentials(process.env)
           : Boolean(process.env.OPENAI_API_KEY);
