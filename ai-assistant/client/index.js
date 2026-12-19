@@ -9,15 +9,30 @@ window.__ModuleLoader__.load({ id: "@spec2gds/harness-web", factory: (require) =
   const module = { exports: {} };
   const React = require("react");
   const h = React.createElement;
+  const PRODUCT_NAME = "spec2hw AI Assistant";
+  const PRODUCT_SHORT_MARK = "S2H";
+  const PRODUCT_ACCENT = "#176b5b";
+  const SOURCE_POLL_INTERVAL_MS = 15000;
+  const PRODUCT_FAVICON_DATA_URL = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="${PRODUCT_ACCENT}"/><text x="32" y="34" text-anchor="middle" dominant-baseline="central" fill="#fff" font-family="system-ui,-apple-system,sans-serif" font-size="24" font-weight="700">${PRODUCT_SHORT_MARK}</text></svg>`)}`;
+  const READ_ONLY_NOTICE = "Read-only — private drafts preserved";
+  const SPEC_IN_USE_MESSAGE = "This Spec is in use. Open Spec Editor and create a copy to edit independently.";
   let openNativeSession = () => {};
-  document.title = "spec2hw Assistant";
+  document.title = PRODUCT_NAME;
 
   const style = document.createElement("style");
   style.dataset.plugin = "@spec2gds/harness-assistant";
   style.textContent = `
     .s2g-editor{width:min(920px,100%);max-height:90vh;overflow:auto}.s2g-editor>label{display:grid;gap:4px;margin:8px 0}.s2g-editor textarea{width:100%;box-sizing:border-box;font:12px/1.4 monospace}.s2g-editor fieldset{border:1px solid #9aa5a2;border-radius:7px}.s2g-editor .s2g-inline{display:inline-flex;align-items:center;gap:4px;font-weight:400}.s2g-editor .s2g-inline input{width:auto}.s2g-editor svg{width:100%;max-height:350px}.s2g-editor pre,.s2g-inspector pre{max-height:300px;overflow:auto;white-space:pre-wrap}.s2g-inspector article{padding:8px;border:1px solid #9aa5a2}.s2g-inspector table{width:100%;text-align:left;font-size:11px}
     .s2g-brand{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:700;letter-spacing:normal;white-space:nowrap;color:var(--text-primary,#171717)}
-    .s2g-mark{display:grid;place-items:center;width:28px;height:28px;border-radius:8px;background:#176b5b;color:white;font:700 12px/1 system-ui}
+    .s2g-mark{display:grid;place-items:center;width:28px;height:28px;border-radius:8px;background:${PRODUCT_ACCENT};color:white;font:700 12px/1 system-ui}
+    .s2g-hero-mark{display:inline-grid;place-items:center;border-radius:9px;background:${PRODUCT_ACCENT};color:#fff;font:700 12px/1 system-ui;letter-spacing:-.02em;flex:none}
+    .s2g-source-chip{display:inline-flex;align-items:center;gap:6px;max-width:min(360px,55vw);min-height:24px;padding:0 10px;border:1px solid var(--dsw-alias-border-l3,color-mix(in srgb,currentColor 16%,transparent));border-radius:999px;background:var(--dsw-alias-bg-layer-2,color-mix(in srgb,currentColor 5%,transparent));color:var(--dsw-alias-label-secondary,var(--text-secondary,#52615e));font:500 12px/1 system-ui;white-space:nowrap}
+    .s2g-source-chip__label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+    .s2g-source-chip--readonly{border-color:color-mix(in srgb,#d97706 45%,transparent);background:color-mix(in srgb,#d97706 10%,transparent);color:var(--dsw-alias-label-primary,inherit)}
+    .s2g-source-chip__status{font-size:11px;font-weight:600;color:#d97706;flex:none}
+    .s2g-source-chip__action{flex:none;padding:2px 8px;border:1px solid ${PRODUCT_ACCENT};border-radius:999px;background:${PRODUCT_ACCENT};color:#fff;font:500 11px/1.2 system-ui;cursor:pointer}
+    .s2g-source-chip__action:disabled{opacity:.6;cursor:wait}
+    .s2g-source-chip__error{flex:none;color:#b42318;font-size:11px}
     .s2g-review{margin:6px 0;padding:12px;border:1px solid color-mix(in srgb,#176b5b 28%,transparent);border-radius:10px;background:color-mix(in srgb,#176b5b 5%,transparent);font:13px/1.45 system-ui}
     .s2g-review header{display:flex;justify-content:space-between;gap:12px}.s2g-review h4{margin:0;font-size:14px}.s2g-state{text-transform:uppercase;font-size:10px;letter-spacing:.08em;color:#176b5b}
     .s2g-review details{margin-top:8px}.s2g-review pre{overflow:auto;max-height:260px;padding:8px;border-radius:7px;background:color-mix(in srgb,currentColor 5%,transparent);font-size:11px}
@@ -44,7 +59,7 @@ window.__ModuleLoader__.load({ id: "@spec2gds/harness-web", factory: (require) =
     .s2g-review{color:var(--text-primary,inherit);min-width:0}.s2g-review h5{font-size:13px;margin:14px 0 8px}.s2g-change{margin:10px 0;border-top:1px solid color-mix(in srgb,currentColor 18%,transparent);padding-top:10px}.s2g-change-label{display:flex;gap:8px;align-items:baseline;margin:0 0 7px}.s2g-change-badge{font-size:11px;font-weight:700}.s2g-change-badge--added{color:var(--text-primary,#176b5b)}.s2g-change-badge--removed{color:var(--text-primary,#b42318)}
     .s2g-comparison-scroll{overflow:auto;max-width:100%;max-height:520px;border:1px solid color-mix(in srgb,currentColor 20%,transparent);border-radius:7px}.s2g-comparison{width:100%;min-width:560px;border-collapse:collapse;table-layout:fixed}.s2g-comparison th,.s2g-comparison td{padding:7px 9px;vertical-align:top;text-align:left;border:1px solid color-mix(in srgb,currentColor 12%,transparent);overflow-wrap:anywhere}.s2g-comparison th{background:color-mix(in srgb,currentColor 6%,transparent)}.s2g-comparison .s2g-field{width:22%}
     .s2g-text-comparison td{padding:0}.s2g-text-line{display:flex;gap:9px;min-height:20px;white-space:pre-wrap;padding:2px 7px}.s2g-code-line{font:12px/1.6 ui-monospace,monospace}.s2g-line-number{flex:none;width:34px;text-align:right;user-select:none;opacity:.65}.s2g-line-content{min-width:0;overflow-wrap:anywhere}.s2g-line--before{background:color-mix(in srgb,#cc4747 18%,transparent)}.s2g-line--after{background:color-mix(in srgb,#15976b 18%,transparent)}
-    .s2g-value{margin:0}.s2g-value dt{font-weight:600;margin-top:5px}.s2g-value dd{margin:2px 0 7px 10px;white-space:pre-wrap;overflow-wrap:anywhere}.s2g-value-list{margin:0;padding-left:20px}.s2g-content-card{margin:8px 0;padding:10px;border:1px solid color-mix(in srgb,currentColor 20%,transparent);border-radius:7px}.s2g-content-card h6{font-size:13px;margin:0 0 7px}.s2g-progress{font:13px/1.5 system-ui;margin:10px 0}.s2g-progress ol{padding-left:22px}.s2g-progress li{padding:3px 0}.s2g-progress-state{font-size:11px;font-weight:600;margin-right:8px}.s2g-flow-strip{display:flex;flex-wrap:wrap;align-items:center;gap:10px;font:13px/1.5 system-ui;padding:8px 0}.s2g-flow-strip .s2g-actions{margin:0;margin-left:auto}.s2g-source-name{font:13px/1.5 system-ui;padding:5px 0}.s2g-circuit{min-width:260px}.s2g-workflow-objective{white-space:normal}
+    .s2g-value{margin:0}.s2g-value dt{font-weight:600;margin-top:5px}.s2g-value dd{margin:2px 0 7px 10px;white-space:pre-wrap;overflow-wrap:anywhere}.s2g-value-list{margin:0;padding-left:20px}.s2g-content-card{margin:8px 0;padding:10px;border:1px solid color-mix(in srgb,currentColor 20%,transparent);border-radius:7px}.s2g-content-card h6{font-size:13px;margin:0 0 7px}.s2g-progress{font:13px/1.5 system-ui;margin:10px 0}.s2g-progress ol{padding-left:22px}.s2g-progress li{padding:3px 0}.s2g-progress-state{font-size:11px;font-weight:600;margin-right:8px}.s2g-flow-strip{display:flex;flex-wrap:wrap;align-items:center;gap:10px;font:13px/1.5 system-ui;padding:8px 0}.s2g-flow-strip .s2g-actions{margin:0;margin-left:auto}.s2g-circuit{min-width:260px}.s2g-workflow-objective{white-space:normal}
     html[data-spec2gds-ui] [data-chat-flow-kind="system-prompt"],html[data-spec2gds-ui] [data-chat-flow-kind="context"]{display:none}
     html[data-spec2gds-ui] [data-turn-tail] button[aria-haspopup="dialog"]{display:none}
     html[data-spec2gds-ui] button[aria-label$="of context used"]{display:none}
@@ -855,24 +870,108 @@ window.__ModuleLoader__.load({ id: "@spec2gds/harness-web", factory: (require) =
         execution.status !== "stopped" ? h("button", { disabled: busy, onClick: () => void act("stop") }, "Stop") : null));
   }
 
-  function SourceNameDock({ sessionId, onSourceNamed }) {
+  // Share one polling subscription per sessionId across hero and header source indicators.
+  const boundSourceEntries = new Map();
+  function emitEditAccess(sessionId, mode) {
+    if (typeof window.dispatchEvent === "function" && typeof window.CustomEvent === "function") {
+      window.dispatchEvent(new window.CustomEvent("spec2gds-edit-access", { detail: { sessionId, mode } }));
+    }
+  }
+  function getBoundSourceEntry(sessionId) {
+    let entry = boundSourceEntries.get(sessionId);
+    if (!entry) {
+      entry = {
+        state: { source: null, busy: false, error: "" },
+        listeners: new Set(),
+        onSourceNamed: null,
+        timer: null,
+      };
+      boundSourceEntries.set(sessionId, entry);
+    }
+    return entry;
+  }
+  function updateBoundSourceState(entry, next) {
+    entry.state = { ...entry.state, ...next };
+    for (const listener of entry.listeners) listener(entry.state);
+  }
+  async function refreshBoundSource(sessionId, entry) {
+    try {
+      const result = await api(`/bindings/${encodeURIComponent(sessionId)}?optional=true`);
+      if (boundSourceEntries.get(sessionId) !== entry) return;
+      updateBoundSourceState(entry, {
+        source: result.session ? { ...result.session, editAccess: result.edit_access } : null,
+      });
+      emitEditAccess(sessionId, result.edit_access?.mode);
+      if (entry.onSourceNamed && result.session) await entry.onSourceNamed(result.session);
+    } catch { /* Retain the last known source label while the lookup is unavailable. */ }
+  }
+  function subscribeBoundSource(sessionId, onSourceNamed, listener) {
+    const entry = getBoundSourceEntry(sessionId);
+    if (onSourceNamed) entry.onSourceNamed = onSourceNamed;
+    entry.listeners.add(listener);
+    listener(entry.state);
+    if (entry.timer === null) {
+      void refreshBoundSource(sessionId, entry);
+      entry.timer = setInterval(() => void refreshBoundSource(sessionId, entry), SOURCE_POLL_INTERVAL_MS);
+    }
+    return () => {
+      entry.listeners.delete(listener);
+      if (entry.listeners.size === 0) {
+        if (entry.timer !== null) clearInterval(entry.timer);
+        boundSourceEntries.delete(sessionId);
+      }
+    };
+  }
+  async function resumeSpecEditing(sessionId) {
+    const entry = getBoundSourceEntry(sessionId);
+    updateBoundSourceState(entry, { busy: true, error: "" });
+    try {
+      const result = await api(`/bindings/${encodeURIComponent(sessionId)}/edit-access`, {});
+      if (boundSourceEntries.get(sessionId) !== entry) return;
+      const access = result.edit_access;
+      const previous = entry.state.source;
+      if (previous) updateBoundSourceState(entry, { source: { ...previous, editAccess: access } });
+      emitEditAccess(sessionId, access?.mode);
+      if (access?.mode !== "edit") {
+        window.alert(SPEC_IN_USE_MESSAGE);
+      }
+    } catch (caught) {
+      if (boundSourceEntries.get(sessionId) !== entry) return;
+      updateBoundSourceState(entry, { error: readableError(caught, "Unable to resume editing.") });
+    } finally {
+      if (boundSourceEntries.get(sessionId) === entry) {
+        updateBoundSourceState(entry, { busy: false });
+      }
+    }
+  }
+  function SourceIndicator({ sessionId, onSourceNamed }) {
+    const [state, setState] = React.useState(() => getBoundSourceEntry(sessionId).state);
     React.useEffect(() => {
       if (document.documentElement?.dataset.spec2gdsLaunch === "ready") {
         history.replaceState({ ...history.state, spec2gdsSessionId: sessionId }, "");
       }
+      return subscribeBoundSource(sessionId, onSourceNamed, setState);
     }, [sessionId]);
-    const [source, setSource] = React.useState(null);
-    React.useEffect(() => {
-      let disposed = false;
-      const refresh = async () => {
-        try { const result = await api(`/bindings/${encodeURIComponent(sessionId)}?optional=true`); if (!disposed) { setSource(result.session ? { ...result.session, editAccess: result.edit_access } : null); window.dispatchEvent(new CustomEvent("spec2gds-edit-access", { detail: { sessionId, mode: result.edit_access?.mode } })); if (onSourceNamed && result.session) await onSourceNamed(result.session); } }
-        catch { /* Retain the source label while the lookup is unavailable. */ }
-      };
-      void refresh(); const timer = setInterval(() => void refresh(), 15000);
-      return () => { disposed = true; clearInterval(timer); };
-    }, [sessionId]);
+    const source = state.source;
     if (!source) return null;
-    return h("div", { className: "s2g-source-name" }, h("span", null, `Source: ${source.sourceName || "Selected document"}${source.editAccess?.mode === "read_only" ? " · Read-only — private drafts preserved" : ""}`), source.domain === "spec" ? h("button", { onClick: () => void api(`/bindings/${encodeURIComponent(sessionId)}/edit-access`, {}).then(result => { if (result.edit_access.mode !== "edit") window.alert("This Spec is in use. Open Spec Editor and create a copy to edit independently."); }).catch(() => undefined) }, "Resume editing") : null);
+    const domainLabel = source.domain === "spec" ? "Spec" : source.domain === "circuit" ? "Circuit" : "Source";
+    const sourceLabel = source.sourceName || "Selected document";
+    const readOnly = source.domain === "spec" && source.editAccess?.mode === "read_only";
+    const title = `${domainLabel}: ${sourceLabel}${readOnly ? ` · ${READ_ONLY_NOTICE}` : ""}`;
+    return h("div", {
+      className: `s2g-source-chip${readOnly ? " s2g-source-chip--readonly" : ""}`,
+      "data-s2g-source-mode": source.editAccess?.mode || "unknown",
+      title,
+    },
+    h("span", { className: "s2g-source-chip__label" }, `${domainLabel} · ${sourceLabel}`),
+    readOnly ? h("span", { className: "s2g-source-chip__status" }, "Read-only") : null,
+    readOnly ? h("button", {
+      type: "button",
+      className: "s2g-source-chip__action",
+      disabled: state.busy,
+      onClick: () => void resumeSpecEditing(sessionId),
+    }, "Resume editing") : null,
+    state.error ? h("span", { className: "s2g-source-chip__error", role: "alert" }, state.error) : null);
   }
 
   function FlowPresentationView({ sessionId, executionId, dock = false }) {
@@ -1005,16 +1104,37 @@ window.__ModuleLoader__.load({ id: "@spec2gds/harness-web", factory: (require) =
     return h("p", { className: "s2g-tool-progress", role: failed ? "alert" : "status" }, failed ? "The current action needs attention." : actions[settled ? 1 : 0]);
   }
 
-  function BrandMark() { return h("span", { className: "s2g-mark" }, "S2H"); }
-  function BrandName() { return h("span", { className: "s2g-brand" }, "spec2hw AI Assistant"); }
+  function setProductFavicon() {
+    if (!document.head || typeof document.querySelectorAll !== "function") return;
+    for (const existing of document.querySelectorAll('link[rel="icon"], link[rel="shortcut icon"], link[rel="apple-touch-icon"]')) {
+      existing.remove();
+    }
+    const icon = document.createElement("link");
+    icon.rel = "icon";
+    icon.type = "image/svg+xml";
+    icon.href = PRODUCT_FAVICON_DATA_URL;
+    document.head.appendChild(icon);
+  }
+
+  function BrandMark() { return h("span", { className: "s2g-mark" }, PRODUCT_SHORT_MARK); }
+  function BrandName() { return h("span", { className: "s2g-brand" }, PRODUCT_NAME); }
+  function HeroBrandMark({ size = 34 }) {
+    return h("span", {
+      className: "s2g-hero-mark",
+      style: { width: `${size}px`, height: `${size}px`, fontSize: `${Math.round(size * 0.36)}px` },
+      "aria-hidden": "true",
+    }, PRODUCT_SHORT_MARK);
+  }
+  function HeroHeadline() { return h("span", null, PRODUCT_NAME); }
 
   module.exports.inject = ["slots", "uiConversation", "uiSession", "sessions", "uiWorkspace", "workspaces"];
   module.exports.apply = function apply(ctx) {
     if (document.documentElement) document.documentElement.dataset.spec2gdsUi = "true";
     const setProductTitle = () => {
-      if (document.title !== "spec2hw Assistant") document.title = "spec2hw Assistant";
+      if (document.title !== PRODUCT_NAME) document.title = PRODUCT_NAME;
     };
     setProductTitle();
+    setProductFavicon();
     if (typeof MutationObserver === "function") {
       const titleObserver = new MutationObserver(setProductTitle);
       titleObserver.observe(document.head, { childList: true, subtree: true, characterData: true });
@@ -1032,9 +1152,17 @@ window.__ModuleLoader__.load({ id: "@spec2gds/harness-web", factory: (require) =
       await createBoundSession(ctx, undefined, workspace);
       return true;
     } });
+    const renderSourceIndicator = props => h(SourceIndicator, {
+      ...props,
+      key: props.sessionId,
+      onSourceNamed: source => ensureWorkspace(ctx, { path: source.workspacePath, title: source.workspaceTitle }),
+    });
     ctx.slots.inject("sidebar.brand.mark", () => ctx.slots.register({ name: "sidebar.brand.mark" }, BrandMark));
     ctx.slots.inject("sidebar.brand.name", () => ctx.slots.register({ name: "sidebar.brand.name" }, BrandName));
-    ctx.slots.inject("conversation.input.dock", () => ctx.slots.register({ name: "conversation.input.dock", id: "source-name", order: 10 }, props => h(SourceNameDock, { ...props, key: props.sessionId, onSourceNamed: source => ensureWorkspace(ctx, { path: source.workspacePath, title: source.workspaceTitle }) })));
+    ctx.slots.inject("conversation.hero.brand.mark", () => ctx.slots.register({ name: "conversation.hero.brand.mark" }, HeroBrandMark));
+    ctx.slots.inject("conversation.hero.headline", () => ctx.slots.register({ name: "conversation.hero.headline" }, HeroHeadline));
+    ctx.slots.inject("conversation.hero.options", () => ctx.slots.register({ name: "conversation.hero.options", id: "source-name", order: 10 }, renderSourceIndicator));
+    ctx.slots.inject("conversation.session.header.utilities", () => ctx.slots.register({ name: "conversation.session.header.utilities", id: "source-name", order: 10 }, renderSourceIndicator));
     ctx.slots.inject("conversation.input.dock", () => ctx.slots.register({ name: "conversation.input.dock", id: "execution", order: 11 }, props => h(ExecutionDock, { ...props, key: props.sessionId })));
     ctx.slots.inject("conversation.input.dock", () => ctx.slots.register({ name: "conversation.input.dock", id: "proposal-approvals", order: 12 }, props => h(ProposalApprovalDock, { ...props, key: props.sessionId })));
     ctx.slots.inject("conversation.input.dock", () => ctx.slots.register({ name: "conversation.input.dock", id: "flow-approvals", order: 13 }, FlowApprovalDock));

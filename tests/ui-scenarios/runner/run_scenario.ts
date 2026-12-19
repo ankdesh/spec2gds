@@ -183,6 +183,8 @@ async function checkAssistantPresentation(page: Page, output: string, flowTitle:
   await expect(completed).toContainText(flowTitle);
   if (showOpenSpecButton) await expect(page.getByRole("button", { name: "Open Spec conversation", exact: true })).toBeVisible();
   for (const name of ["Technical details", "System prompt", "Context injection", "Decision details"]) await expect(page.getByText(name, { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Into the Unknown", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Resume editing", exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Save to Spec", exact: true })).toHaveCount(0);
   await page.reload();
   await page.getByRole("tree", { name: "Sessions", exact: true })

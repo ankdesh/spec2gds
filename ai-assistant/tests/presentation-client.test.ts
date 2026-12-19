@@ -153,3 +153,185 @@ test('circuit diff keeps component visibility consistent across panes and connec
   assert.doesNotMatch(content(svgs[1]), /ComponentAdder/);
   assert.equal(nodes(svgs[1], node => node.type === 'line').length, 1);
 });
+
+test('hero branding replaces DeepSeek mark/headline/title/favicon with spec2hw identity', () => {
+  let definition: any;
+  const slots = new Map<string, any>();
+  const removed: string[] = [];
+  const appended: any[] = [];
+  const React = {
+    Fragment: 'fragment',
+    createElement: (type: any, props: any, ...children: any[]) => ({ type, props: props || {}, children: children.flat(Infinity) }),
+    useState: (initial: any) => [typeof initial === 'function' ? initial() : initial, () => {}],
+    useEffect() {},
+  };
+  const doc = {
+    title: 'DSH Local Build',
+    createElement: (tag: string) => ({ tag, dataset: {} as Record<string, string>, rel: '', type: '', href: '' }),
+    head: { appendChild: (el: any) => appended.push(el) },
+    documentElement: { dataset: {} },
+    querySelectorAll: (selector: string) => selector.includes('link[rel="icon"]')
+      ? [{ remove: () => removed.push('favicon.svg') }, { remove: () => removed.push('favicon-dark.svg') }]
+      : [],
+  };
+  vm.runInNewContext(readFileSync(new URL('../client/index.js', import.meta.url), 'utf8'), {
+    window: { __ModuleLoader__: { load(value: any) { definition = value; } } },
+    document: doc,
+    URL, URLSearchParams, location: { search: '', hash: '' }, queueMicrotask() {},
+  });
+  definition.factory(() => React).apply({
+    uiSession: { registerNewSessionHandler() {} },
+    uiConversation: { events: { register() {} } },
+    slots: {
+      inject: (_name: string, register: any) => register(),
+      register: (options: any, component: any) => slots.set(`${options.name}:${options.key || options.id || ''}`, { options, component }),
+    },
+  });
+  assert.equal(doc.title, 'spec2hw AI Assistant');
+  assert.deepEqual(removed, ['favicon.svg', 'favicon-dark.svg']);
+  const icon = appended.find(el => el.tag === 'link' && el.rel === 'icon');
+  assert.ok(icon);
+  assert.equal(icon.type, 'image/svg+xml');
+  assert.match(decodeURIComponent(icon.href), /S2H/);
+  const heroMark = slots.get('conversation.hero.brand.mark:').component({ size: 34 });
+  assert.equal(content(heroMark), 'S2H');
+  assert.equal(heroMark.props.style.width, '34px');
+  const heroHeadline = slots.get('conversation.hero.headline:').component({});
+  assert.equal(content(heroHeadline), 'spec2hw AI Assistant');
+  assert.equal(slots.has('conversation.input.dock:source-name'), false);
+  assert.ok(slots.has('conversation.hero.options:source-name'));
+  assert.ok(slots.has('conversation.session.header.utilities:source-name'));
+});
+
+test('source indicator shares one poll, hides Resume editing when writable, and updates immediately on resume', async () => {
+  let definition: any;
+  const slots = new Map<string, any>();
+  const events: Array<{ type: string; detail: any }> = [];
+  const alerts: string[] = [];
+  const timers: Array<{ id: number; fn: () => void }> = [];
+  let clearedTimers = 0;
+  let nextTimerId = 1;
+  let bindingResponse: any = { session: { domain: 'spec', sourceName: 'Try1', workspacePath: '/w', workspaceTitle: 'Try1' }, edit_access: { mode: 'edit' } };
+  let resumeHandler: () => Promise<{ ok: boolean; status: number; json: () => Promise<any> }> = async () => ({
+    ok: true, status: 200, json: async () => ({ edit_access: { mode: 'edit', context_id: 'ctx-2' } }),
+  });
+  let bindingFetches = 0;
+  const renderInstances: Array<{ states: any[]; effects: Array<() => void | (() => void)>; cleanups: Array<() => void> }> = [];
+  let activeInstance: (typeof renderInstances)[number] | null = null;
+  let hookCursor = 0;
+  const React = {
+    Fragment: 'fragment',
+    createElement: (type: any, props: any, ...children: any[]) => ({ type, props: props || {}, children: children.flat(Infinity) }),
+    useState(initial: any) {
+      const inst = activeInstance!;
+      const idx = hookCursor++;
+      if (!(idx in inst.states)) inst.states[idx] = typeof initial === 'function' ? initial() : initial;
+      const setState = (value: any) => { inst.states[idx] = typeof value === 'function' ? value(inst.states[idx]) : value; };
+      return [inst.states[idx], setState];
+    },
+    useEffect(effect: () => void | (() => void)) {
+      activeInstance!.effects.push(effect);
+    },
+  };
+  const mount = (component: any, props: any) => {
+    const inst = { states: [] as any[], effects: [] as Array<() => void | (() => void)>, cleanups: [] as Array<() => void> };
+    renderInstances.push(inst);
+    const draw = () => {
+      activeInstance = inst;
+      hookCursor = 0;
+      inst.effects = [];
+      const outer = component(props);
+      const tree = typeof outer?.type === 'function' ? outer.type(outer.props) : outer;
+      activeInstance = null;
+      return tree;
+    };
+    const first = draw();
+    for (const effect of inst.effects) {
+      const cleanup = effect();
+      if (typeof cleanup === 'function') inst.cleanups.push(cleanup);
+    }
+    return { draw, unmount: () => inst.cleanups.forEach(fn => fn()), initial: first };
+  };
+  class MockCustomEvent {
+    type: string;
+    detail: any;
+    constructor(type: string, init: { detail: any }) { this.type = type; this.detail = init.detail; }
+  }
+  vm.runInNewContext(readFileSync(new URL('../client/index.js', import.meta.url), 'utf8'), {
+    window: {
+      __ModuleLoader__: { load(value: any) { definition = value; } },
+      CustomEvent: MockCustomEvent,
+      dispatchEvent: (event: any) => events.push({ type: event.type, detail: event.detail }),
+      alert: (msg: string) => alerts.push(msg),
+    },
+    document: { createElement: () => ({ dataset: {} }), head: { appendChild() {} }, documentElement: { dataset: { spec2gdsLaunch: 'ready' } } },
+    history: { state: {}, replaceState() {} },
+    fetch: async (url: string) => {
+      if (url.endsWith('/edit-access')) return resumeHandler();
+      bindingFetches += 1;
+      return { ok: true, status: 200, json: async () => bindingResponse };
+    },
+    setInterval: (fn: () => void) => { const id = nextTimerId++; timers.push({ id, fn }); return id; },
+    clearInterval: () => { clearedTimers += 1; },
+    URL, URLSearchParams, location: { search: '', hash: '' }, queueMicrotask() {},
+  });
+  definition.factory(() => React).apply({
+    uiSession: { registerNewSessionHandler() {} },
+    uiConversation: { events: { register() {} } },
+    workspaces: { list: { getSnapshot: () => ({ items: [{ workspaceId: 'ws-1', path: '/w', title: 'Try1' }] }) } },
+    slots: {
+      inject: (_name: string, register: any) => register(),
+      register: (options: any, component: any) => slots.set(`${options.name}:${options.key || options.id || ''}`, { options, component }),
+    },
+  });
+  const heroSlot = slots.get('conversation.hero.options:source-name').component;
+  const headerSlot = slots.get('conversation.session.header.utilities:source-name').component;
+  const heroMount = mount(heroSlot, { sessionId: 'sess-1' });
+  const headerMount = mount(headerSlot, { sessionId: 'sess-1' });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(bindingFetches, 1);
+  assert.equal(timers.length, 1);
+
+  const writableTree = heroMount.draw();
+  assert.equal(content(writableTree), 'Spec · Try1');
+  assert.equal(nodes(writableTree, node => node.type === 'button').length, 0);
+
+  // Switch to read-only via poll refresh.
+  bindingResponse = { session: { domain: 'spec', sourceName: 'Try1', workspacePath: '/w', workspaceTitle: 'Try1' }, edit_access: { mode: 'read_only' } };
+  timers[0].fn();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  const readOnlyTree = headerMount.draw();
+  assert.match(content(readOnlyTree), /Spec · Try1.*Read-only.*Resume editing/);
+  const resumeButton = nodes(readOnlyTree, node => node.type === 'button')[0];
+  assert.ok(resumeButton);
+
+  // Server failure surfaces explicitly.
+  resumeHandler = async () => ({ ok: false, status: 503, json: async () => ({ error: 'Spec service offline' }) });
+  resumeButton.props.onClick();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  const errorTree = heroMount.draw();
+  assert.match(content(errorTree), /Spec service offline/);
+
+  // Contended lease alerts user.
+  resumeHandler = async () => ({ ok: true, status: 200, json: async () => ({ edit_access: { mode: 'read_only' } }) });
+  resumeButton.props.onClick();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(alerts.length, 1);
+
+  // Successful acquire updates state immediately without waiting for the next poll.
+  const fetchesBeforeResume = bindingFetches;
+  resumeHandler = async () => ({ ok: true, status: 200, json: async () => ({ edit_access: { mode: 'edit', context_id: 'ctx-2' } }) });
+  resumeButton.props.onClick();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  const resumedTree = heroMount.draw();
+  assert.equal(bindingFetches, fetchesBeforeResume);
+  assert.equal(content(resumedTree), 'Spec · Try1');
+  assert.equal(nodes(resumedTree, node => node.type === 'button').length, 0);
+  assert.equal(events.at(-1)?.type, 'spec2gds-edit-access');
+  assert.equal(events.at(-1)?.detail.mode, 'edit');
+
+  heroMount.unmount();
+  assert.equal(clearedTimers, 0);
+  headerMount.unmount();
+  assert.equal(clearedTimers, 1);
+});
