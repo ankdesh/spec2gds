@@ -33,6 +33,17 @@ export interface LayoutResult {
   elapsed_ms: number;
 }
 
+/** Attach the displayed positions and routes to a disposable render document. */
+export function materializeCircuitLayout(document: CircuitDocument, result: LayoutResult): CircuitDocument {
+  return { ...document, layout: {
+    ...document.layout,
+    direction: result.layout.direction,
+    instance_geometry: result.layout.node_geometry,
+    terminal_placements: result.layout.terminal_placements,
+    net_routes: result.layout.net_routes,
+  } };
+}
+
 export interface CircuitDocumentLayoutResult extends LayoutResult {
   document: CircuitDocument;
 }

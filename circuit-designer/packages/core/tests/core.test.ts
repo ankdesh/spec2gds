@@ -183,6 +183,8 @@ describe("independent circuit core", () => {
     expect(validateCircuitDocument(document).valid).toBe(true);
     expect(renderCircuitSvg(document)).toContain("CYCLE EDGE 1");
     expect(renderCircuitSvg(document)).toContain("+1 cycle");
+    expect(renderCircuitSvg(document, { showTimingOverlay: false })).not.toContain("+1 cycle");
+    expect(renderCircuitSvg(document, { showTimingOverlay: false })).not.toContain("CYCLE EDGE 1");
   });
 
   it("uses annotated stages rather than the horizontal order of connected instances", () => {
@@ -216,7 +218,7 @@ describe("independent circuit core", () => {
     const cdc = analyzeCircuitTiming(document).paths[0];
     expect(cdc).toEqual(expect.objectContaining({ status: "cdc", source_domain_id: "default", target_domain_id: "io" }));
     expect(cdc).not.toHaveProperty("cycles");
-    expect(renderCircuitSvg(document)).toContain(">CDC<");
+    expect(renderCircuitSvg(document)).toContain(">Clock-domain crossing<");
     document.timing.cycle_edges[0].x = 100;
     expect(validateCircuitDocument(document).diagnostics.map((item) => item.code)).toContain("cycle_edge_intersects_instance");
     delete document.timing.subject_domain_overrides["instance:consumer_0"];

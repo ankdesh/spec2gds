@@ -8,7 +8,7 @@ import type {
 } from "./types.generated";
 import { endpointTerminalKey, terminalDefaultPlacement, projectDocument } from "./model";
 import { circuitFrameGeometry, reanchorCircuitFrameRoutes, circuitTerminalPoint, effectiveCircuitTerminalPlacements, CIRCUIT_FRAME_HEADER_HEIGHT, type CircuitContainerPresentation } from "./frame";
-import { analyzeCircuitTiming, effectiveCircuitTiming, sortedCycleEdges, stageLabel, type TimingPathAnalysis } from "./timing";
+import { analyzeCircuitTiming, effectiveCircuitTiming, sortedCycleEdges, stageLabel, timingNetLabels } from "./timing";
 import { blueprintSlateTheme, type CircuitThemeDefinition } from "./theme";
 import { componentTitlePresentation } from "./presentation";
 
@@ -61,6 +61,7 @@ for (const key of ["generic", "buffer", "not", "and", "nand", "or", "nor", "xor"
 export interface SvgExportOptions {
   selection?: string[];
   padding?: number;
+  showTimingOverlay?: boolean;
   registry?: RendererRegistry;
   /** Effective boundary boxes from the same layout pass used by the canvas. */
   boundaryGeometry?: Record<string, NodeGeometry>;
@@ -212,7 +213,7 @@ export function renderCircuitSvg(document: CircuitDocument, options: SvgExportOp
   const instanceGeometry = materializeInstanceGeometry(document);
   const graph = projectDocument(document);
   const placements = effectiveCircuitTerminalPlacements(graph);
-  document = { ...document, layout: { ...document.layout, terminal_placements: placements } };
+  document = { ...document, layout: { ...document.layout, instance_geometry: instanceGeometry, terminal_placements: placements } };
   const frame = circuitFrameGeometry(graph, instanceGeometry, placements, document.layout.net_routes, document.layout.grid_size);
   const boundaryGeometry = options.boundaryGeometry ?? frame.boundary_geometry;
   const containerGeometry = options.containerGeometry ?? frame.container_geometry;
@@ -245,7 +246,7 @@ export function renderCircuitSvg(document: CircuitDocument, options: SvgExportOp
   }));
   const routePoints = nets.flatMap((net) => document.layout.net_routes[net.id]?.vertices.map((vertex) => vertex.point) ?? []);
   const timing = effectiveCircuitTiming(document);
-  const cycleEdges = document.timing ? sortedCycleEdges(timing) : [];
+  const cycleEdges = options.showTimingOverlay !== false && document.timing ? sortedCycleEdges(timing) : [];
   const padding = options.padding ?? 40;
 
   const xs = [...boxes.flatMap((box) => [box.x, box.x + box.width]), ...routePoints.map((point) => point.x), ...cycleEdges.map((edge) => edge.x)];
@@ -284,21 +285,8 @@ export function renderCircuitSvg(document: CircuitDocument, options: SvgExportOp
       `<text x="${edge.x + 6}" y="${minY + 31}" class="stage-label">${escapeXml(stageLabel(timing, index + 1).toUpperCase())}</text>`,
     ].join("")),
   ].join("");
-  const timingAnalysis = analyzeCircuitTiming(document, boundaryGeometry);
-  const pathLabels = new Map<string, { text: string; status: TimingPathAnalysis["status"] }>();
-  for (const path of timingAnalysis.paths) {
-    if (path.status === "unannotated") continue;
-    const current = pathLabels.get(path.net_id);
-    if (path.status === "cdc") {
-      pathLabels.set(path.net_id, { text: "CDC", status: path.status });
-    } else if (path.status === "ready" && (path.cycles ?? 0) > 0 && current?.status !== "cdc") {
-      const previousCycles = current?.status === "ready" ? Number(current.text.match(/\d+/)?.[0] ?? 0) : 0;
-      const cycles = Math.max(previousCycles, path.cycles ?? 0);
-      pathLabels.set(path.net_id, { text: `+${cycles} cycle${cycles === 1 ? "" : "s"}`, status: path.status });
-    } else if (!current && path.status !== "ready") {
-      pathLabels.set(path.net_id, { text: "TIMING ?", status: path.status });
-    }
-  }
+  const paths = options.showTimingOverlay === false ? [] : analyzeCircuitTiming(document, boundaryGeometry).paths;
+  const pathLabels = new Map(timingNetLabels(paths).map(label => [label.netId, label]));
   const latencyMarkup = nets.flatMap((net) => {
     const label = pathLabels.get(net.id);
     if (!label) return [];
@@ -308,7 +296,7 @@ export function renderCircuitSvg(document: CircuitDocument, options: SvgExportOp
     const x = points.reduce((sum, point) => sum + point.x, 0) / points.length;
     const y = Math.min(...points.map((point) => point.y)) - 9;
     const labelWidth = Math.max(50, label.text.length * 6 + 12);
-    return [`<g class="latency-label latency-label--${label.status}"><rect x="${x - labelWidth / 2}" y="${y - 11}" width="${labelWidth}" height="16" rx="4"/><text x="${x}" y="${y}" text-anchor="middle">${escapeXml(label.text)}</text></g>`];
+    return [`<g class="latency-label latency-label--${label.status}"><title>${escapeXml(label.detail)}</title><rect x="${x - labelWidth / 2}" y="${y - 11}" width="${labelWidth}" height="16" rx="4"/><text x="${x}" y="${y}" text-anchor="middle">${escapeXml(label.text)}</text></g>`];
   }).join("");
   return [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${Math.ceil(width)}" height="${Math.ceil(height)}" viewBox="${minX} ${minY} ${width} ${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(document.label)}">`,

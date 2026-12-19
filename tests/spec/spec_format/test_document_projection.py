@@ -6,6 +6,7 @@ import dataclasses
 import pytest
 
 from spec2gds.spec.spec_format import document as document_module
+from spec2gds.spec.spec_format.archive import SpecPackage
 from spec2gds.spec.spec_format.circuit_adapter import CircuitAdapterError
 from spec2gds.spec.spec_format.document import (
     A2UI_CATALOG_ID,
@@ -16,10 +17,21 @@ from spec2gds.spec.spec_format.ir import (
     ConnectionIR,
     EndpointSliceIR,
     ExternalPortEndpointIR,
+    InstanceIR,
     PortEndpointIR,
     SpecRevision,
 )
 from spec2gds.spec.spec_format.testing import build_test_package
+from spec2gds.spec.spec_format.transactions import (
+    AddComponentPort,
+    CreateHardware,
+    SetDesignInterface,
+    SpecEditTransaction,
+    UpdateParameter,
+    UpsertConnection,
+    UpsertInstance,
+    WirePortInput,
+)
 
 
 def _projection():
@@ -46,6 +58,38 @@ def test_connection_tables_show_independent_numeric_and_symbolic_selections() ->
     assert rows[2].cells["endpoints"].value == "u_lane.din[N-1:0]"
     assert rows[2].cells["external"].value == "data[M+N-1:M]"
     assert rows[2].cells["width"].value == "Not resolved"
+
+
+def test_connection_table_uses_design_boundary_and_instance_parameter_override() -> None:
+    import lxml.etree as etree
+
+    revision = SpecRevision.from_package(SpecPackage.create("connection_widths"))
+    created = SpecEditTransaction(revision.source_revision_hash, (
+        CreateHardware("component", "Child"), CreateHardware("design", "Top"),
+    ), "authoring").apply(revision)
+    assert created.revision is not None, created.diagnostics
+    component = created.revision.components[0]
+    design = created.revision.designs[0]
+    connection = ConnectionIR("data", "ad_hoc",
+        port_endpoints=(PortEndpointIR("u_child", "din"),),
+        external_ports=(ExternalPortEndpointIR("data_in"),))
+    edited = SpecEditTransaction(created.revision.source_revision_hash, (
+        UpdateParameter(component.ref, {"name": "WIDTH", "rtl_type": "int unsigned", "value": "4"}),
+        AddComponentPort(component.ref, "din", WirePortInput("in", "WIDTH-1:0")),
+        SetDesignInterface(design.ref, ({"name": "data_in", "direction": "in", "range": "7:0"},), ()),
+        UpsertInstance(design.ref, InstanceIR("u_child", component.vlnv, {"WIDTH": "8"})),
+        UpsertConnection(design.ref, connection),
+    ), "authoring").apply(created.revision)
+    assert edited.revision is not None, edited.diagnostics
+    saved = edited.revision.designs[0]
+
+    def width_label(value):
+        tables = document_module._design_tables(value, etree.fromstring(b"<design/>"), {}, edited.revision)
+        return next(table for table in tables if table.kind == "ad_hoc_connections").rows[0].cells["width"].value
+
+    assert width_label(saved) == "8 bits"
+    mismatch = dataclasses.replace(saved, instances=(InstanceIR("u_child", component.vlnv),))
+    assert width_label(mismatch) == "Width mismatch"
 
 
 def test_document_projection_has_stable_human_hierarchy_and_profile_tables() -> None:

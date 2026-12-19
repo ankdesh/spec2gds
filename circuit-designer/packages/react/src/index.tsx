@@ -71,6 +71,7 @@ import {
   componentTitlePresentation,
   sortedCycleEdges,
   stageLabel,
+  timingNetLabels,
   circuitFrameGeometry,
   type CircuitContainerPresentation,
 } from "@spec2gds/circuit-core";
@@ -78,7 +79,7 @@ import { layoutCircuitDocument } from "@spec2gds/circuit-layout";
 
 export type CircuitCanvasSelectionItem = { kind: "node" | "boundary" | "net" | "cycle-edge"; id: string };
 export type CircuitCanvasSelection = CircuitCanvasSelectionItem[];
-export type CircuitConnectionRejectionReason = "same_terminal" | "terminal_in_use" | "invalid_target";
+export type CircuitConnectionRejectionReason = "same_terminal" | "invalid_target";
 export type CircuitCanvasPoint = { x: number; y: number };
 
 export type CircuitCanvasContextTarget =
@@ -161,6 +162,7 @@ export interface CircuitDesignerCanvasProps {
   onCycleEdgeChange?: (edge: CycleEdgeMarkerV1) => void;
   onCanvasPointClick?: (point: CircuitCanvasPoint) => void;
   timingAnalysis?: CircuitTimingAnalysis;
+  onInspectTimingNet?: (netId: string) => void;
 }
 
 type CircuitNodeData = {
@@ -174,6 +176,7 @@ type CircuitNodeData = {
   occupiedTerminalIds: Set<string>;
   pendingTerminalId?: string;
   onTerminalActivate: (terminalId: string) => void;
+  onOpenInstance?: () => void;
   canEditPort?: (terminalId: string) => boolean;
   onEditPort?: (terminalId: string, anchor: HTMLElement) => void;
   contextTarget: Extract<CircuitCanvasContextTarget, { kind: "node" | "boundary" }>;
@@ -241,6 +244,12 @@ function CircuitNodeView({ data, id, selected }: NodeProps<CircuitFlowNode>) {
     <div className={data.contextTarget.kind === "boundary" ? "cd-node cd-node--boundary" : "cd-node"} title={data.contextTarget.kind === "boundary" ? undefined : description}>
       {data.contextTarget.kind !== "boundary" && <>
         <div className="cd-node__title" tabIndex={0} aria-label={description} title={description}
+          onKeyDown={event => {
+            if (event.key !== "Enter" || !data.onOpenInstance) return;
+            event.preventDefault();
+            event.stopPropagation();
+            data.onOpenInstance();
+          }}
           data-caption-visible={title.visible} style={{ fontSize: title.fontSize, visibility: title.visible ? "visible" : "hidden" }}>
           {!customRenderer && symbolRenderer?.({ node: data.circuitNode })}<span className="cd-node__component-name">{data.circuitNode.label}</span>
         </div>
@@ -546,10 +555,11 @@ interface CycleEdgeOverlayProps {
   onChange?: (edge: CycleEdgeMarkerV1) => void;
   onContextMenu: (target: CircuitCanvasContextTarget, anchor: CircuitContextAnchor) => void;
   analysis?: CircuitTimingAnalysis;
+  onInspectNet?: (netId: string) => void;
   layout: DiagramLayout;
 }
 
-function CycleEdgeOverlay({ timing, viewport, editable, selectedId, gridSize, canvasRef, onSelect, onChange, onContextMenu, analysis, layout }: CycleEdgeOverlayProps) {
+function CycleEdgeOverlay({ timing, viewport, editable, selectedId, gridSize, canvasRef, onSelect, onChange, onContextMenu, analysis, layout, onInspectNet }: CycleEdgeOverlayProps) {
   const drag = useRef<{ pointerId: number; edge: CycleEdgeMarkerV1 }>();
   const [preview, setPreview] = useState<Record<string, number>>({});
   const edges = sortedCycleEdges(timing);
@@ -557,12 +567,6 @@ function CycleEdgeOverlay({ timing, viewport, editable, selectedId, gridSize, ca
     const bounds = canvasRef.current?.getBoundingClientRect();
     return Math.round(((clientX - (bounds?.left ?? 0) - viewport.x) / viewport.zoom) / gridSize) * gridSize;
   };
-  const pathLabels = new Map<string, CircuitTimingAnalysis["paths"][number]>();
-  for (const path of analysis?.paths ?? []) {
-    if (path.status === "unannotated") continue;
-    const current = pathLabels.get(path.net_id);
-    if (!current || path.status !== "ready" || (path.cycles ?? 0) > (current.cycles ?? 0)) pathLabels.set(path.net_id, path);
-  }
   return <div className="cd-cycle-edges" aria-label="Cycle edges">
     {edges.length ? <span className="cd-cycle-edge__leading-stage" style={{ left: viewport.x + 8 }}>
       {stageLabel(timing, 0)}
@@ -618,13 +622,17 @@ function CycleEdgeOverlay({ timing, viewport, editable, selectedId, gridSize, ca
         <span className="cd-cycle-edge__stage">{edge.next_stage_label ?? `Stage ${index + 1}`}</span>
       </button>;
     })}
-    {[...pathLabels.values()].flatMap((path) => {
-      const points = layout.net_routes?.[path.net_id]?.vertices.map((vertex) => vertex.point) ?? [];
-      if (!points.length || (path.status === "ready" && !(path.cycles ?? 0))) return [];
+    {timingNetLabels(analysis?.paths ?? []).map(({ netId, text: label, status, detail: title }) => {
+      const points = layout.net_routes?.[netId]?.vertices.map((vertex) => vertex.point) ?? [];
+      if (!points.length) return null;
       const x = points.reduce((sum, point) => sum + point.x, 0) / points.length;
       const y = Math.min(...points.map((point) => point.y));
-      const label = path.status === "ready" ? `+${path.cycles} cycle${path.cycles === 1 ? "" : "s"}` : path.status === "cdc" ? "CDC" : "Timing warning";
-      return [<span className={`cd-latency-label cd-latency-label--${path.status}`} key={`${path.net_id}:${path.target}`} style={{ left: x * viewport.zoom + viewport.x, top: y * viewport.zoom + viewport.y }}>{label}</span>];
+      const className = `cd-latency-label cd-latency-label--${status}`;
+      const style = { left: x * viewport.zoom + viewport.x, top: y * viewport.zoom + viewport.y };
+      return onInspectNet
+        ? <button className={className} key={netId} title={title} style={style} type="button"
+            onClick={() => onInspectNet(netId)}>{label}</button>
+        : <span className={className} key={netId} title={title} style={style}>{label}</span>;
     })}
   </div>;
 }
@@ -635,7 +643,7 @@ function CanvasMeasurementStatus({ onReady }: { onReady: (ready: boolean) => voi
   return null;
 }
 
-function CircuitDesignerCanvasInner({ graph, layout, boundaryGeometry: suppliedBoundaryGeometry, containerGeometry: suppliedContainerGeometry, container, onAddBoundaryPort, canAddBoundaryPort = false, addBoundaryPortDisabledReason, componentLabels = {}, selection = [], onSelectionChange, onOpenInstance, editable = false, onNodeGeometryChanges, onConnectTerminals, onConnectionRejected, canEditPort, onEditPort, gridSize = 20, allowViewportNavigation = true, fitViewOnInit = true, onNetRouteChange, rendererRegistry, elementStatus, viewport, onViewportChange, showInlineViewportControls = true, viewportPanMouseButtons = [0], viewportPanActivationKeyCode = "Space", wheelBindings, useDefaultEscapeBinding = true, onContextMenuRequest, timing, showTimingOverlay = true, onCycleEdgeChange, onCanvasPointClick, timingAnalysis }: CircuitDesignerCanvasProps, forwardedRef: ForwardedRef<CircuitDesignerCanvasHandle>) {
+function CircuitDesignerCanvasInner({ graph, layout, boundaryGeometry: suppliedBoundaryGeometry, containerGeometry: suppliedContainerGeometry, container, onAddBoundaryPort, canAddBoundaryPort = false, addBoundaryPortDisabledReason, componentLabels = {}, selection = [], onSelectionChange, onOpenInstance, editable = false, onNodeGeometryChanges, onConnectTerminals, onConnectionRejected, canEditPort, onEditPort, gridSize = 20, allowViewportNavigation = true, fitViewOnInit = true, onNetRouteChange, rendererRegistry, elementStatus, viewport, onViewportChange, showInlineViewportControls = true, viewportPanMouseButtons = [0], viewportPanActivationKeyCode = "Space", wheelBindings, useDefaultEscapeBinding = true, onContextMenuRequest, timing, showTimingOverlay = true, onCycleEdgeChange, onCanvasPointClick, timingAnalysis, onInspectTimingNet }: CircuitDesignerCanvasProps, forwardedRef: ForwardedRef<CircuitDesignerCanvasHandle>) {
   const canvasRef = useRef<HTMLDivElement>(null);
   const connectionDragged = useRef(false);
   const instanceRef = useRef<ReactFlowInstance<CircuitFlowNode, CircuitFlowEdge>>();
@@ -752,6 +760,7 @@ function CircuitDesignerCanvasInner({ graph, layout, boundaryGeometry: suppliedB
         pendingTerminalId,
         onTerminalActivate: activateTerminal,
         canEditPort, onEditPort: editPort,
+        onOpenInstance: onOpenInstance ? () => onOpenInstance(node.id) : undefined,
         contextTarget: { kind: "node", nodeId: node.id },
         onTerminalContextMenu: emitContextMenu,
       },
@@ -1089,6 +1098,7 @@ function CircuitDesignerCanvasInner({ graph, layout, boundaryGeometry: suppliedB
         onChange={onCycleEdgeChange}
         onContextMenu={emitContextMenu}
         analysis={timingAnalysis}
+        onInspectNet={onInspectTimingNet}
         layout={layout}
       />}
     </div>

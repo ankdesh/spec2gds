@@ -55,6 +55,7 @@ import {
 } from "@spec2gds/circuit-core";
 import {
   createLayoutTask,
+  materializeCircuitLayout,
   layoutCircuitGraph,
   routeCircuitNets,
   type LayoutResult,
@@ -459,10 +460,7 @@ export function App({
   const timingAnalysis = useMemo(() => {
     if (!document) return { subjects: [], paths: [], diagnostics: [] };
     if (!layout || layoutGraphRef.current !== graph) return analyzeCircuitTiming(document);
-    return analyzeCircuitTiming({
-      ...document,
-      layout: { ...document.layout, instance_geometry: layout.layout.node_geometry },
-    }, layout.boundary_geometry);
+    return analyzeCircuitTiming(materializeCircuitLayout(document, layout), layout.boundary_geometry);
   }, [document, graph, layout]);
 
   useEffect(() => {
@@ -1593,7 +1591,7 @@ export function App({
           net_routes: structuredClone(layout.layout.net_routes),
         },
       };
-      const options = { boundaryGeometry: layout.boundary_geometry, containerGeometry: layout.container_geometry, container: containerPresentation, theme };
+      const options = { boundaryGeometry: layout.boundary_geometry, containerGeometry: layout.container_geometry, container: containerPresentation, theme, showTimingOverlay: timingOverlayVisible };
       const stem = publicFilenameStem(snapshot.document.label || snapshot.document.design.label || "Circuit");
       if (format === "svg") {
         await files.write({ suggestedName: `${stem}.svg`, mediaType: "image/svg+xml", data: renderCircuitSvg(exportDocument, options) });
@@ -2893,6 +2891,11 @@ export function App({
             useDefaultEscapeBinding={false}
             timing={timing}
             timingAnalysis={timingAnalysis}
+            onInspectTimingNet={netId => {
+              setSelection([{ kind: "net", id: netId }]);
+              setActivePanel("timing");
+              setPreferences(current => ({ ...current, ui: { ...current.ui, inspector_open: true } }));
+            }}
             showTimingOverlay={timingOverlayVisible}
             onCycleEdgeChange={updateCycleEdge}
             onCanvasPointClick={(point) => {

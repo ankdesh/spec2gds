@@ -12,6 +12,7 @@ import hashlib
 import json
 import re
 import typing
+from functools import cache
 
 import lxml.etree as etree
 import pydantic
@@ -21,6 +22,7 @@ from spec2gds.spec.spec_format.circuit_adapter import (
     CircuitAdapterError,
     project_source_to_circuit,
 )
+from spec2gds.spec.spec_format.design_interfaces import boundary_interface, instance_interface, resolve_ports
 from spec2gds.spec.spec_format.ir import (
     AbstractionDefinitionIR,
     BusDefinitionIR,
@@ -623,13 +625,32 @@ def _design_tables(
     """
     prefix = _anchor("design", design.ref.entity_id)
     components = {item.vlnv: item for item in revision.components}
-    instances_by_name = {item.name: components.get(item.component_vlnv) for item in design.instances}
-    parent = next((item for item in revision.components if revision.internal_design(item) == design), None)
+    instances_by_name = {item.name: item for item in design.instances}
+    boundary = boundary_interface(revision, design)
 
-    def endpoint_width(component: ComponentIR | None, name: str) -> int | str | None:
-        return next((port.width for port in component.ports if port.name == name), None) if component else None
+    @cache
+    def port_widths(instance_name: str | None) -> dict[str, int]:
+        instance = instances_by_name.get(instance_name) if instance_name is not None else None
+        interface = boundary if instance_name is None else components.get(instance.component_vlnv) if instance else None
+        if interface is None:
+            return {}
+        try:
+            effective = instance_interface(revision, design, instance) if instance else interface
+            return {name: shape["width"] for name, shape in resolve_ports(effective, globals=revision.struct_catalogue.ordered_parameters()).items()}
+        except (ValueError, OSError):
+            # A symbolic port must not hide widths that are explicit on other ports.
+            widths: dict[str, int] = {}
+            for port in interface.ports:
+                if port.style != "wire":
+                    continue
+                if isinstance(port.width, int):
+                    widths[port.name] = port.width
+                elif isinstance(port.width, str) and (bounds := re.fullmatch(r"\[\s*(-?\d+)\s*:\s*(-?\d+)\s*\]", port.width)):
+                    widths[port.name] = abs(int(bounds[1]) - int(bounds[2])) + 1
+            return widths
+
     tables = _configuration_tables(root, prefix)
-    if parent is None:
+    if isinstance(boundary, DesignIR):
         tables.append(_table(f"{prefix}-ports", "design_ports", "Ports",
             _columns(("name", "ID", "design-interface/ports/name"), ("direction", "Direction", "design-interface/ports/direction"), ("range", "Range", "design-interface/ports/range")),
             [{"name": _cell(p.name, "design-interface/ports/name"), "direction": _cell(p.direction, "design-interface/ports/direction"), "range": _cell(p.range or "scalar", "design-interface/ports/range")} for p in design.ports]))
@@ -668,20 +689,27 @@ def _design_tables(
             })
         else:
             widths = [
-                item.slice.width if item.slice else None if item.symbolic_slice else endpoint_width(instances_by_name.get(item.instance_name), item.port_name)
+                item.slice.width if item.slice else None if item.symbolic_slice else port_widths(item.instance_name).get(item.port_name)
                 for item in connection.port_endpoints
             ] + [
-                item.slice.width if item.slice else None if item.symbolic_slice else endpoint_width(parent, item.port_name)
+                item.slice.width if item.slice else None if item.symbolic_slice else port_widths(None).get(item.port_name)
                 for item in connection.external_ports
             ]
-            width = widths[0] if widths and isinstance(widths[0], int) and all(value == widths[0] for value in widths) else None
+            known_widths = {width for width in widths if width is not None}
+            if len(known_widths) > 1:
+                width_label = "Width mismatch"
+            elif known_widths and None not in widths:
+                width = known_widths.pop()
+                width_label = f"{width} {'bit' if width == 1 else 'bits'}"
+            else:
+                width_label = "Not resolved"
             endpoints = ", ".join(
                 f"{item.instance_name}.{item.port_name}{_endpoint_selection(item.slice, item.symbolic_slice)}"
                 for item in connection.port_endpoints
             )
             ad_hoc_rows.append({
                 "name": _cell(connection.name, "/adHocConnections/adHocConnection/name"),
-                "width": _cell(f"{width} {'bit' if width == 1 else 'bits'}" if width is not None else "Not resolved", "/adHocConnections/adHocConnection/portReferences"),
+                "width": _cell(width_label, "/adHocConnections/adHocConnection/portReferences"),
                 "endpoints": _cell(endpoints, "/adHocConnections/adHocConnection/portReferences/internalPortReference", kind="reference"),
                 "external": _cell(", ".join(
                     f"{item.port_name}{_endpoint_selection(item.slice, item.symbolic_slice)}"
