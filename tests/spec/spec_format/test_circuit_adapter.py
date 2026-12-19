@@ -13,9 +13,10 @@ from spec2gds.spec.spec_format.circuit_adapter import (
     project_design_to_circuit,
     source_session_document_id,
 )
-from spec2gds.spec.spec_format.ir import SpecRevision
+from spec2gds.spec.spec_format.circuit_layouts import DesignCircuitLayoutV1, load_design_layout, upsert_design_layout
+from spec2gds.spec.spec_format.ir import ConnectionIR, InstanceIR, PortEndpointIR, SpecRevision
 from spec2gds.spec.spec_format.testing import _xml
-from spec2gds.spec.spec_format.transactions import SpecEditTransaction
+from spec2gds.spec.spec_format.transactions import DeleteConnection, SpecEditTransaction, UpsertConnection, UpsertInstance
 
 
 def _direct_revision(*, connect_structured: bool = False, symbolic_slice: bool = False, bounds: tuple[str, str] = ("DATA_WIDTH-1", "0")) -> SpecRevision:
@@ -234,6 +235,74 @@ def test_round_trips_multi_sink_net_without_splitting_its_identity() -> None:
     assert saved["label"] == "data_link"
     assert len(saved["endpoints"]) == 3
     assert all(endpoint in saved["endpoints"] for endpoint in old_endpoints)
+
+
+def _revision_with_routes(*, stale: bool) -> SpecRevision:
+    revision = _direct_revision(bounds=("7", "0"))
+    design = revision.designs[0]
+    source, sink = design.instances
+    result = SpecEditTransaction(revision.source_revision_hash, (
+        UpsertInstance(design.ref, InstanceIR("source1", source.component_vlnv)),
+        UpsertInstance(design.ref, InstanceIR("sink1", sink.component_vlnv)),
+        UpsertInstance(design.ref, InstanceIR("sink2", sink.component_vlnv)),
+        UpsertConnection(design.ref, ConnectionIR("other_net", "ad_hoc", port_endpoints=(
+            PortEndpointIR("source1", "data"), PortEndpointIR("sink1", "data"),
+        ))),
+    ), "authoring").apply(revision)
+    assert result.revision is not None, result.diagnostics
+
+    def route(source_id: str, sink_id: str) -> dict:
+        return {
+            "vertices": [
+                {"id": "from", "kind": "endpoint", "terminal_id": f"instance:{source_id}/port:data", "point": {"x": 120, "y": 80}},
+                {"id": "to", "kind": "endpoint", "terminal_id": f"instance:{sink_id}/port:data", "point": {"x": 320, "y": 80}},
+            ],
+            "segments": [{"id": "wire", "from_vertex": "from", "to_vertex": "to", "locked": True}],
+        }
+
+    package = result.revision.to_package()
+    upsert_design_layout(package, DesignCircuitLayoutV1(
+        design=design.ref,
+        instance_geometry={"source0": {"x": 20, "y": 20, "width": 100, "height": 80, "pinned": True}},
+        net_routes={"data_link": route("source0", "sink2" if stale else "sink0"), "other_net": route("source1", "sink1")},
+        label_geometry={"net:data_link": {"x": 160, "y": 90}, "net:other_net": {"x": 180, "y": 90}},
+    ))
+    return SpecRevision.from_package(package)
+
+
+def test_projection_recovers_stale_route_without_changing_saved_spec() -> None:
+    revision = _revision_with_routes(stale=True)
+    design = revision.designs[0]
+    before = revision.to_package().to_bytes()
+    document = project_design_to_circuit(revision, design.ref.entity_id).document
+
+    assert document["design"]["nets"][0]["endpoints"][1]["instance_id"] == "sink0"
+    assert set(document["layout"]["net_routes"]) == {"other_net"}
+    assert document["layout"]["net_routes"]["other_net"]["segments"][0]["locked"] is True
+    assert document["layout"]["instance_geometry"]["source0"]["pinned"] is True
+    assert "data_link" in document["layout"]["label_geometry"]
+    assert revision.to_package().to_bytes() == before
+
+
+@pytest.mark.parametrize("delete", [False, True])
+def test_connection_edit_reconciles_saved_routes_at_end_of_transaction(delete: bool) -> None:
+    revision = _revision_with_routes(stale=False)
+    design = revision.designs[0]
+    old_layout = load_design_layout(revision, design.ref)
+    assert old_layout is not None
+    operations = [DeleteConnection(design.ref, "data_link")]
+    if not delete:
+        operations.append(UpsertConnection(design.ref, ConnectionIR("data_link", "ad_hoc", port_endpoints=(
+            PortEndpointIR("source0", "data"), PortEndpointIR("sink2", "data"),
+        ))))
+    result = SpecEditTransaction(revision.source_revision_hash, tuple(operations), "authoring").apply(revision)
+    assert result.revision is not None, result.diagnostics
+    layout = load_design_layout(result.revision, design.ref)
+    assert layout is not None
+    assert layout.net_routes == {"other_net": old_layout.net_routes["other_net"]}
+    assert layout.instance_geometry == old_layout.instance_geometry
+    assert ("net:data_link" in layout.label_geometry) is not delete
+    assert load_design_layout(revision, design.ref) == old_layout
 
 
 def test_round_trips_timing_markers_and_semantic_clock_assignments() -> None:

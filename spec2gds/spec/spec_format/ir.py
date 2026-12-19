@@ -588,6 +588,11 @@ def _design_ir(ref: EntityRef, vlnv: str, root: etree._Element) -> DesignIR:
         component_ref = _first(instance.xpath("./*[local-name()='componentRef']"))
         values = tuple((str(node.get("referenceId", "")), str(node.text or "")) for node in instance.xpath("./*[local-name()='componentRef']/*[local-name()='configurableElementValues']/*[local-name()='configurableElementValue']"))
         instances.append(InstanceIR(name=_text(instance, "instanceName"), component_vlnv=_vlnv(component_ref), parameter_values=values))
+    return DesignIR(ref=ref, vlnv=vlnv, instances=tuple(instances), connections=read_design_connections(root), display_name=_text(root, "displayName"))
+
+
+def read_design_connections(root: etree._Element) -> tuple[ConnectionIR, ...]:
+    """Read the connections from an IP-XACT Design."""
     connections: list[ConnectionIR] = []
     for connection in root.xpath("./*[local-name()='interconnections']/*[local-name()='interconnection']"):
         endpoints = tuple(
@@ -629,7 +634,7 @@ def _design_ir(ref: EntityRef, vlnv: str, root: etree._Element) -> DesignIR:
                 symbolic_slice=symbolic,
             ))
         connections.append(ConnectionIR(name=_text(connection, "name"), kind="ad_hoc", port_endpoints=tuple(endpoints), external_ports=tuple(external)))
-    return DesignIR(ref=ref, vlnv=vlnv, instances=tuple(instances), connections=tuple(connections), display_name=_text(root, "displayName"))
+    return tuple(connections)
 
 
 def _semantic_diagnostics(

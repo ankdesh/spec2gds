@@ -16,6 +16,7 @@ import {
   validateContractDefinition,
   resolveHierarchy,
   analyzeCircuitTiming,
+  timingNetLabels,
   effectiveCircuitTiming,
   renderCircuitSvg,
   type CircuitConstruction,
@@ -178,6 +179,7 @@ describe("independent circuit core", () => {
     };
     const analysis = analyzeCircuitTiming(document);
     expect(analysis.paths).toEqual([expect.objectContaining({ status: "ready", cycles: 1, source_stage: 0, target_stage: 1 })]);
+    expect(timingNetLabels(analysis.paths)).toEqual([expect.objectContaining({ text: "+1 cycle" })]);
     expect(validateCircuitDocument(document).valid).toBe(true);
     expect(renderCircuitSvg(document)).toContain("CYCLE EDGE 1");
     expect(renderCircuitSvg(document)).toContain("+1 cycle");
@@ -217,6 +219,10 @@ describe("independent circuit core", () => {
     expect(renderCircuitSvg(document)).toContain(">CDC<");
     document.timing.cycle_edges[0].x = 100;
     expect(validateCircuitDocument(document).diagnostics.map((item) => item.code)).toContain("cycle_edge_intersects_instance");
+    delete document.timing.subject_domain_overrides["instance:consumer_0"];
+    expect(analyzeCircuitTiming(document).paths[0]).toMatchObject({
+      status: "unavailable", reason: "cycle_edge_overlap", message: "The source overlaps a cycle edge.",
+    });
   });
 
   it("applies cycle-edge edits through one undoable draft operation", () => {

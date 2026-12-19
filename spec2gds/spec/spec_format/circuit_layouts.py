@@ -10,6 +10,9 @@ import typing
 import pydantic
 from lxml import etree
 
+if typing.TYPE_CHECKING:
+    from spec2gds.spec.spec_format.ir import ConnectionIR
+
 from spec2gds.spec.spec_format.models import AnnotationSchemaEntry, EntityRef, StrictModel
 
 LAYOUT_NAMESPACE = "spec2gds.circuit-layout"
@@ -122,6 +125,32 @@ class DesignCircuitLayoutV1(StrictModel):
     terminal_placements: dict[str, dict[str, typing.Any]] = pydantic.Field(default_factory=dict)
     net_routes: dict[str, dict[str, typing.Any]] = pydantic.Field(default_factory=dict)
     label_geometry: dict[str, dict[str, typing.Any]] = pydantic.Field(default_factory=dict)
+
+    def reconcile_routes(self, connections: typing.Iterable[ConnectionIR]) -> DesignCircuitLayoutV1:
+        """Keep routes whose physical terminals still belong to the current net."""
+        net_terminals = {
+            connection.name: {
+                *(f"instance:{endpoint.instance_name}/port:{endpoint.port_name}" for endpoint in connection.port_endpoints),
+                *(f"boundary:{endpoint.port_name}" for endpoint in connection.external_ports),
+            }
+            for connection in connections
+            if connection.kind == "ad_hoc"
+        }
+        routes = {}
+        for name, route in self.net_routes.items():
+            expected = net_terminals.get(name)
+            if expected is None:
+                continue
+            terminals = [vertex.get("terminal_id") for vertex in route["vertices"] if vertex["kind"] == "endpoint"]
+            if len(terminals) == len(expected) and set(terminals) == expected:
+                routes[name] = route
+        labels = {
+            key: geometry for key, geometry in self.label_geometry.items()
+            if not key.startswith("net:") or key.removeprefix("net:") in net_terminals
+        }
+        if len(routes) == len(self.net_routes) and len(labels) == len(self.label_geometry):
+            return self
+        return self.model_copy(update={"net_routes": routes, "label_geometry": labels})
 
     @pydantic.model_validator(mode="after")
     def validate_payload(self) -> "DesignCircuitLayoutV1":

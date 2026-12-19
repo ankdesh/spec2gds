@@ -29,6 +29,7 @@ export interface TimingPathAnalysis {
   source: TimingSubjectKey;
   target: TimingSubjectKey;
   status: "ready" | "cdc" | "backward" | "unannotated" | "unavailable";
+  reason?: "cycle_edge_overlap" | "geometry_missing";
   cycles?: number;
   source_stage?: number;
   target_stage?: number;
@@ -41,6 +42,38 @@ export interface CircuitTimingAnalysis {
   subjects: TimingSubjectStage[];
   paths: TimingPathAnalysis[];
   diagnostics: Diagnostic[];
+}
+
+export function timingPathLabel(path: TimingPathAnalysis): string {
+  switch (path.status) {
+    case "ready": return `${path.cycles ?? 0} ${path.cycles === 1 ? "cycle" : "cycles"}`;
+    case "unannotated": return "No cycle edges";
+    case "cdc": return "Clock-domain crossing";
+    case "backward": return "Backward path";
+    case "unavailable": return path.reason === "cycle_edge_overlap" ? "Cycle edge overlap" : "Timing unavailable";
+  }
+}
+
+export function timingNetLabels(paths: readonly TimingPathAnalysis[]) {
+  const byNet = new Map<string, { reasons: Set<string>; warnings: number; cycles: number; status: TimingPathAnalysis["status"] }>();
+  for (const path of paths) {
+    if (path.status === "unannotated") continue;
+    const net = byNet.get(path.net_id) ?? { reasons: new Set<string>(), warnings: 0, cycles: 0, status: path.status };
+    if (path.status === "ready") net.cycles = Math.max(net.cycles, path.cycles ?? 0);
+    else {
+      if (!net.warnings) net.status = path.status;
+      net.warnings += 1;
+      net.reasons.add(timingPathLabel(path));
+    }
+    byNet.set(path.net_id, net);
+  }
+  return [...byNet].flatMap(([netId, net]) => {
+    if (!net.warnings && !net.cycles) return [];
+    const reasons = [...net.reasons];
+    const text = reasons.length > 1 ? `${net.warnings} timing issues`
+      : reasons[0] ?? `+${net.cycles} cycle${net.cycles === 1 ? "" : "s"}`;
+    return [{ netId, text, status: net.status, detail: reasons.join(", ") || text }];
+  });
 }
 
 export function emptyCircuitTiming(): CircuitTimingV1 {
@@ -198,7 +231,11 @@ export function analyzeCircuitTiming(
       } else if (!annotated) {
         paths.push({ ...base, status: "unannotated" });
       } else if (sourceStage === undefined || targetStage === undefined) {
-        paths.push({ ...base, status: "unavailable", message: "Endpoint geometry or stage is unavailable." });
+        const hasGeometry = Boolean(subjectGeometry(document, source, boundaryGeometry) && subjectGeometry(document, target, boundaryGeometry));
+        const overlap = sourceStage === undefined && targetStage === undefined ? "Both endpoints overlap"
+          : sourceStage === undefined ? "The source overlaps" : "The destination overlaps";
+        paths.push({ ...base, status: "unavailable", reason: hasGeometry ? "cycle_edge_overlap" : "geometry_missing",
+          message: hasGeometry ? `${overlap} a cycle edge.` : "Endpoint geometry is unavailable." });
       } else if (targetStage < sourceStage) {
         paths.push({ ...base, status: "backward", message: "The destination is in an earlier annotated stage." });
       } else {

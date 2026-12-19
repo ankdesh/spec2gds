@@ -310,6 +310,7 @@ def _project_layout(revision: SpecRevision, design: EntityRef, source_map: Circu
             "net_routes": {},
             "label_geometry": {},
         }
+    stored = stored.reconcile_routes(revision.resolve(design).connections)
     instance_geometry = {
         circuit_id: stored.instance_geometry[name]
         for circuit_id, name in source_map.instance_name_by_id.items()

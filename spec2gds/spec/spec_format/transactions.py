@@ -480,6 +480,7 @@ class SpecEditTransaction:
         # Mutate a detached package. Validation failure returns no candidate revision,
         # leaving the immutable input usable by readers and other guarded transactions.
         package = revision.to_package()
+        previous_design_hashes = {entry.entity_id: entry.sha256 for entry in package.manifest.documents if entry.kind == "design"}
         created_sv_owners: set[EntityRef] = set()
         deleted_components: dict[EntityRef, str] = {}
         cascade_deleted_designs: set[EntityRef] = set()
@@ -509,6 +510,19 @@ class SpecEditTransaction:
                     created_sv_owners.add(created)
             if deleted_components:
                 _check_component_deletions(package, deleted_components, cascade_deleted_designs)
+            from .circuit_layouts import layout_path
+            from .ir import read_design_connections
+            for entry in package.manifest.documents:
+                if entry.kind != "design" or entry.sha256 == previous_design_hashes.get(entry.entity_id):
+                    continue
+                layout_data = package.files.get(layout_path(entry.entity_id))
+                if layout_data is None:
+                    continue
+                layout = DesignCircuitLayoutV1.model_validate_json(layout_data)
+                connections = read_design_connections(ipxact.parse_xml(package.files[entry.path]))
+                reconciled = layout.reconcile_routes(connections)
+                if reconciled is not layout:
+                    upsert_design_layout(package, reconciled)
             validate_package_names(package)
             next_revision = SpecRevision.from_package(package)
         except (KeyError, ValueError, SpecValidationError, etree.LxmlError) as exc:
@@ -713,7 +727,8 @@ def _apply_operation(package: SpecPackage, operation: EditOperation) -> EntityRe
         if not _delete_connection(root, operation.connection_name):
             raise KeyError(f"Design has no connection named {operation.connection_name}.")
         package.add_document("design", _serialize(root))
-        prune_design_layout(package, operation.design, connection_name=operation.connection_name)
+        # Reconcile routes after the complete transaction. The same connection
+        # may be recreated later in the batch with its label still applicable.
         timing_data = package.files.get(f"annotations/circuit-timing/{operation.design.entity_id}.json")
         if timing_data is not None:
             timing = DesignCircuitTimingV1.model_validate_json(timing_data)
