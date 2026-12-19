@@ -463,26 +463,33 @@ test("@component-topology connection rejection feedback works for literal ranges
   await expect(error).toContainText("more than one driving port");
   await expect(error).not.toContainText(/net[_ ]1/);
   await circuitButton(page, "Dismiss connection error").click();
-  await boundary.dragTo(sink);
-  await expect(error).toContainText("different widths");
-  await expect(error).toContainText("probe.input");
-  await expect(page.getByRole("dialog", { name: "Edit port", exact: true })).toBeHidden();
-  await expect(page.locator(".react-flow__edge")).toHaveCount(0);
-  await circuitButton(page, "Dismiss connection error").click();
   await expect(error).toBeHidden();
   await boundary.dragTo(page.locator(".react-flow__pane"), { targetPosition: { x: 24, y: 24 } });
   await expect(error).toBeHidden();
-  await boundary.press("Enter");
-  await sink.press("Enter");
-  await expect(error).toContainText("different widths");
-  await circuitButton(page, "Dismiss connection error").click();
-  await circuitButton(page, "Connect ports").click();
-  dialog = page.getByRole("dialog", { name: "Connect ports", exact: true });
-  await dialog.getByLabel("From port").selectOption("boundary:port");
-  await dialog.getByLabel("To port").selectOption("probe:input");
-  await expect(dialog.getByRole("status", { name: "Connection guidance" })).toContainText("8 bits → 16 bits");
-  await expect(dialog.getByRole("button", { name: "Connect", exact: true })).toBeDisabled();
-  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  const notice = page.locator(".notice");
+  const connectFromGuidance = notice.getByRole("button", { name: "Connect ports", exact: true });
+  await expect(connectFromGuidance).toBeHidden();
+
+  for (const input of ["drag", "keyboard"]) {
+    if (input === "drag") {
+      await boundary.dragTo(sink);
+    } else {
+      await boundary.press("Enter");
+      await sink.press("Enter");
+    }
+    await expect(notice).toContainText(/Boundary · port.*probe\.input.*different widths.*8 bits → 16 bits/i);
+    await expect(page.getByRole("dialog", { name: "Edit port", exact: true })).toBeHidden();
+    await expect(page.locator(".react-flow__edge")).toHaveCount(0);
+    await connectFromGuidance.click();
+    dialog = page.getByRole("dialog", { name: "Connect ports", exact: true });
+    await expect(dialog.getByLabel("From port")).toHaveValue("boundary:port");
+    await expect(dialog.getByLabel("To port")).toHaveValue("probe:input");
+    await expect(dialog.getByLabel("Width (0=full)")).toBeVisible();
+    await expect(dialog.getByRole("status", { name: "Connection guidance" })).toContainText("8 bits → 16 bits");
+    await expect(dialog.getByRole("button", { name: "Connect", exact: true })).toBeDisabled();
+    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(connectFromGuidance).toBeHidden();
+  }
   await boundary.click();
   const editor = page.getByRole("dialog", { name: "Edit port", exact: true });
   await editor.getByLabel("Wire width or range").fill("15:0");

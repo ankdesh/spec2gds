@@ -1197,7 +1197,7 @@ test("launches circuits and queues a compatible design Activity", async ({ page 
   const design = page.locator("#design-design_top");
   await design.locator(":scope > .spec-section__header").getByRole("button", { name: /^Options for / }).click();
   await expect(page.getByRole("menu").getByRole("menuitem", { name: /Generate RTL/ })).toBeVisible();
-  await expect(page.getByRole("menu").getByText(/dut.clk is unconnected/)).toBeVisible();
+  await expect(page.getByRole("menu").getByRole("menuitem", { name: "Generate RTL", exact: true })).toHaveAttribute("title", /dut\.clk is unconnected/);
   await page.getByRole("menu").getByRole("menuitem", { name: /Generate RTL/ }).click();
   await expect.poll(() => state.activityExecutions.length).toBe(1);
   expect(state.generatedTargets).toEqual([{ entity_kind: "design", entity_id: designRef.entity_id }]);
@@ -1223,8 +1223,9 @@ test("creates entities, edits wire ports, and keeps other port families read-onl
   await openSample(page);
 
   const composite = page.locator("#component-component_subsystem");
-  await composite.locator(":scope > .spec-section__header").getByRole("button", { name: /^Options for / }).click();
-  await expect(page.getByRole("menu").getByRole("menuitem", { name: /Add wire port.*Composite/ })).toBeDisabled();
+  await composite.getByRole("button", { name: "Options for Ports", exact: true }).click();
+  await expect(page.getByRole("menuitem", { name: "Add port", exact: true })).toBeEnabled();
+  await expect(page.getByRole("menuitem", { name: "Edit boundary ports in Circuit Designer", exact: true })).toBeEnabled();
   await expect(page.getByRole("menu").getByRole("menuitem", { name: /Add transactional port/ })).toHaveCount(0);
   await expect(page.getByRole("menu").getByRole("menuitem", { name: /Add structured port/ })).toHaveCount(0);
   await page.keyboard.press("Escape");
@@ -1676,7 +1677,7 @@ test("does not reuse late commands from a closed menu and shows unavailable Acti
   release();
   const unavailable = page.getByRole("menu").getByRole("menuitem", { name: /Unavailable Activity/ });
   await expect(unavailable).toBeDisabled();
-  await expect(unavailable).toContainText("Add a SystemVerilog section first.");
+  await expect(unavailable).toHaveAttribute("title", /Add a SystemVerilog section first\./);
   await expect(page.getByRole("menuitem", { name: "Old target Activity" })).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(component.locator(":scope > .spec-section__header").getByRole("button", { name: /^Options for / })).toBeFocused();
