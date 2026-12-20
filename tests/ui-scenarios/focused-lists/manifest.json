@@ -2,7 +2,7 @@
   "schema_version": "spec2gds.focused-preset-tests.v1",
   "preset": "focused",
   "provider": "amazon-bedrock",
-  "default_model": "qwen.qwen3-coder-next",
+  "default_model": "global.amazon.ergo-1.0",
   "cases": [
     {
       "id": "UI-L1-01",

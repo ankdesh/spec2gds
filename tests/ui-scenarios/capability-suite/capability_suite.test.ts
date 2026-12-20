@@ -94,7 +94,7 @@ test("writeProviderPatchFile emits valid Bedrock and OpenAI Harness patch files"
   mkdirSync(tmpBase, { recursive: true });
   const dir = mkdtempSync(join(tmpBase, "TEMP_cap_patch_test_"));
   try {
-    const bedrockFile = writeProviderPatchFile(dir, "amazon-bedrock", "qwen.qwen3-coder-next", {
+    const bedrockFile = writeProviderPatchFile(dir, "amazon-bedrock", "global.amazon.ergo-1.0", {
       specDocumentRoot: dir,
       specAllowlist: "http://127.0.0.1:6010",
       circuitAllowlist: "http://127.0.0.1:6011/api/circuit-designer/v1",
@@ -203,7 +203,7 @@ test("triage classification, baseline diffing, secret redaction, and zero-JS HTM
     gitDirty: false,
     preset: "focused",
     provider: "amazon-bedrock",
-    model: "qwen.qwen3-coder-next",
+    model: "global.amazon.ergo-1.0",
     locationLabel: "us-east-1",
     limits: { maxStepsPerTurn: 3, maxOutputTokens: 16384 },
     selection: {

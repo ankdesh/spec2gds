@@ -795,11 +795,11 @@ def main(argv: list[str] | None = None) -> int:
               "coverage_gaps": ["automated visual baselines",
                                 "system-wide performance and accessibility thresholds"], "suites": []}
     if profile == "focused-live":
-        report["model"] = {"name": args.model or env.get("BEDROCK_MODEL") or "qwen.qwen3-coder-next",
+        report["model"] = {"name": args.model or env.get("BEDROCK_MODEL") or "global.amazon.ergo-1.0",
                            "provider": "amazon-bedrock", "region": env.get("AWS_REGION") or env.get("AWS_DEFAULT_REGION"),
                            "focused_step_limit": 3, "clarified_step_limit": 4}
     elif profile == "assistant-comprehensive":
-        model_default = "gpt-4o-mini" if args.provider == "openai" else "qwen.qwen3-coder-next"
+        model_default = "gpt-4o-mini" if args.provider == "openai" else "global.amazon.ergo-1.0"
         model_env = env.get("OPENAI_MODEL") if args.provider == "openai" else env.get("BEDROCK_MODEL")
         report["model"] = {"name": args.model or model_env or model_default,
                            "provider": args.provider,

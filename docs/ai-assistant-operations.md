@@ -46,7 +46,7 @@ Spec/Circuit services, connect another service for this process, or create an em
 source. A Workspace-row chooser stays within its logical design source. The
 Focused preset is available by default. To show Goal and Orchestrated in the new conversation dialog, set `SPEC2GDS_SHOW_EXPERIMENTAL_PRESETS=1` and restart the Assistant. Editor launches already identify an exact target.
 
-New conversations default to Amazon Bedrock. Set `BEDROCK_MODEL` to override `qwen.qwen3-coder-next`. Set `ASSISTANT_MODEL_PROVIDER=openai` to use OpenAI as the default, or configure `OPENAI_BASE_URL` to use an OpenAI compatible endpoint.
+New conversations default to Amazon Bedrock. Set `BEDROCK_MODEL` to override `global.amazon.ergo-1.0`. Set `ASSISTANT_MODEL_PROVIDER=openai` to use OpenAI as the default, or configure `OPENAI_BASE_URL` to use an OpenAI compatible endpoint.
 A browser launch passes a binding reservation through Harness's one-time authentication
 exchange in a URL fragment. The client removes the fragment before activation.
 
@@ -515,7 +515,7 @@ npm --prefix tests/ui-scenarios run test:focused:headless -- --list list1,list2,
 npm --prefix tests/ui-scenarios run test:focused:ui -- --list list1,list2,list3 --output ../../temp/TEMP_focused_eval_ui_l1_l3
 ```
 
-These runners generate a temporary Harness `--patch` overlay (`SPEC2GDS_TEST_PATCH`) pointing at `amazon-bedrock` (`BEDROCK_MODEL`, defaulting to `qwen.qwen3-coder-next` in `AWS_REGION` / `AWS_DEFAULT_REGION`) while leaving standard product launches on OpenAI.
+These runners generate a temporary Harness `--patch` overlay (`SPEC2GDS_TEST_PATCH`) pointing at `amazon-bedrock` (`BEDROCK_MODEL`, defaulting to `global.amazon.ergo-1.0` in `AWS_REGION` / `AWS_DEFAULT_REGION`) while leaving standard product launches on OpenAI.
 
 ## Acceptance matrix
 

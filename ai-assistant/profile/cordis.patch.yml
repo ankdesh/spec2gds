@@ -345,13 +345,17 @@
     provider: !!js >-
       process.env.ASSISTANT_MODEL_PROVIDER || (process.env.OPENAI_BASE_URL ? 'openai' : 'amazon-bedrock')
     model: !!js >-
-      (process.env.ASSISTANT_MODEL_PROVIDER || (process.env.OPENAI_BASE_URL ? 'openai' : 'amazon-bedrock')) === 'openai' ? (process.env.OPENAI_MODEL || 'gpt-4o-mini') : (process.env.BEDROCK_MODEL || 'qwen.qwen3-coder-next')
+      (process.env.ASSISTANT_MODEL_PROVIDER || (process.env.OPENAI_BASE_URL ? 'openai' : 'amazon-bedrock')) === 'openai' ? (process.env.OPENAI_MODEL || 'gpt-4o-mini') : (process.env.BEDROCK_MODEL || 'global.amazon.ergo-1.0')
 
 - id: llm-pi-ai
   config:
     providers:
       amazon-bedrock:
-        models: !!js "[{ id: process.env.BEDROCK_MODEL || 'qwen.qwen3-coder-next' }]"
+        # Newer Bedrock model IDs (e.g. global.amazon.ergo-1.0) may be absent from
+        # the installed pi-ai catalog, so declare the regional Bedrock endpoint;
+        # llm-pi-ai already infers the bedrock-converse-stream route API.
+        baseURL: !!js "`https://bedrock-runtime.${process.env.AWS_REGION || process.env.AWS_DEFAULT_REGION || 'us-east-1'}.amazonaws.com`"
+        models: !!js "[{ id: process.env.BEDROCK_MODEL || 'global.amazon.ergo-1.0' }]"
       openai:
         apiKeyEnv: OPENAI_API_KEY
         # GPT-6 Luna tool calls need Responses with reasoning enabled. Keep the
@@ -534,7 +538,7 @@
         provider: !!js >-
           process.env.ASSISTANT_MODEL_PROVIDER || (process.env.OPENAI_BASE_URL ? 'openai' : 'amazon-bedrock')
         model: !!js >-
-          (process.env.ASSISTANT_MODEL_PROVIDER || (process.env.OPENAI_BASE_URL ? 'openai' : 'amazon-bedrock')) === 'openai' ? (process.env.OPENAI_MODEL || 'gpt-4o-mini') : (process.env.BEDROCK_MODEL || 'qwen.qwen3-coder-next')
+          (process.env.ASSISTANT_MODEL_PROVIDER || (process.env.OPENAI_BASE_URL ? 'openai' : 'amazon-bedrock')) === 'openai' ? (process.env.OPENAI_MODEL || 'gpt-4o-mini') : (process.env.BEDROCK_MODEL || 'global.amazon.ergo-1.0')
         stateRoot: !!js process.env.ASSISTANT_STATE || dshHomePath('product')
         scratchRoot: !!js process.env.SPEC2GDS_SCRATCH_ROOT || dshHomePath('workspaces')
         specDocumentRoot: !!js process.env.SPEC_DOCUMENT_ROOT || dshHomePath('spec-documents')

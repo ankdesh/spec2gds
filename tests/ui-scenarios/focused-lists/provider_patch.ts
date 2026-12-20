@@ -5,7 +5,7 @@ import { join } from "node:path";
 export type ModelProvider = "amazon-bedrock" | "openai";
 
 export const DEFAULT_PROVIDER: ModelProvider = "amazon-bedrock";
-export const DEFAULT_BEDROCK_MODEL = "qwen.qwen3-coder-next";
+export const DEFAULT_BEDROCK_MODEL = "global.amazon.ergo-1.0";
 export const DEFAULT_OPENAI_MODEL = "gpt-4o-mini";
 export const DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1";
 
@@ -83,7 +83,14 @@ export function writeProviderPatchFile(
   const piAiProviders =
     provider === "amazon-bedrock"
       ? {
-          "amazon-bedrock": { retryPolicy: { mode: "normal", maxRetries: 0 } },
+          "amazon-bedrock": {
+            baseURL: {
+              __jsExpr:
+                "`https://bedrock-runtime.${process.env.AWS_REGION || process.env.AWS_DEFAULT_REGION || 'us-east-1'}.amazonaws.com`",
+            },
+            models: [{ id: model }],
+            retryPolicy: { mode: "normal", maxRetries: 0 },
+          },
         }
       : {
           openai: {
