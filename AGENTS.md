@@ -67,9 +67,9 @@ spec2hw targets desktop and laptop browsers with keyboard, mouse, and trackpad i
 
 ## 6. Git Worktree Placement
 
-- Create new git worktrees directly inside the parent directory of the primary `spec2gds` checkout as siblings of `spec2gds` (e.g., `<parent-of-spec2gds>/<worktree-name>`, such as `codex-spec2gds/<worktree-name>` on this machine).
+- Create new git worktrees directly inside the parent directory of the primary `spec2gds` checkout as siblings of `spec2gds`. Prefix each worktree name with the repository name and a hyphen, such as `<parent-of-spec2gds>/spec2gds-<worktree-name>`.
 - Do NOT create worktrees inside hidden tool directories (such as `~/.gemini/antigravity/worktrees/` or `~/.codex/worktrees/`) or inside the `spec2gds` checkout itself.
-- If a tool automatically creates a worktree elsewhere, move it to `<parent-of-spec2gds>/<worktree-name>` with `git worktree move` before starting or handing off local servers.
+- If a tool automatically creates a worktree elsewhere, move it to `<parent-of-spec2gds>/spec2gds-<worktree-name>` with `git worktree move` before starting or handing off local servers.
 
 ## 7. Git Merge Strategy
 
