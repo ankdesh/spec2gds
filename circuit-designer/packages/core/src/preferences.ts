@@ -80,6 +80,59 @@ export type CircuitWheelGesture = typeof circuitWheelGestures[number];
 export type CircuitWheelAction = typeof circuitWheelActions[number];
 export type CircuitWheelBindings = Partial<Record<CircuitWheelGesture, CircuitWheelAction>>;
 
+export const circuitPlacementAlgorithms = ["bfs-rank", "sugiyama-fast", "elk-layered"] as const;
+export type CircuitPlacementAlgorithm = typeof circuitPlacementAlgorithms[number];
+
+export const circuitRoutingAlgorithms = [
+  "astar-grid",
+  "astar-ripup",
+  "visibility-graph",
+  "elk-orthogonal",
+  "libavoid-wasm",
+] as const;
+export type CircuitRoutingAlgorithm = typeof circuitRoutingAlgorithms[number];
+
+export const circuitIncrementalPlacementAlgorithms = ["fixed-grid", "neighbor-aware"] as const;
+export type CircuitIncrementalPlacementAlgorithm = typeof circuitIncrementalPlacementAlgorithms[number];
+
+export const circuitDynamicLayoutModes = ["off", "small-designs", "always"] as const;
+export type CircuitDynamicLayoutMode = typeof circuitDynamicLayoutModes[number];
+
+export const circuitDynamicPreserveModes = ["pinned", "none"] as const;
+export type CircuitDynamicPreserveMode = typeof circuitDynamicPreserveModes[number];
+
+export const circuitRoutingQualities = ["fast", "balanced", "best"] as const;
+export type CircuitRoutingQuality = typeof circuitRoutingQualities[number];
+
+export const circuitCrossingAvoidanceModes = ["off", "preferred", "strict"] as const;
+export type CircuitCrossingAvoidanceMode = typeof circuitCrossingAvoidanceModes[number];
+
+export const circuitLayoutPresets = [
+  "manual-first",
+  "dynamic-small",
+  "best-quality",
+  "fast-large",
+  "custom",
+] as const;
+export type CircuitLayoutPreset = typeof circuitLayoutPresets[number];
+
+export const DEFAULT_DYNAMIC_LAYOUT_NODE_LIMIT = 15;
+export const MIN_DYNAMIC_LAYOUT_NODE_LIMIT = 1;
+export const MAX_DYNAMIC_LAYOUT_NODE_LIMIT = 200;
+
+export interface CircuitLayoutPreferences {
+  preset: CircuitLayoutPreset;
+  arrange_placement: CircuitPlacementAlgorithm;
+  arrange_routing: CircuitRoutingAlgorithm;
+  incremental_placement: CircuitIncrementalPlacementAlgorithm;
+  incremental_routing: CircuitRoutingAlgorithm;
+  dynamic_mode: CircuitDynamicLayoutMode;
+  dynamic_node_limit: number;
+  dynamic_preserve: CircuitDynamicPreserveMode;
+  routing_quality: CircuitRoutingQuality;
+  crossing_avoidance: CircuitCrossingAvoidanceMode;
+}
+
 export function circuitWheelBindings(bindings: CircuitActionBindings): CircuitWheelBindings {
   const wheel: CircuitWheelBindings = {};
   for (const gesture of circuitWheelGestures) {
@@ -104,6 +157,7 @@ export interface CircuitDesignerPreferencesV1 {
     timing_overlay_visible: boolean;
     theme_id?: string;
   };
+  layout: CircuitLayoutPreferences;
   action_bindings: CircuitActionBindings;
 }
 
@@ -134,11 +188,27 @@ export function createDefaultCircuitActionBindings(): CircuitActionBindings {
   }])) as CircuitActionBindings;
 }
 
+export function createDefaultCircuitLayoutPreferences(): CircuitLayoutPreferences {
+  return {
+    preset: "manual-first",
+    arrange_placement: "bfs-rank",
+    arrange_routing: "astar-grid",
+    incremental_placement: "fixed-grid",
+    incremental_routing: "astar-grid",
+    dynamic_mode: "off",
+    dynamic_node_limit: DEFAULT_DYNAMIC_LAYOUT_NODE_LIMIT,
+    dynamic_preserve: "pinned",
+    routing_quality: "balanced",
+    crossing_avoidance: "preferred",
+  };
+}
+
 export function createDefaultCircuitDesignerPreferences(): CircuitDesignerPreferencesV1 {
   return {
     schema_version: 1,
     wheel_bindings_version: 1,
     ui: { inspector_open: false, timing_overlay_visible: true, theme_id: "blueprint-slate" },
+    layout: createDefaultCircuitLayoutPreferences(),
     action_bindings: createDefaultCircuitActionBindings(),
   };
 }
@@ -151,6 +221,89 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
+function isOneOf<T extends string>(allowed: readonly T[], value: unknown): value is T {
+  return typeof value === "string" && (allowed as readonly string[]).includes(value);
+}
+
+function validateLayoutPreferences(value: unknown):
+  | { valid: true; layout: CircuitLayoutPreferences }
+  | { valid: false; message: string } {
+  const layout = createDefaultCircuitLayoutPreferences();
+  if (value === undefined) return { valid: true, layout };
+  if (!isRecord(value)) {
+    return { valid: false, message: "Circuit Designer preferences.layout must be an object." };
+  }
+  if (value.preset !== undefined) {
+    if (!isOneOf(circuitLayoutPresets, value.preset)) {
+      return { valid: false, message: `Unsupported layout preset: ${String(value.preset)}.` };
+    }
+    layout.preset = value.preset;
+  }
+  if (value.arrange_placement !== undefined) {
+    if (!isOneOf(circuitPlacementAlgorithms, value.arrange_placement)) {
+      return { valid: false, message: `Unsupported arrange placement algorithm: ${String(value.arrange_placement)}.` };
+    }
+    layout.arrange_placement = value.arrange_placement;
+  }
+  if (value.arrange_routing !== undefined) {
+    if (!isOneOf(circuitRoutingAlgorithms, value.arrange_routing)) {
+      return { valid: false, message: `Unsupported arrange routing algorithm: ${String(value.arrange_routing)}.` };
+    }
+    layout.arrange_routing = value.arrange_routing;
+  }
+  if (value.incremental_placement !== undefined) {
+    if (!isOneOf(circuitIncrementalPlacementAlgorithms, value.incremental_placement)) {
+      return { valid: false, message: `Unsupported incremental placement algorithm: ${String(value.incremental_placement)}.` };
+    }
+    layout.incremental_placement = value.incremental_placement;
+  }
+  if (value.incremental_routing !== undefined) {
+    if (!isOneOf(circuitRoutingAlgorithms, value.incremental_routing)) {
+      return { valid: false, message: `Unsupported incremental routing algorithm: ${String(value.incremental_routing)}.` };
+    }
+    layout.incremental_routing = value.incremental_routing;
+  }
+  if (value.dynamic_mode !== undefined) {
+    if (!isOneOf(circuitDynamicLayoutModes, value.dynamic_mode)) {
+      return { valid: false, message: `Unsupported dynamic layout mode: ${String(value.dynamic_mode)}.` };
+    }
+    layout.dynamic_mode = value.dynamic_mode;
+  }
+  if (value.dynamic_node_limit !== undefined) {
+    if (
+      typeof value.dynamic_node_limit !== "number"
+      || !Number.isInteger(value.dynamic_node_limit)
+      || value.dynamic_node_limit < MIN_DYNAMIC_LAYOUT_NODE_LIMIT
+      || value.dynamic_node_limit > MAX_DYNAMIC_LAYOUT_NODE_LIMIT
+    ) {
+      return {
+        valid: false,
+        message: `Circuit Designer preferences.layout.dynamic_node_limit must be an integer between ${MIN_DYNAMIC_LAYOUT_NODE_LIMIT} and ${MAX_DYNAMIC_LAYOUT_NODE_LIMIT}.`,
+      };
+    }
+    layout.dynamic_node_limit = value.dynamic_node_limit;
+  }
+  if (value.dynamic_preserve !== undefined) {
+    if (!isOneOf(circuitDynamicPreserveModes, value.dynamic_preserve)) {
+      return { valid: false, message: `Unsupported dynamic preserve mode: ${String(value.dynamic_preserve)}.` };
+    }
+    layout.dynamic_preserve = value.dynamic_preserve;
+  }
+  if (value.routing_quality !== undefined) {
+    if (!isOneOf(circuitRoutingQualities, value.routing_quality)) {
+      return { valid: false, message: `Unsupported routing quality: ${String(value.routing_quality)}.` };
+    }
+    layout.routing_quality = value.routing_quality;
+  }
+  if (value.crossing_avoidance !== undefined) {
+    if (!isOneOf(circuitCrossingAvoidanceModes, value.crossing_avoidance)) {
+      return { valid: false, message: `Unsupported crossing avoidance mode: ${String(value.crossing_avoidance)}.` };
+    }
+    layout.crossing_avoidance = value.crossing_avoidance;
+  }
+  return { valid: true, layout };
+}
+
 export function validateCircuitDesignerPreferences(value: unknown): CircuitPreferenceValidationResult {
   if (!isRecord(value) || value.schema_version !== 1) {
     return { valid: false, message: "Circuit Designer preferences must use schema_version 1." };
@@ -161,6 +314,8 @@ export function validateCircuitDesignerPreferences(value: unknown): CircuitPrefe
   if (!isRecord(value.action_bindings)) {
     return { valid: false, message: "Circuit Designer preferences.action_bindings must be an object." };
   }
+  const checkedLayout = validateLayoutPreferences(value.layout);
+  if (!checkedLayout.valid) return checkedLayout;
   const knownActions = new Set<string>(circuitActionIds);
   const legacyActionAliases: Record<string, CircuitActionId> = { "open-assistant": "run-primary-tool" };
   const knownMouseShortcuts = new Set<string>(circuitMouseShortcuts);
@@ -179,6 +334,7 @@ export function validateCircuitDesignerPreferences(value: unknown): CircuitPrefe
   preferences.ui.inspector_open = value.ui.inspector_open;
   preferences.ui.timing_overlay_visible = typeof value.ui.timing_overlay_visible === "boolean" ? value.ui.timing_overlay_visible : true;
   preferences.ui.theme_id = typeof value.ui.theme_id === "string" ? value.ui.theme_id : "blueprint-slate";
+  preferences.layout = checkedLayout.layout;
   for (const actionId of circuitActionIds) {
     const legacyId = Object.entries(legacyActionAliases).find(([, next]) => next === actionId)?.[0];
     const binding = value.action_bindings[actionId] ?? (legacyId ? value.action_bindings[legacyId] : undefined);

@@ -69,4 +69,13 @@ describe("component placement and atomic add-and-place", () => {
     expect(undone.layout.instance_geometry).toEqual({});
     expect(draft.dirty).toBe(false);
   });
+
+  test("supports neighbor-aware incremental placement without moving existing blocks", () => {
+    const doc = createEmptyCircuitDocument("local_neighbor");
+    doc.layout.instance_geometry.anchor = { x: 80, y: 320, width: 180, height: 100, pinned: true };
+    const next = computeNewInstanceGeometry(doc, undefined, undefined, "neighbor-aware", ["anchor"]);
+    expect(next.x).toBeGreaterThanOrEqual(260);
+    expect(Math.abs(next.y - 320)).toBeLessThanOrEqual(40);
+    expect(next.pinned).toBe(true);
+  });
 });

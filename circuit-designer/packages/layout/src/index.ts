@@ -1,6 +1,10 @@
 import type {
+  CircuitCrossingAvoidanceMode,
   CircuitDocument,
   CircuitGraphView as CircuitGraphSnapshot,
+  CircuitPlacementAlgorithm,
+  CircuitRoutingAlgorithm,
+  CircuitRoutingQuality,
   CircuitTerminalView as CircuitTerminal,
   DiagramLayoutView as DiagramLayout,
   NetRoute,
@@ -8,14 +12,46 @@ import type {
   Point,
   TerminalPlacement,
 } from "@spec2gds/circuit-core";
-import { clone, effectiveCircuitTiming, projectDocument, reanchorRouteEndpoints, simplifyRoute, sortedCycleEdges, stageForHorizontalSpan, type EndpointAnchor, circuitTerminalSide, effectiveCircuitTerminalPlacements, circuitFrameGeometry, circuitTerminalPoint, circuitTerminalStubPoint, circuitFrameRoutingBounds } from "@spec2gds/circuit-core";
-import { routeOrthogonalNets, routeIntersectsGeometry, type RouteObstacle, type RouteRequest } from "./router";
+import {
+  circuitFrameGeometry,
+  circuitFrameRoutingBounds,
+  circuitTerminalPoint,
+  circuitTerminalSide,
+  circuitTerminalStubPoint,
+  clone,
+  effectiveCircuitTerminalPlacements,
+  effectiveCircuitTiming,
+  projectDocument,
+  reanchorRouteEndpoints,
+  simplifyRoute,
+  sortedCycleEdges,
+  stageForHorizontalSpan,
+  type EndpointAnchor,
+} from "@spec2gds/circuit-core";
+import type { OrthogonalRouterOptions, RouteObstacle, RouteRequest } from "./interfaces";
+import { lockedRouteNodeIds, nodeDimensions, routeHasLocks, snapToGrid } from "./placers/placement-helpers";
+import { defaultLayoutRegistry } from "./registry";
+import { routeIntersectsGeometry } from "./routers/route-helpers";
 
+export * from "./interfaces";
+export * from "./registry";
+export * from "./metrics";
 export * from "./router";
 export * from "./fsm";
 export * from "./fsm-drawing";
 export * from "./worker-protocol";
 export * from "./worker-client";
+export { BfsRankPlacer } from "./placers/bfs-rank-placer";
+export { SugiyamaPlacer } from "./placers/sugiyama-placer";
+export {
+  DEFAULT_INSTANCE_HEIGHT,
+  DEFAULT_INSTANCE_WIDTH,
+  FixedGridIncrementalPlacer,
+} from "./placers/fixed-grid-incremental-placer";
+export { NeighborAwareIncrementalPlacer } from "./placers/neighbor-incremental-placer";
+export { AStarGridRouter } from "./routers/astar-grid-router";
+export { AStarRipUpRouter } from "./routers/astar-ripup-router";
+export { VisibilityGraphRouter } from "./routers/visibility-graph-router";
 
 export interface LayoutOptions {
   direction?: "RIGHT" | "DOWN";
@@ -24,6 +60,18 @@ export interface LayoutOptions {
   spacing?: number;
   gridSize?: number;
   preserveNodeGeometry?: "all" | "pinned" | "none";
+  placementAlgorithm?: CircuitPlacementAlgorithm;
+  routingAlgorithm?: CircuitRoutingAlgorithm;
+  crossingAvoidance?: CircuitCrossingAvoidanceMode;
+  routingQuality?: CircuitRoutingQuality;
+  routingOnly?: boolean;
+}
+
+export interface RouteCircuitOptions {
+  routingAlgorithm?: CircuitRoutingAlgorithm;
+  crossingAvoidance?: CircuitCrossingAvoidanceMode;
+  routingQuality?: CircuitRoutingQuality;
+  gridSize?: number;
 }
 
 export interface LayoutResult {
@@ -35,21 +83,31 @@ export interface LayoutResult {
 
 /** Attach the displayed positions and routes to a disposable render document. */
 export function materializeCircuitLayout(document: CircuitDocument, result: LayoutResult): CircuitDocument {
-  return { ...document, layout: {
-    ...document.layout,
-    direction: result.layout.direction,
-    instance_geometry: result.layout.node_geometry,
-    terminal_placements: result.layout.terminal_placements,
-    net_routes: result.layout.net_routes,
-  } };
+  return {
+    ...document,
+    layout: {
+      ...document.layout,
+      direction: result.layout.direction,
+      instance_geometry: result.layout.node_geometry,
+      terminal_placements: result.layout.terminal_placements,
+      net_routes: result.layout.net_routes,
+    },
+  };
 }
 
 export interface CircuitDocumentLayoutResult extends LayoutResult {
   document: CircuitDocument;
 }
 
+const DEFAULT_PLACEMENT_ALGORITHM: CircuitPlacementAlgorithm = "bfs-rank";
+const DEFAULT_ROUTING_ALGORITHM: CircuitRoutingAlgorithm = "astar-grid";
+const DEFAULT_CROSSING_AVOIDANCE: CircuitCrossingAvoidanceMode = "preferred";
+const DEFAULT_ROUTING_QUALITY: CircuitRoutingQuality = "balanced";
+const DEFAULT_GRID_SIZE = 20;
+const FRAME_EXPANSION_STEP = 80;
+const FRAME_EXPANSION_ATTEMPTS = 4;
+
 const round = (value: number) => Math.round(value * 100) / 100;
-const snap = (value: number, grid: number) => Math.round(value / grid) * grid;
 
 export const terminalSide = circuitTerminalSide;
 
@@ -68,154 +126,6 @@ export function terminalPoint(
 export const terminalStubPoint = circuitTerminalStubPoint;
 
 const effectivePlacements = effectiveCircuitTerminalPlacements;
-
-function nodeDimensions(
-  graph: CircuitGraphSnapshot,
-  placements: Record<string, TerminalPlacement>,
-  nodeId: string,
-  minimumWidth: number,
-  minimumHeight: number,
-): Pick<NodeGeometry, "width" | "height"> {
-  const counts: Record<TerminalPlacement["side"], number> = { NORTH: 0, EAST: 0, SOUTH: 0, WEST: 0 };
-  for (const terminal of graph.terminals.filter((item) => item.node_id === nodeId)) {
-    const placement = placements[terminal.id];
-    counts[placement.side] = Math.max(counts[placement.side], placement.order + 1);
-  }
-  return {
-    width: Math.max(minimumWidth, 120 + Math.max(counts.NORTH, counts.SOUTH) * 20),
-    height: Math.max(minimumHeight, 80 + Math.max(counts.EAST, counts.WEST) * 20),
-  };
-}
-
-function directedOwners(graph: CircuitGraphSnapshot): { adjacency: Map<string, Set<string>>; incoming: Map<string, number> } {
-  const nodeIds = new Set(graph.nodes.map((node) => node.id));
-  const terminals = new Map(graph.terminals.map((terminal) => [terminal.id, terminal]));
-  const adjacency = new Map([...nodeIds].map((id) => [id, new Set<string>()]));
-  const incoming = new Map([...nodeIds].map((id) => [id, 0]));
-  for (const net of graph.nets) {
-    const owners = [...new Set(net.endpoints.map((endpoint) => terminals.get(endpoint.terminal_id)?.node_id).filter((id): id is string => Boolean(id && nodeIds.has(id))))];
-    if (owners.length < 2) continue;
-    const sources = owners.filter((owner) => net.endpoints.some((endpoint) => {
-      const terminal = terminals.get(endpoint.terminal_id);
-      return terminal?.node_id === owner && (terminal.direction === "out" || terminal.role === "initiator");
-    }));
-    // Boundary-driven nets (including shared controls) have consumers here,
-    // not an instance driver. Do not invent dependencies between those sinks.
-    for (const source of sources) for (const target of owners) {
-      if (source === target || adjacency.get(source)!.has(target)) continue;
-      adjacency.get(source)!.add(target);
-      incoming.set(target, (incoming.get(target) ?? 0) + 1);
-    }
-  }
-  return { adjacency, incoming };
-}
-
-function weakComponents(nodeIds: string[], adjacency: Map<string, Set<string>>): string[][] {
-  const undirected = new Map(nodeIds.map((id) => [id, new Set<string>()]));
-  for (const [source, targets] of adjacency) for (const target of targets) {
-    undirected.get(source)?.add(target);
-    undirected.get(target)?.add(source);
-  }
-  const remaining = new Set(nodeIds);
-  const result: string[][] = [];
-  while (remaining.size) {
-    const seed = [...remaining].sort()[0];
-    const queue = [seed];
-    const component: string[] = [];
-    remaining.delete(seed);
-    while (queue.length) {
-      const current = queue.shift()!;
-      component.push(current);
-      for (const neighbour of undirected.get(current) ?? []) if (remaining.delete(neighbour)) queue.push(neighbour);
-    }
-    result.push(component.sort());
-  }
-  return result;
-}
-
-function lockedRouteNodeIds(graph: CircuitGraphSnapshot): Set<string> {
-  const nodeByTerminal = new Map(graph.terminals.map(terminal => [terminal.id, terminal.node_id]));
-  return new Set(graph.nets.filter(net => hasLocks(graph.layout.net_routes[net.id])).flatMap(net =>
-    net.endpoints.flatMap(endpoint => nodeByTerminal.get(endpoint.terminal_id) ? [nodeByTerminal.get(endpoint.terminal_id)!] : [])));
-}
-
-function placeNodes(
-  graph: CircuitGraphSnapshot,
-  placements: Record<string, TerminalPlacement>,
-  options: Required<Pick<LayoutOptions, "direction" | "nodeWidth" | "nodeHeight" | "spacing" | "gridSize" | "preserveNodeGeometry">>,
-): Record<string, NodeGeometry> {
-  const { adjacency, incoming } = directedOwners(graph);
-  const components = weakComponents(graph.nodes.map((node) => node.id), adjacency);
-  const result: Record<string, NodeGeometry> = {};
-  let componentOffset = 80;
-  for (const component of components) {
-    const roots = component.filter((id) => (incoming.get(id) ?? 0) === 0);
-    const queue = (roots.length ? roots : [component[0]]).map((id) => ({ id, rank: 0 }));
-    const rank = new Map<string, number>();
-    while (queue.length) {
-      const current = queue.shift()!;
-      if (rank.has(current.id) && rank.get(current.id)! <= current.rank) continue;
-      rank.set(current.id, current.rank);
-      const neighbours = new Set<string>(adjacency.get(current.id) ?? []);
-      for (const [candidate, targets] of adjacency) if (targets.has(current.id)) neighbours.add(candidate);
-      for (const neighbour of neighbours) if (component.includes(neighbour) && !rank.has(neighbour)) queue.push({ id: neighbour, rank: current.rank + 1 });
-    }
-    const ranks = new Map<number, string[]>();
-    for (const id of component) {
-      const value = rank.get(id) ?? 0;
-      if (!ranks.has(value)) ranks.set(value, []);
-      ranks.get(value)!.push(id);
-    }
-    let componentExtent = 0;
-    let primary = 80;
-    for (const [, ids] of [...ranks].sort((a, b) => a[0] - b[0])) {
-      ids.sort();
-      let secondary = componentOffset;
-      let primaryExtent = 0;
-      ids.forEach((id) => {
-        const dimensions = nodeDimensions(graph, placements, id, options.nodeWidth, options.nodeHeight);
-        result[id] = options.direction === "RIGHT"
-          ? { x: snap(primary, options.gridSize), y: snap(secondary, options.gridSize), ...dimensions, pinned: false }
-          : { x: snap(secondary, options.gridSize), y: snap(primary, options.gridSize), ...dimensions, pinned: false };
-        componentExtent = Math.max(componentExtent, secondary + (options.direction === "RIGHT" ? dimensions.height : dimensions.width));
-        secondary += (options.direction === "RIGHT" ? dimensions.height : dimensions.width) + options.spacing + 40;
-        primaryExtent = Math.max(primaryExtent, options.direction === "RIGHT" ? dimensions.width : dimensions.height);
-      });
-      primary += primaryExtent + options.spacing + 100;
-    }
-    componentOffset = snap(componentExtent + options.spacing + 80, options.gridSize);
-  }
-  const preserve = options.preserveNodeGeometry;
-  const routeLockedNodes = lockedRouteNodeIds(graph);
-  const preservedIds = new Set<string>();
-  for (const [nodeId, geometry] of Object.entries(graph.layout?.node_geometry ?? {})) {
-    if (!routeLockedNodes.has(nodeId) && (preserve === "none" || (preserve === "pinned" && !geometry.pinned))) continue;
-    preservedIds.add(nodeId);
-    result[nodeId] = {
-      ...geometry,
-      x: snap(geometry.x, options.gridSize),
-      y: snap(geometry.y, options.gridSize),
-    };
-  }
-  // New instances must not cover saved instances after those positions are
-  // restored. Keep every saved coordinate and move only automatic placements.
-  const occupied = [...preservedIds].map(id => result[id]);
-  for (const [id, geometry] of Object.entries(result)) {
-    if (preservedIds.has(id)) continue;
-    let collisions: NodeGeometry[];
-    do {
-      collisions = occupied.filter(box => geometry.x < box.x + box.width && geometry.x + geometry.width > box.x
-        && geometry.y < box.y + box.height && geometry.y + geometry.height > box.y);
-      if (collisions.length) {
-        const field = options.direction === "RIGHT" ? "y" : "x";
-        const dimension = options.direction === "RIGHT" ? "height" : "width";
-        geometry[field] = Math.ceil((Math.max(...collisions.map(box => box[field] + box[dimension])) + options.spacing) / options.gridSize) * options.gridSize;
-      }
-    } while (collisions.length);
-    occupied.push(geometry);
-  }
-  return result;
-}
 
 function terminalAnchors(
   terminalIds: string[],
@@ -265,16 +175,29 @@ function obstacles(nodeGeometry: Record<string, NodeGeometry>, boundaryGeometry:
   ];
 }
 
-const hasLocks = (route: NetRoute | undefined) => Boolean(route?.segments.some((segment) => segment.locked) || route?.vertices.some((vertex) => vertex.locked));
+function invokeRouter(
+  algorithm: CircuitRoutingAlgorithm,
+  requests: RouteRequest[],
+  routeObstacles: RouteObstacle[],
+  options: OrthogonalRouterOptions,
+): Promise<Record<string, NetRoute>> | Record<string, NetRoute> {
+  return defaultLayoutRegistry.getRouter(algorithm).route(requests, routeObstacles, options);
+}
 
-/** Route selected, unlocked nets together without moving any block or port. */
-export function routeCircuitNets(
+function prepareRouteCircuitCall(
   graph: CircuitGraphSnapshot,
   layout: DiagramLayout,
   boundaryGeometry: Record<string, NodeGeometry>,
-  netIds = graph.nets.map((net) => net.id),
-  preserveConstraints = true,
-): Record<string, NetRoute> {
+  netIds: string[],
+  preserveConstraints: boolean,
+  routeOptions: RouteCircuitOptions,
+): {
+  algorithm: CircuitRoutingAlgorithm;
+  requests: RouteRequest[];
+  routeObstacles: RouteObstacle[];
+  options: OrthogonalRouterOptions;
+  preserved: Record<string, NetRoute>;
+} {
   const selected = new Set(netIds);
   const terminals = new Map(graph.terminals.map((terminal) => [terminal.id, terminal]));
   const placements = { ...effectivePlacements(graph), ...(layout.terminal_placements ?? {}) };
@@ -288,7 +211,7 @@ export function routeCircuitNets(
       if (previous) fixedRoutes[net.id] = previous;
       continue;
     }
-    if (preserveConstraints && previous && hasLocks(previous)) {
+    if (preserveConstraints && previous && routeHasLocks(previous)) {
       const ids = net.endpoints.map((endpoint) => endpoint.terminal_id);
       const anchored = simplifyRoute(reanchorRouteEndpoints(previous, terminalAnchors(ids, terminals, nodeGeometry, boundaryGeometry, placements)));
       fixedRoutes[net.id] = anchored;
@@ -296,13 +219,49 @@ export function routeCircuitNets(
     } else reroute.add(net.id);
   }
   return {
-    ...preserved,
-    ...routeOrthogonalNets(routeRequests(graph, reroute, nodeGeometry, boundaryGeometry, placements), obstacles(nodeGeometry, boundaryGeometry), {
-      gridSize: 20,
+    algorithm: routeOptions.routingAlgorithm ?? DEFAULT_ROUTING_ALGORITHM,
+    requests: routeRequests(graph, reroute, nodeGeometry, boundaryGeometry, placements),
+    routeObstacles: obstacles(nodeGeometry, boundaryGeometry),
+    options: {
+      gridSize: routeOptions.gridSize ?? DEFAULT_GRID_SIZE,
       fixedRoutes,
       bounds: circuitFrameRoutingBounds(circuitFrameGeometry(graph, nodeGeometry, placements, { ...layout.net_routes, ...fixedRoutes }).container_geometry),
-    }),
+      crossingAvoidance: routeOptions.crossingAvoidance ?? DEFAULT_CROSSING_AVOIDANCE,
+      routingQuality: routeOptions.routingQuality ?? DEFAULT_ROUTING_QUALITY,
+    },
+    preserved,
   };
+}
+
+/** Route selected, unlocked nets together without moving any block or port. */
+export async function routeCircuitNetsAsync(
+  graph: CircuitGraphSnapshot,
+  layout: DiagramLayout,
+  boundaryGeometry: Record<string, NodeGeometry>,
+  netIds = graph.nets.map((net) => net.id),
+  preserveConstraints = true,
+  routeOptions: RouteCircuitOptions = {},
+): Promise<Record<string, NetRoute>> {
+  const prepared = prepareRouteCircuitCall(graph, layout, boundaryGeometry, netIds, preserveConstraints, routeOptions);
+  const routed = await invokeRouter(prepared.algorithm, prepared.requests, prepared.routeObstacles, prepared.options);
+  return { ...prepared.preserved, ...routed };
+}
+
+/** Synchronous compatibility helper for built-in synchronous routers. */
+export function routeCircuitNets(
+  graph: CircuitGraphSnapshot,
+  layout: DiagramLayout,
+  boundaryGeometry: Record<string, NodeGeometry>,
+  netIds = graph.nets.map((net) => net.id),
+  preserveConstraints = true,
+  routeOptions: RouteCircuitOptions = {},
+): Record<string, NetRoute> {
+  const prepared = prepareRouteCircuitCall(graph, layout, boundaryGeometry, netIds, preserveConstraints, routeOptions);
+  const routed = invokeRouter(prepared.algorithm, prepared.requests, prepared.routeObstacles, prepared.options);
+  if (routed instanceof Promise) {
+    throw new Error(`Routing algorithm "${prepared.algorithm}" is asynchronous; use routeCircuitNetsAsync() instead.`);
+  }
+  return { ...prepared.preserved, ...routed };
 }
 
 /** Reroute unlocked attached nets after a component drag; retain locked routes. */
@@ -312,11 +271,12 @@ export function reanchorRoutesForNode(
   boundaryGeometry: Record<string, NodeGeometry>,
   nodeId: string,
   geometry: NodeGeometry,
+  routeOptions: RouteCircuitOptions = {},
 ): Record<string, NetRoute> {
   const terminalIds = new Set(graph.terminals.filter((terminal) => terminal.node_id === nodeId).map((terminal) => terminal.id));
   const netIds = graph.nets.filter((net) => net.endpoints.some((endpoint) => terminalIds.has(endpoint.terminal_id))).map((net) => net.id);
   const draft = { ...layout, node_geometry: { ...(layout.node_geometry ?? {}), [nodeId]: geometry } };
-  return routeCircuitNets(graph, draft, boundaryGeometry, netIds, true);
+  return routeCircuitNets(graph, draft, boundaryGeometry, netIds, true, routeOptions);
 }
 
 export function autoSizeNodeGeometry(
@@ -332,7 +292,7 @@ export function autoSizeNodeGeometry(
   return { ...current, ...nodeDimensions(graph, placements, nodeId, minimumWidth, minimumHeight) };
 }
 
-/** Deterministic grid placement followed by one global obstacle-aware router. */
+/** Pluggable instance placement followed by a pluggable obstacle-aware router. */
 export async function layoutCircuitGraph(graph: CircuitGraphSnapshot, options: LayoutOptions = {}): Promise<LayoutResult> {
   const started = performance.now();
   const placements = effectivePlacements(graph);
@@ -341,14 +301,30 @@ export async function layoutCircuitGraph(graph: CircuitGraphSnapshot, options: L
     nodeWidth: options.nodeWidth ?? 180,
     nodeHeight: options.nodeHeight ?? 100,
     spacing: options.spacing ?? 80,
-    gridSize: options.gridSize ?? 20,
-    preserveNodeGeometry: options.preserveNodeGeometry ?? "all",
+    gridSize: options.gridSize ?? DEFAULT_GRID_SIZE,
+    preserveNodeGeometry: options.routingOnly ? "all" : (options.preserveNodeGeometry ?? "all"),
+    placementAlgorithm: options.placementAlgorithm ?? DEFAULT_PLACEMENT_ALGORITHM,
+    routingAlgorithm: options.routingAlgorithm ?? DEFAULT_ROUTING_ALGORITHM,
+    crossingAvoidance: options.crossingAvoidance ?? DEFAULT_CROSSING_AVOIDANCE,
+    routingQuality: options.routingQuality ?? DEFAULT_ROUTING_QUALITY,
   } as const;
-  const nodeGeometry = placeNodes(graph, placements, resolved);
+
+  const placer = defaultLayoutRegistry.getPlacer(resolved.placementAlgorithm);
+  const router = defaultLayoutRegistry.getRouter(resolved.routingAlgorithm);
+  const nodeGeometry = await placer.place(graph, placements, {
+    direction: resolved.direction,
+    nodeWidth: resolved.nodeWidth,
+    nodeHeight: resolved.nodeHeight,
+    spacing: resolved.spacing,
+    gridSize: resolved.gridSize,
+    preserveNodeGeometry: resolved.preserveNodeGeometry,
+    routingQuality: resolved.routingQuality,
+  });
+
   // A failed attempt can enlarge drawing space, but never change connectivity.
   let lastError: unknown;
-  for (let attempt = 0; attempt < 4; attempt += 1) {
-    const frame = circuitFrameGeometry(graph, nodeGeometry, placements, graph.layout.net_routes, resolved.gridSize, attempt * 80);
+  for (let attempt = 0; attempt < FRAME_EXPANSION_ATTEMPTS; attempt += 1) {
+    const frame = circuitFrameGeometry(graph, nodeGeometry, placements, graph.layout.net_routes, resolved.gridSize, attempt * FRAME_EXPANSION_STEP);
     const boundaryGeometry = frame.boundary_geometry;
     const savedRoutes: Record<string, NetRoute> = {};
     const terminals = new Map(graph.terminals.map((terminal) => [terminal.id, terminal]));
@@ -356,21 +332,27 @@ export async function layoutCircuitGraph(graph: CircuitGraphSnapshot, options: L
       for (const net of graph.nets) {
         const saved = graph.layout?.net_routes?.[net.id];
         if (!saved) continue;
-        if (resolved.preserveNodeGeometry !== "all" && !hasLocks(saved)) continue;
+        if (resolved.preserveNodeGeometry !== "all" && !routeHasLocks(saved)) continue;
         const ids = net.endpoints.map((endpoint) => endpoint.terminal_id);
         const anchored = reanchorRouteEndpoints(saved, terminalAnchors(ids, terminals, nodeGeometry, boundaryGeometry, placements));
-        if (Object.values(nodeGeometry).some(box => routeIntersectsGeometry(anchored, box))) {
-          if (hasLocks(saved)) throw new Error(`Locked route ${net.id} intersects an instance. Unlock or move its route before continuing.`);
+        if (Object.values(nodeGeometry).some((box) => routeIntersectsGeometry(anchored, box))) {
+          if (routeHasLocks(saved)) throw new Error(`Locked route ${net.id} intersects an instance. Unlock or move its route before continuing.`);
           continue;
         }
         savedRoutes[net.id] = anchored;
       }
       const missing = new Set(graph.nets.filter((net) => !savedRoutes[net.id]).map((net) => net.id));
-      const automatic = routeOrthogonalNets(routeRequests(graph, missing, nodeGeometry, boundaryGeometry, placements), obstacles(nodeGeometry, boundaryGeometry), {
-        gridSize: resolved.gridSize,
-        fixedRoutes: savedRoutes,
-        bounds: circuitFrameRoutingBounds(frame.container_geometry),
-      });
+      const automatic = await router.route(
+        routeRequests(graph, missing, nodeGeometry, boundaryGeometry, placements),
+        obstacles(nodeGeometry, boundaryGeometry),
+        {
+          gridSize: resolved.gridSize,
+          fixedRoutes: savedRoutes,
+          bounds: circuitFrameRoutingBounds(frame.container_geometry),
+          crossingAvoidance: resolved.crossingAvoidance,
+          routingQuality: resolved.routingQuality,
+        },
+      );
       return {
         layout: {
           direction: resolved.direction,
@@ -381,7 +363,9 @@ export async function layoutCircuitGraph(graph: CircuitGraphSnapshot, options: L
         ...frame,
         elapsed_ms: round(performance.now() - started),
       };
-    } catch (error) { lastError = error; }
+    } catch (error) {
+      lastError = error;
+    }
   }
   throw lastError;
 }
@@ -397,6 +381,7 @@ export async function layoutCircuitDocument(
     const routeLockedNodes = lockedRouteNodeIds(projectDocument(document));
     const timing = effectiveCircuitTiming(document);
     const edges = sortedCycleEdges(timing);
+    const grid = options.gridSize ?? document.layout.grid_size;
     const byStage = new Map<number, string[]>();
     for (const instance of document.design.instances) {
       const original = document.layout.instance_geometry[instance.id];
@@ -405,7 +390,7 @@ export async function layoutCircuitDocument(
       byStage.set(resolvedStage, [...(byStage.get(resolvedStage) ?? []), instance.id]);
     }
     const movedEdges = edges.map((edge) => ({ ...edge }));
-    const padding = Math.max(40, (options.gridSize ?? document.layout.grid_size) * 2);
+    const padding = Math.max(40, grid * 2);
     for (let stage = 1; stage < movedEdges.length; stage += 1) {
       const ids = byStage.get(stage) ?? [];
       if (!ids.length) continue;
@@ -417,7 +402,7 @@ export async function layoutCircuitDocument(
       if (movedEdges.slice(stage).some((edge) => edge.locked)) {
         throw new Error(`Stage ${stage} needs ${Math.ceil(required - available)} more pixels, but a following cycle edge is locked.`);
       }
-      const delta = Math.ceil((required - available) / (options.gridSize ?? document.layout.grid_size)) * (options.gridSize ?? document.layout.grid_size);
+      const delta = Math.ceil((required - available) / grid) * grid;
       for (let index = stage; index < movedEdges.length; index += 1) movedEdges[index].x += delta;
     }
     for (const [stage, ids] of byStage) {
@@ -431,7 +416,7 @@ export async function layoutCircuitDocument(
         const original = document.layout.instance_geometry[id];
         const preserve = options.preserveNodeGeometry ?? "all";
         if (original && (routeLockedNodes.has(id) || preserve === "all" || (preserve === "pinned" && original.pinned))) continue;
-        result.layout.node_geometry[id].x = snap(left + (result.layout.node_geometry[id].x - minGenerated), options.gridSize ?? document.layout.grid_size);
+        result.layout.node_geometry[id].x = snapToGrid(left + (result.layout.node_geometry[id].x - minGenerated), grid);
       }
     }
     updated.timing = { ...timing, cycle_edges: movedEdges };
@@ -439,7 +424,7 @@ export async function layoutCircuitDocument(
     rerouteDocument.layout.instance_geometry = result.layout.node_geometry;
     rerouteDocument.layout.terminal_placements = result.layout.terminal_placements;
     rerouteDocument.layout.net_routes = Object.fromEntries(
-      Object.entries(result.layout.net_routes ?? {}).filter(([, route]) => hasLocks(route)),
+      Object.entries(result.layout.net_routes ?? {}).filter(([, route]) => routeHasLocks(route)),
     );
     result = await layoutCircuitGraph(projectDocument(rerouteDocument, "layout"), { ...options, preserveNodeGeometry: "all" });
   }

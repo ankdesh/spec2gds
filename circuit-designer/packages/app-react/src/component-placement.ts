@@ -1,81 +1,40 @@
 /* Pure placement and batch helpers for creating and instantiating local Components. */
 import type {
   CircuitDocument,
+  CircuitIncrementalPlacementAlgorithm,
   CircuitOperation,
   ComponentDefinition,
   NodeGeometry,
 } from "@spec2gds/circuit-core";
-import type { LayoutResult } from "@spec2gds/circuit-layout";
+import {
+  DEFAULT_INSTANCE_HEIGHT,
+  DEFAULT_INSTANCE_WIDTH,
+  defaultLayoutRegistry,
+  type LayoutResult,
+} from "@spec2gds/circuit-layout";
 
-export const DEFAULT_INSTANCE_WIDTH = 180;
-export const DEFAULT_INSTANCE_HEIGHT = 100;
-const DEFAULT_ORIGIN_X = 80;
-const DEFAULT_ORIGIN_Y = 80;
-const COLUMN_STEP_X = 220;
-const ROW_STEP_Y = 140;
-const GRID_COLUMNS = 4;
-const CLEARANCE = 20;
-
-function snapToGrid(value: number, grid: number): number {
-  return Math.round(value / grid) * grid;
-}
-
-function overlaps(a: NodeGeometry, b: NodeGeometry, margin = CLEARANCE): boolean {
-  return (
-    a.x < b.x + b.width + margin
-    && a.x + a.width + margin > b.x
-    && a.y < b.y + b.height + margin
-    && a.y + a.height + margin > b.y
-  );
-}
+export { DEFAULT_INSTANCE_HEIGHT, DEFAULT_INSTANCE_WIDTH };
 
 /**
  * Compute pinned canvas coordinates for a newly created Component's Instance.
- * Uses the canvas context-menu point when present, or finds non-overlapping
- * grid-aligned coordinates relative to existing placed nodes.
+ * Uses the canvas context-menu point when present, or delegates to the selected
+ * incremental placement algorithm.
  */
 export function computeNewInstanceGeometry(
   document: CircuitDocument,
   layout?: LayoutResult,
   placementPoint?: { x: number; y: number },
+  incrementalPlacement: CircuitIncrementalPlacementAlgorithm = "fixed-grid",
+  peerInstanceIds?: string[],
 ): NodeGeometry {
-  const grid = document.layout.grid_size || 20;
-  if (placementPoint) {
-    return {
-      x: snapToGrid(placementPoint.x - DEFAULT_INSTANCE_WIDTH / 2, grid),
-      y: snapToGrid(placementPoint.y - DEFAULT_INSTANCE_HEIGHT / 2, grid),
-      width: DEFAULT_INSTANCE_WIDTH,
-      height: DEFAULT_INSTANCE_HEIGHT,
-      pinned: true,
-    };
-  }
-
-  const occupiedById = new Map<string, NodeGeometry>();
-  for (const [id, geometry] of Object.entries(layout?.layout.node_geometry ?? {})) {
-    occupiedById.set(id, geometry);
-  }
-  for (const [id, geometry] of Object.entries(document.layout.instance_geometry)) {
-    occupiedById.set(id, geometry);
-  }
-  const occupied: NodeGeometry[] = [
-    ...occupiedById.values(),
-    ...Object.values(layout?.boundary_geometry ?? {}),
-  ];
-
-  for (let row = 0; ; row += 1) {
-    for (let col = 0; col < GRID_COLUMNS; col += 1) {
-      const candidate: NodeGeometry = {
-        x: snapToGrid(DEFAULT_ORIGIN_X + col * COLUMN_STEP_X, grid),
-        y: snapToGrid(DEFAULT_ORIGIN_Y + row * ROW_STEP_Y, grid),
-        width: DEFAULT_INSTANCE_WIDTH,
-        height: DEFAULT_INSTANCE_HEIGHT,
-        pinned: true,
-      };
-      if (!occupied.some((box) => overlaps(candidate, box))) {
-        return candidate;
-      }
-    }
-  }
+  return defaultLayoutRegistry.getIncrementalPlacer(incrementalPlacement).placeNew({
+    document,
+    layout,
+    placementPoint,
+    peerInstanceIds,
+    width: DEFAULT_INSTANCE_WIDTH,
+    height: DEFAULT_INSTANCE_HEIGHT,
+  });
 }
 
 /**

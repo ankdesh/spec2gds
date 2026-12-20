@@ -1,6 +1,7 @@
 /* Reusable Circuit Designer application shell. */
 import { useState, type KeyboardEvent } from "react";
 import { createDefaultCircuitDesignerPreferences, circuitThemes, type CircuitDesignerPreferencesV1 } from "@spec2gds/circuit-core";
+import { applyLayoutPreset, LAYOUT_PRESET_DEFINITIONS } from "./layout-presets";
 import {
   assignKeyboardShortcut,
   assignMouseShortcut,
@@ -91,6 +92,38 @@ export function ActionSettingsPage({ preferences, preferenceStatus, onPreference
               <div className="action-settings__theme-info">
                 <strong>{theme.label ?? theme.id}</strong>
                 <small>{theme.description ?? ""}</small>
+                {isSelected && <span className="action-settings__theme-badge">Active</span>}
+              </div>
+            </button>
+          );
+        })}
+      </div>
+    </section>
+
+    <section className="action-settings__group">
+      <h3>Layout & Routing</h3>
+      <div className="action-settings__theme-grid" role="radiogroup" aria-label="Layout & routing presets">
+        {LAYOUT_PRESET_DEFINITIONS.map((preset) => {
+          const isSelected = preferences.layout.preset === preset.id;
+          return (
+            <button
+              key={preset.id}
+              type="button"
+              role="radio"
+              aria-checked={isSelected}
+              className={`action-settings__theme-card${isSelected ? " action-settings__theme-card--selected" : ""}`}
+              onClick={() => {
+                onPreferencesChange({ ...preferences, layout: applyLayoutPreset(preset.id) });
+                setMessage(`Layout preset switched to ${preset.label}.`);
+              }}
+            >
+              <div className="action-settings__theme-info">
+                <div className="action-settings__preset-header">
+                  <strong>{preset.label}</strong>
+                  <span className="action-settings__preset-tag">{preset.badge}</span>
+                </div>
+                <small>{preset.description}</small>
+                <small className="action-settings__preset-summary">{preset.summary}</small>
                 {isSelected && <span className="action-settings__theme-badge">Active</span>}
               </div>
             </button>

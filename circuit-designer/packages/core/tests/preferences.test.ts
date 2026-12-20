@@ -100,5 +100,81 @@ describe("Circuit Designer preferences", () => {
     if (!validatedCustom.valid) return;
     expect(validatedCustom.preferences.ui.theme_id).toBe("obsidian");
   });
+
+  test("defaults layout preferences to manual-first with a 15-instance dynamic threshold", () => {
+    const defaults = createDefaultCircuitDesignerPreferences();
+    expect(defaults.layout).toEqual({
+      preset: "manual-first",
+      arrange_placement: "bfs-rank",
+      arrange_routing: "astar-grid",
+      incremental_placement: "fixed-grid",
+      incremental_routing: "astar-grid",
+      dynamic_mode: "off",
+      dynamic_node_limit: 15,
+      dynamic_preserve: "pinned",
+      routing_quality: "balanced",
+      crossing_avoidance: "preferred",
+    });
+
+    const migrated = validateCircuitDesignerPreferences({
+      schema_version: 1,
+      ui: { inspector_open: false },
+      action_bindings: {},
+    });
+    expect(migrated.valid).toBe(true);
+    if (!migrated.valid) return;
+    expect(migrated.preferences.layout).toEqual(defaults.layout);
+
+    const custom = validateCircuitDesignerPreferences({
+      schema_version: 1,
+      ui: { inspector_open: false },
+      layout: {
+        preset: "dynamic-small",
+        arrange_placement: "sugiyama-fast",
+        arrange_routing: "astar-ripup",
+        incremental_placement: "neighbor-aware",
+        incremental_routing: "visibility-graph",
+        dynamic_mode: "small-designs",
+        dynamic_node_limit: 12,
+        dynamic_preserve: "pinned",
+        routing_quality: "best",
+        crossing_avoidance: "strict",
+      },
+      action_bindings: {},
+    });
+    expect(custom.valid).toBe(true);
+    if (!custom.valid) return;
+    expect(custom.preferences.layout.preset).toBe("dynamic-small");
+    expect(custom.preferences.layout.dynamic_node_limit).toBe(12);
+    expect(custom.preferences.layout.arrange_placement).toBe("sugiyama-fast");
+  });
+
+  test("rejects invalid layout algorithms and out-of-range dynamic node limits", () => {
+    const defaults = createDefaultCircuitDesignerPreferences();
+    expect(validateCircuitDesignerPreferences({
+      ...defaults,
+      layout: { ...defaults.layout, arrange_placement: "magic-placer" },
+    }).valid).toBe(false);
+    expect(validateCircuitDesignerPreferences({
+      ...defaults,
+      layout: { ...defaults.layout, arrange_routing: "diagonal-router" },
+    }).valid).toBe(false);
+    expect(validateCircuitDesignerPreferences({
+      ...defaults,
+      layout: { ...defaults.layout, dynamic_node_limit: 0 },
+    }).valid).toBe(false);
+    expect(validateCircuitDesignerPreferences({
+      ...defaults,
+      layout: { ...defaults.layout, dynamic_node_limit: 201 },
+    }).valid).toBe(false);
+    expect(validateCircuitDesignerPreferences({
+      ...defaults,
+      layout: { ...defaults.layout, dynamic_node_limit: 12.5 },
+    }).valid).toBe(false);
+    expect(validateCircuitDesignerPreferences({
+      ...defaults,
+      layout: "invalid",
+    }).valid).toBe(false);
+  });
 });
 

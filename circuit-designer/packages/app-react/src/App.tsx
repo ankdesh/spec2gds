@@ -89,6 +89,7 @@ import { CircuitPortsPanel } from "./CircuitPortsPanel";
 import { CircuitMenuBar } from "./CircuitMenuBar";
 import { CircuitBoundaryPortDialog, CircuitConfirmationDialog, CircuitImplementationDialog, CircuitReturnToParentDialog, CircuitSvDispositionDialog, CircuitDialogs, FsmTransitionDialog, type CircuitDialogId } from "./CircuitDialogs";
 import { buildCreateAndPlaceOperations, computeNewInstanceGeometry } from "./component-placement";
+import { shouldRunDynamicAutoLayout } from "./layout-presets";
 import { decideReturnToParentAction, reloadParentSnapshot, type HierarchyParentEntry } from "./hierarchy-navigation";
 import { CatalogProvenance } from "./CatalogProvenance";
 import { SourceCatalogImportDialog } from "./SourceCatalogImportDialog";
@@ -255,6 +256,10 @@ export function App({
   const fittedDocumentRef = useRef<string>();
   const pendingArrangeFitRef = useRef<{ documentId: string; operations: string }>();
   const arrangeRequestRef = useRef(0);
+  const dynamicLayoutTimerRef = useRef<number>();
+  const activeLayoutTaskRef = useRef<{ cancel(): void }>();
+  const preferencesRef = useRef(preferences);
+  preferencesRef.current = preferences;
   const draftChangeRef = useRef(0);
   const actionExecutorRef = useRef<(invocation: CircuitActionInvocation) => boolean>(() => false);
   const preferencesHydratedRef = useRef(false);
@@ -657,7 +662,13 @@ export function App({
   useEffect(() => {
     if (!graph || editingFsm) return;
     let active = true;
-    layoutCircuitGraph(graph).then((result) => {
+    const routingPrefs = preferences.layout;
+    layoutCircuitGraph(graph, {
+      preserveNodeGeometry: "all",
+      routingAlgorithm: routingPrefs.incremental_routing,
+      crossingAvoidance: routingPrefs.crossing_avoidance,
+      routingQuality: routingPrefs.routing_quality,
+    }).then((result) => {
       if (active) {
         layoutGraphRef.current = graph;
         setLayout(result);
@@ -666,7 +677,24 @@ export function App({
       if (active) setMessage(`Layout failed: ${String(reason)}`);
     });
     return () => { active = false; };
-  }, [graph, editingFsm]);
+  }, [
+    graph,
+    editingFsm,
+    preferences.layout.incremental_routing,
+    preferences.layout.crossing_avoidance,
+    preferences.layout.routing_quality,
+  ]);
+
+  useEffect(() => {
+    return () => {
+      if (dynamicLayoutTimerRef.current !== undefined) {
+        window.clearTimeout(dynamicLayoutTimerRef.current);
+        dynamicLayoutTimerRef.current = undefined;
+      }
+      activeLayoutTaskRef.current?.cancel();
+      activeLayoutTaskRef.current = undefined;
+    };
+  }, [document?.document_id]);
 
   useEffect(() => {
     if (!graph) return;
@@ -1424,13 +1452,14 @@ export function App({
       appearance: { renderer_key: "generic", properties: {} },
     };
     const instanceId = uniqueSlug(componentName, document.design.instances.flatMap(item => [item.id, item.label]));
-    const geometry = computeNewInstanceGeometry(document, layout, instancePlacementPoint);
+    const geometry = computeNewInstanceGeometry(document, layout, instancePlacementPoint, preferences.layout.incremental_placement);
     const error = applyDraftOperations(
       buildCreateAndPlaceOperations({ component, instanceId, geometry, operationId }),
       `Added Component ${componentName} and placed a new Instance.`,
     );
     if (!error) {
       setSelection([{ kind: "node", id: instanceId }]);
+      maybeScheduleDynamicAutoLayout("Added Instance");
     }
     return error;
   }
@@ -1461,9 +1490,17 @@ export function App({
           pinned: true,
         },
       });
+    } else if (preferences.layout.incremental_placement === "neighbor-aware") {
+      operations.push({
+        operation_id: operationId("geometry"),
+        type: "set_instance_geometry",
+        instance_id: instanceId,
+        geometry: computeNewInstanceGeometry(document, layout, undefined, preferences.layout.incremental_placement),
+      });
     }
     if (mutateBatch(operations, `Placed ${component.label} as ${instanceId}.`)) {
       setSelection([{ kind: "node", id: instanceId }]);
+      maybeScheduleDynamicAutoLayout("Placed Instance");
       return true;
     }
     return false;
@@ -1483,6 +1520,7 @@ export function App({
       if (!validation.valid) return "Enter a valid port name, direction, and wire width or range.";
       if (!mutate({ operation_id: operationId("boundary"), type: "add_boundary_terminal", terminal }, `Added boundary port ${label}.`)) return "The port could not be added. Check the circuit status and edit access.";
       setSelection([{ kind: "boundary", id }]);
+      maybeScheduleDynamicAutoLayout("Added boundary port");
       return undefined;
     } catch (error) { return error instanceof Error ? error.message : String(error); }
   }
@@ -1615,6 +1653,7 @@ export function App({
       if (error) { showConnectionError(error); return false; }
       setConnectionError("");
       setSelection([{ kind: "net", id: operation.type === "connect_endpoint" ? operation.net_id : id }]);
+      maybeScheduleDynamicAutoLayout("Updated net");
       return true;
     } catch (reason) {
       const message = connectionErrorMessage(document, reason);
@@ -1696,26 +1735,55 @@ export function App({
     }, `Updated route ${netId}.`);
   }
 
-  async function autoLayout(): Promise<void> {
+  function maybeScheduleDynamicAutoLayout(reason: string): void {
     const draft = draftRef.current;
-    if (!document || !draft || !lease) {
+    const layoutPrefs = preferencesRef.current.layout;
+    if (!draft || !shouldRunDynamicAutoLayout(layoutPrefs, draft.document.design.instances.length)) return;
+    if (dynamicLayoutTimerRef.current !== undefined) {
+      window.clearTimeout(dynamicLayoutTimerRef.current);
+    }
+    activeLayoutTaskRef.current?.cancel();
+    activeLayoutTaskRef.current = undefined;
+    dynamicLayoutTimerRef.current = window.setTimeout(() => {
+      dynamicLayoutTimerRef.current = undefined;
+      void autoLayout(layoutPrefs.dynamic_preserve, `${reason} · dynamic layout`);
+    }, 150);
+  }
+
+  async function autoLayout(preserveOverride?: "pinned" | "none", triggerLabel?: string): Promise<void> {
+    if (dynamicLayoutTimerRef.current !== undefined) {
+      window.clearTimeout(dynamicLayoutTimerRef.current);
+      dynamicLayoutTimerRef.current = undefined;
+    }
+    const draft = draftRef.current;
+    const targetDocument = draft?.document ?? document;
+    if (!targetDocument || !draft || !lease) {
       setMessage("Unlock before applying automatic layout.");
       return;
     }
+    const layoutPrefs = preferencesRef.current.layout;
     const requestId = ++arrangeRequestRef.current;
     const changeBefore = draftChangeRef.current;
     const leaseId = lease.lease_id;
+    activeLayoutTaskRef.current?.cancel();
     setLayoutProgress("Starting layout…");
     try {
-      const task = createLayoutTask(document, {
-        layout: { preserveNodeGeometry: "pinned" },
+      const task = createLayoutTask(targetDocument, {
+        layout: {
+          preserveNodeGeometry: preserveOverride ?? "pinned",
+          placementAlgorithm: layoutPrefs.arrange_placement,
+          routingAlgorithm: layoutPrefs.arrange_routing,
+          crossingAvoidance: layoutPrefs.crossing_avoidance,
+          routingQuality: layoutPrefs.routing_quality,
+        },
         onProgress: (phase, progress) => {
           if (arrangeRequestRef.current === requestId && draftRef.current === draft) setLayoutProgress(`${phase} · ${Math.round(progress * 100)}%`);
         },
       });
+      activeLayoutTaskRef.current = task;
       const result = await task.result;
       if (arrangeRequestRef.current !== requestId || draftRef.current !== draft
-        || currentLeaseRef.current?.lease_id !== leaseId || currentDocumentIdRef.current !== document.document_id
+        || currentLeaseRef.current?.lease_id !== leaseId || currentDocumentIdRef.current !== targetDocument.document_id
         || draftChangeRef.current !== changeBefore) return;
       const operations: CircuitOperation[] = [
         ...Object.entries(result.document.layout.instance_geometry).map(([instanceId, geometry]): CircuitOperation => ({
@@ -1736,14 +1804,21 @@ export function App({
           return previous && previous.x !== edge.x ? [{ operation_id: operationId("cycle_edge"), type: "update_cycle_edge", edge }] : [];
         }),
       ];
-      if (mutateBatch(operations, `Automatic layout completed in ${result.elapsed_ms} ms.`)) {
-        pendingArrangeFitRef.current = { documentId: document.document_id, operations: JSON.stringify(draft.operations) };
+      const statusMessage = triggerLabel
+        ? `${triggerLabel} completed in ${result.elapsed_ms} ms.`
+        : `Automatic layout completed in ${result.elapsed_ms} ms.`;
+      if (mutateBatch(operations, statusMessage)) {
+        pendingArrangeFitRef.current = { documentId: targetDocument.document_id, operations: JSON.stringify(draft.operations) };
         setLayout(undefined);
       }
     } catch (reason) {
+      if (reason instanceof DOMException && reason.name === "AbortError") return;
       if (draftRef.current === draft && arrangeRequestRef.current === requestId) setMessage(reason instanceof Error ? reason.message : String(reason));
     } finally {
-      if (arrangeRequestRef.current === requestId) setLayoutProgress("");
+      if (arrangeRequestRef.current === requestId) {
+        activeLayoutTaskRef.current = undefined;
+        setLayoutProgress("");
+      }
     }
   }
 
@@ -2434,7 +2509,12 @@ export function App({
         ...captured.filter((item) => item.kind === "cycle-edge").map((item): CircuitOperation => ({ operation_id: operationId("remove_cycle_edge"), type: "remove_cycle_edge", edge_id: item.id })),
       ];
       const changed = mutateBatch(operations, `Deleted ${captured.length} selected item${captured.length === 1 ? "" : "s"} atomically.`);
-      if (changed) setSelection([]);
+      if (changed) {
+        setSelection([]);
+        if (captured.some((item) => item.kind === "node" || item.kind === "boundary" || item.kind === "net")) {
+          maybeScheduleDynamicAutoLayout("Deleted selection");
+        }
+      }
       return changed;
     };
     const boundaryCount = captured.filter((item) => item.kind === "boundary").length;
@@ -2719,7 +2799,11 @@ export function App({
         return true;
       case "reroute-selected": {
         if (!graph || !layout || !contextualNetId) return false;
-        const route = routeCircuitNets(graph, layout.layout, layout.boundary_geometry, [contextualNetId], false)[contextualNetId];
+        const route = routeCircuitNets(graph, layout.layout, layout.boundary_geometry, [contextualNetId], false, {
+          routingAlgorithm: preferencesRef.current.layout.arrange_routing,
+          crossingAvoidance: preferencesRef.current.layout.crossing_avoidance,
+          routingQuality: preferencesRef.current.layout.routing_quality,
+        })[contextualNetId];
         if (route) saveRoute(contextualNetId, route);
         return Boolean(route);
       }
