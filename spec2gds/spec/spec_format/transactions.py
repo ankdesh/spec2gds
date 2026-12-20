@@ -48,9 +48,9 @@ from spec2gds.spec.spec_format.naming import (
 )
 from spec2gds.spec.spec_format.sections import (
     SECTION_TYPES,
+    archive_sv_section_to_narrative,
     delete_entity_section,
     delete_sections_for_parent,
-    set_section_usage,
     upsert_systemverilog_section,
 )
 from spec2gds.spec.spec_format.source_edits import (
@@ -388,16 +388,15 @@ class SetFsm:
     component: EntityRef
     graph: dict | None
     points: dict
-    retain_reference: bool = False
+    sv_disposition: typing.Literal["retain_narrative", "remove"] | None = None
 
 
 @dataclass(frozen=True)
-class SetSectionUsage:
-    """Explicitly retain an SV Section as implementation or reference text."""
+class ArchiveSvToNarrative:
+    """Move an SV section into a dedicated narrative subsection and delete the SV section."""
 
     parent: EntityRef
     section_id: str
-    usage: typing.Literal["implementation", "reference"]
 
 
 @dataclass(frozen=True)
@@ -466,7 +465,7 @@ EditOperation = typing.Union[
     UpsertSection,
     DeleteSection,
     SetFsm,
-    SetSectionUsage,
+    ArchiveSvToNarrative,
     UpsertCircuitLayout,
     UpsertCircuitTiming,
 ]
@@ -603,7 +602,7 @@ class SpecEditTransaction:
         for component in next_revision.components:
             if component.ref not in updated_owners:
                 continue
-            body = "\n".join(section.content for section in next_revision.entity_sections_for(component.ref, "sv") if section.usage == "implementation")
+            body = "\n".join(section.content for section in next_revision.entity_sections_for(component.ref, "sv"))
             if not body and (not component.parameters or next_revision.internal_design(component.ref) is not None):
                 continue
             try:
@@ -842,15 +841,27 @@ def _apply_operation(package: SpecPackage, operation: EditOperation) -> EntityRe
             package.add_document("component", _serialize(root))
     elif isinstance(operation, SetFsm):
         from .fsm import Fsm, retain_sv, write
+        from .sections import load_entity_sections
         _assert_local(package, operation.component)
         if operation.component.entity_kind != "component":
             raise ValueError("Select a Component for the FSM.")
         graph = Fsm.model_validate(operation.graph) if operation.graph is not None else None
-        if graph is not None and operation.retain_reference:
-            retain_sv(package, operation.component)
+        if graph is not None:
+            existing_sv = [
+                s for s in load_entity_sections(package.manifest, package.files)
+                if s.parent == operation.component and s.section_type == "sv"
+            ]
+            if existing_sv:
+                if operation.sv_disposition == "retain_narrative":
+                    retain_sv(package, operation.component)
+                elif operation.sv_disposition == "remove":
+                    for section in existing_sv:
+                        delete_entity_section(package, operation.component, "sv", section.section_id)
+                else:
+                    raise ValueError("Choose Save to narrative or Remove SV before saving the FSM.")
         write(package, operation.component, graph, operation.points)
-    elif isinstance(operation, SetSectionUsage):
-        set_section_usage(package, operation.parent, operation.section_id, operation.usage)
+    elif isinstance(operation, ArchiveSvToNarrative):
+        archive_sv_section_to_narrative(package, operation.parent, operation.section_id)
     elif isinstance(operation, DeleteSection):
         definition = SECTION_TYPES.get(operation.section_type)
         if definition is None or not definition.deletable:
@@ -1312,10 +1323,6 @@ def _set_composition(package: SpecPackage, component: EntityRef, internal_design
     mappings = [mapping for mapping in package.manifest.component_compositions if mapping.component.entity_id != component.entity_id]
     mappings.append(ComponentComposition(component=component, internal_design=internal_design))
     package.manifest = package.manifest.model_copy(update={"component_compositions": mappings})
-    from .sections import load_entity_sections
-    for section in load_entity_sections(package.manifest, package.files):
-        if section.parent == component and section.section_type == "sv":
-            set_section_usage(package, component, section.section_id, "reference")
 
 
 def _design_root(package: SpecPackage, ref: EntityRef) -> tuple[etree._Element, typing.Any]:

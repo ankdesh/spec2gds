@@ -53,6 +53,7 @@ export interface CircuitSourceBindingV1 {
     entity_kind: "component" | "design";
   };
   editable_design_id?: string;
+  has_sv?: boolean;
   pending_internal_design?: boolean;
   sv_choice_required?: boolean;
   base_source_revision_hash: string;
@@ -75,7 +76,7 @@ export type InstanceImplementation = {
   can_edit: boolean;
 } & (
   | { kind: "systemverilog"; section: SystemVerilogSection }
-  | { kind: "internal_design" | "fsm" | "unimplemented" | "reference_only"; section?: never }
+  | { kind: "internal_design" | "fsm" | "unimplemented"; section?: never }
 );
 
 export interface SystemVerilogSave {
@@ -83,6 +84,7 @@ export interface SystemVerilogSave {
   base_source_revision_hash: string;
   lease_id: string;
   content: string;
+  replace_existing?: "internal_design" | "fsm";
 }
 
 export interface SystemVerilogSaveResult {
@@ -90,6 +92,8 @@ export interface SystemVerilogSaveResult {
   source_revision_hash: string;
   diagnostics: Diagnostic[];
   section?: SystemVerilogSection;
+  binding?: CircuitSourceBindingV1;
+  snapshot?: CircuitSnapshot;
 }
 
 export function isSystemVerilogSection(value: unknown): value is SystemVerilogSection {
@@ -101,7 +105,7 @@ export function isInstanceImplementation(value: unknown): value is InstanceImple
     || typeof value.component_name !== "string" || typeof value.source_revision_hash !== "string"
     || typeof value.can_edit !== "boolean") return false;
   return value.kind === "systemverilog" ? isSystemVerilogSection(value.section)
-    : ["internal_design", "fsm", "unimplemented", "reference_only"].includes(String(value.kind))
+    : ["internal_design", "fsm", "unimplemented"].includes(String(value.kind))
       && value.section === undefined;
 }
 

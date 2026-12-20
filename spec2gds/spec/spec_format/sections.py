@@ -29,6 +29,7 @@ SECTION_INDEX_PATH = f"{SECTION_ROOT}/index.json"
 SECTION_INDEX_VERSION = 1
 SV_MEDIA_TYPE = "text/x-systemverilog"
 SV_MAX_BYTES = 256 * 1024
+REFERENCE_SV_SECTION_TITLE = "Reference SystemVerilog"
 
 
 @dataclass(frozen=True)
@@ -91,7 +92,6 @@ class SectionIndexEntry(StrictModel):
     path: str
     media_type: str
     sha256: str
-    usage: typing.Literal["implementation", "reference"] = "implementation"
 
     @pydantic.field_validator("section_id")
     @classmethod
@@ -112,14 +112,8 @@ class SectionIndexEntry(StrictModel):
 class SectionIndex(StrictModel):
     """Versioned index for persisted entity sections."""
 
-    version: typing.Literal[1, 2] = SECTION_INDEX_VERSION
+    version: typing.Literal[1] = SECTION_INDEX_VERSION
     sections: list[SectionIndexEntry] = pydantic.Field(default_factory=list)
-
-    @pydantic.model_validator(mode="after")
-    def _usage_version(self) -> "SectionIndex":
-        if self.version == 1 and any(item.usage != "implementation" for item in self.sections):
-            raise ValueError("Reference SV requires entity-section index version 2.")
-        return self
 
 
 @dataclass(frozen=True)
@@ -135,7 +129,6 @@ class SectionIR:
     source_path: str
     source_sha256: str
     content: str
-    usage: typing.Literal["implementation", "reference"] = "implementation"
 
 
 def _json_bytes(value: typing.Any) -> bytes:
@@ -156,7 +149,16 @@ def load_entity_sections(manifest: typing.Any, files: typing.Mapping[str, bytes]
         return ()
     if not _registered(manifest):
         raise ValueError("Entity-section index is not owned by a registered annotation schema.")
-    index = SectionIndex.model_validate_json(files[SECTION_INDEX_PATH])
+    raw_index = json.loads(files[SECTION_INDEX_PATH])
+    if raw_index.get("version") == 2 or any(
+        isinstance(item, dict) and item.get("usage") == "reference"
+        for item in raw_index.get("sections", ())
+    ):
+        raise ValueError(
+            "Reference SV sections are no longer supported. "
+            "Run scripts/migrate_reference_sv.py to archive them into narrative subsections."
+        )
+    index = SectionIndex.model_validate(raw_index)
     known = {item.entity_id: item.kind for item in manifest.documents}
     seen_ids: set[str] = set()
     counts: dict[tuple[str, str], int] = {}
@@ -200,8 +202,8 @@ def load_entity_sections(manifest: typing.Any, files: typing.Mapping[str, bytes]
             content = data.decode("utf-8")
         result.append(SectionIR(
             entry.section_id, entry.section_type, entry.type_version,
-            "SystemVerilog reference — excluded from implementation" if entry.usage == "reference" else definition.title,
-            entry.parent, entry.media_type, entry.path, entry.sha256, content, entry.usage,
+            definition.title,
+            entry.parent, entry.media_type, entry.path, entry.sha256, content,
         ))
     actual_paths = {path for path in files if path.startswith(f"{SECTION_ROOT}/")}
     if actual_paths != indexed_paths:
@@ -295,10 +297,20 @@ def upsert_systemverilog_section(package: typing.Any, parent: EntityRef, content
         raise ValueError("The singleton SystemVerilog section ID cannot be changed.")
     path = f"{SECTION_ROOT}/sv/{identity}.sv"
     data = normalized.encode("utf-8")
+    if any(c.component == parent for c in package.manifest.component_compositions):
+        raise ValueError(
+            "Cannot save a SystemVerilog section on a Component that has an internal Design. "
+            "Remove or replace the internal Design first."
+        )
+    from .fsm import path as fsm_path
+    if parent.entity_kind == "component" and fsm_path(parent.entity_id) in package.files:
+        raise ValueError(
+            "Cannot save a SystemVerilog section on a Component that has an FSM. "
+            "Remove or replace the FSM first."
+        )
     entry = SectionIndexEntry(
         section_id=identity, section_type="sv", type_version=1, parent=parent,
         path=path, media_type=SV_MEDIA_TYPE, sha256=sha256_digest(data),
-        usage="reference" if any(c.component == parent for c in package.manifest.component_compositions) else existing.usage if existing else "implementation",
     )
     current = SectionIndex.model_validate_json(package.files[SECTION_INDEX_PATH]) if SECTION_INDEX_PATH in package.files else SectionIndex()
     entries = [item for item in current.sections if not (item.parent == parent and item.section_type == "sv")]
@@ -308,32 +320,83 @@ def upsert_systemverilog_section(package: typing.Any, parent: EntityRef, content
         if item.parent == parent and item.section_type == "sv":
             package.files.pop(item.path, None)
     package.files[path] = data
-    _write_section_index(package, entries, current.version)
+    _write_section_index(package, entries)
     return next(item for item in load_entity_sections(package.manifest, package.files) if item.section_id == identity)
 
 
-def _write_section_index(package: typing.Any, entries: list[SectionIndexEntry], previous_version: int = 1) -> None:
-    """Keep legacy bytes readable and fail closed on reference-SV metadata."""
-    version = 2 if previous_version == 2 or any(item.usage == "reference" for item in entries) else 1
-    value = SectionIndex(version=version, sections=entries).model_dump(mode="json")
-    if version == 1:
-        for entry in value["sections"]:
-            entry.pop("usage", None)
+def _write_section_index(package: typing.Any, entries: list[SectionIndexEntry]) -> None:
+    """Persist the v1 entity-section index without legacy reference-SV metadata."""
+    value = SectionIndex(version=SECTION_INDEX_VERSION, sections=entries).model_dump(mode="json")
     package.files[SECTION_INDEX_PATH] = _json_bytes(value)
     schemas = [item for item in package.manifest.annotation_schemas if item.namespace != SECTION_NAMESPACE]
-    schemas.append(AnnotationSchemaEntry(namespace=SECTION_NAMESPACE, version=version, path_prefix=SECTION_ROOT))
+    schemas.append(AnnotationSchemaEntry(namespace=SECTION_NAMESPACE, version=SECTION_INDEX_VERSION, path_prefix=SECTION_ROOT))
     package.manifest = package.manifest.model_copy(update={"annotation_schemas": schemas})
 
 
-def set_section_usage(package: typing.Any, parent: EntityRef, section_id: str, usage: typing.Literal["implementation", "reference"]) -> None:
-    """Change an SV Section's role without changing its content or identity."""
-    load_entity_sections(package.manifest, package.files)
-    index = SectionIndex.model_validate_json(package.files[SECTION_INDEX_PATH])
-    match = next((item for item in index.sections if item.section_id == section_id and item.parent == parent and item.section_type == "sv"), None)
+def _code_fence(text: str) -> str:
+    """Choose a markdown backtick fence longer than any run inside text."""
+    runs = [len(match.group(0)) for match in re.finditer(r"`+", text)]
+    return "`" * max(3, (max(runs) + 1) if runs else 3)
+
+
+def _collect_block_ids(blocks: typing.Iterable[typing.Any]) -> set[str]:
+    ids: set[str] = set()
+    for block in blocks:
+        ids.add(block.block_id)
+        ids.update(_collect_block_ids(block.children))
+    return ids
+
+
+def _collect_section_titles(blocks: typing.Iterable[typing.Any], parent_id: str) -> set[str]:
+    titles: set[str] = set()
+    for block in blocks:
+        if block.type == "section" and any(ref.entity_id == parent_id for ref in block.entity_refs):
+            titles.add(block.text)
+        titles.update(_collect_section_titles(block.children, parent_id))
+    return titles
+
+
+def archive_sv_section_to_narrative(package: typing.Any, parent: EntityRef, section_id: str) -> None:
+    """Archive an SV section into a fenced narrative subsection and delete the SV section."""
+    from .models import NarrativeBlock
+
+    sections = load_entity_sections(package.manifest, package.files)
+    match = next(
+        (item for item in sections if item.section_id == section_id and item.parent == parent and item.section_type == "sv"),
+        None,
+    )
     if match is None:
-        raise ValueError("Unknown SystemVerilog Section.")
-    replacement = SectionIndexEntry.model_validate({**match.model_dump(), "usage": usage})
-    _write_section_index(package, [replacement if item.section_id == section_id else item for item in index.sections], index.version)
+        raise KeyError(f"Unknown SystemVerilog section: {section_id}")
+    existing_ids = _collect_block_ids(package.narrative.blocks)
+    existing_titles = _collect_section_titles(package.narrative.blocks, parent.entity_id)
+    title = REFERENCE_SV_SECTION_TITLE
+    suffix = 2
+    while title in existing_titles:
+        title = f"{REFERENCE_SV_SECTION_TITLE} ({suffix})"
+        suffix += 1
+    base_id = f"sec_ref_sv_{parent.entity_id}"
+    block_id = base_id
+    id_suffix = 2
+    while block_id in existing_ids or f"{block_id}_body" in existing_ids:
+        block_id = f"{base_id}_{id_suffix}"
+        id_suffix += 1
+    fence = _code_fence(match.content)
+    archived = NarrativeBlock(
+        block_id=block_id,
+        type="section",
+        text=title,
+        entity_refs=[parent],
+        children=[
+            NarrativeBlock(
+                block_id=f"{block_id}_body",
+                type="paragraph",
+                text=f"{fence}systemverilog\n{match.content.rstrip()}\n{fence}" if match.content.strip() else f"{fence}systemverilog\n{fence}",
+            )
+        ],
+    )
+    blocks = [*package.narrative.blocks, archived]
+    package.narrative = package.narrative.model_copy(update={"blocks": blocks})
+    delete_entity_section(package, parent, "sv", section_id)
 
 
 def delete_entity_section(package: typing.Any, parent: EntityRef, section_type: str, section_id: str | None = None) -> None:
@@ -354,10 +417,9 @@ def _write_remaining_sections(package: typing.Any, remaining: list[SectionIR]) -
     if remaining:
         entries = [SectionIndexEntry(
             section_id=item.section_id, section_type=item.section_type, type_version=item.type_version,
-            parent=item.parent, path=item.source_path, media_type=item.media_type, sha256=item.source_sha256, usage=item.usage,
+            parent=item.parent, path=item.source_path, media_type=item.media_type, sha256=item.source_sha256,
         ) for item in remaining]
-        previous = SectionIndex.model_validate_json(package.files[SECTION_INDEX_PATH]).version
-        _write_section_index(package, entries, previous)
+        _write_section_index(package, entries)
     else:
         package.files.pop(SECTION_INDEX_PATH, None)
         package.manifest = package.manifest.model_copy(update={

@@ -298,6 +298,29 @@ function applyOne(document: CircuitDocument, operation: CircuitOperation, option
       else delete document.layout.terminal_placements[operation.terminal_key];
       for (const net of document.design.nets.filter((item) => item.endpoints.some((endpoint) => endpointTerminalKey(endpoint) === operation.terminal_key))) delete document.layout.net_routes[net.id];
       return [];
+    case "set_struct_port_collapsed": {
+      const current = new Set(document.layout.collapsed_struct_ports ?? []);
+      if (operation.collapsed) current.add(operation.terminal_key);
+      else current.delete(operation.terminal_key);
+      if (current.size) document.layout.collapsed_struct_ports = [...current].sort();
+      else delete document.layout.collapsed_struct_ports;
+      // Clear cached routes touching the struct whole-port or its member ports so wires re-anchor cleanly.
+      const prefix = operation.terminal_key.startsWith("boundary:")
+        ? operation.terminal_key.slice("boundary:".length)
+        : operation.terminal_key.slice(operation.terminal_key.indexOf(":") + 1);
+      const ownerPrefix = operation.terminal_key.startsWith("boundary:")
+        ? "boundary:"
+        : `${operation.terminal_key.slice(0, operation.terminal_key.indexOf(":"))}:`;
+      for (const net of document.design.nets) {
+        if (net.endpoints.some((endpoint) => {
+          const key = endpointTerminalKey(endpoint);
+          return key === operation.terminal_key || key.startsWith(`${ownerPrefix}${prefix}.`);
+        })) {
+          delete document.layout.net_routes[net.id];
+        }
+      }
+      return [];
+    }
     case "set_net_route":
       if (!document.design.nets.some((item) => item.id === operation.net_id)) return [error("unknown_net", `Unknown net: ${operation.net_id}`, id)];
       if (operation.route) document.layout.net_routes[operation.net_id] = clone(operation.route);
@@ -495,7 +518,7 @@ export function compileConstruction(construction: CircuitConstruction): Construc
   for (const input of construction.instances) {
     if (!input.position) continue;
     const id = instanceAliases.get(input.alias ?? input.name)!;
-    document.layout.instance_geometry[id] = { x: input.position.x, y: input.position.y, width: 180, height: 100, pinned: true };
+    document.layout.instance_geometry[id] = { x: input.position.x, y: input.position.y, width: 180, height: 100, pinned: false };
   }
   const usedNets = new Set<string>();
   for (const input of construction.nets) {

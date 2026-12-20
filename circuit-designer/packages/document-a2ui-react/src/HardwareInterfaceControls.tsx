@@ -27,7 +27,7 @@ export function InternalDesignForm({ state }: { state: SectionEditState }) {
   const [uncertain, setUncertain] = useState(false);
   const pendingChoice = pending.current?.type === "create_internal_design" ? pending.current.sv_disposition : undefined;
   const hasSv = source.entity_sections.some(section => section.parent.entity_id === component.entity_id && section.section_type === "sv");
-  const create = async (sv_disposition?: "retain_reference" | "remove") => {
+  const create = async (sv_disposition?: "retain_narrative" | "remove") => {
     setBusy(true); setError("");
     const operation = pending.current ?? { type: "create_internal_design" as const, component, design_id: identity.current, name, sv_disposition };
     pending.current = operation;
@@ -47,7 +47,7 @@ export function InternalDesignForm({ state }: { state: SectionEditState }) {
       <p>This creates and assigns an empty internal Design in one save. It uses this Component’s ports and parameters. Begin editing in Circuit Designer before changing its circuit.</p>
       {hasSv && <p>Retain the SV Section as reference text excluded from implementation, or remove it.</p>}
       {error && <p className="spec-edit-error" role="alert">{error}</p>}
-      <div className="spec-edit-actions">{hasSv ? <><button disabled={busy || !name.trim() || (uncertain && pendingChoice !== "retain_reference")} type="button" onClick={() => void create("retain_reference")}>Retain SV</button><button disabled={busy || !name.trim() || (uncertain && pendingChoice !== "remove")} type="button" onClick={() => void create("remove")}>Remove SV</button></> : <button disabled={busy} type="submit">Create internal Design</button>}<button disabled={busy || uncertain} type="button" onClick={state.cancel}>Cancel</button></div>
+      <div className="spec-edit-actions">{hasSv ? <><button disabled={busy || !name.trim() || (uncertain && pendingChoice !== "retain_narrative")} type="button" onClick={() => void create("retain_narrative")}>Save to narrative</button><button disabled={busy || !name.trim() || (uncertain && pendingChoice !== "remove")} type="button" onClick={() => void create("remove")}>Remove SV</button></> : <button disabled={busy} type="submit">Create internal Design</button>}<button disabled={busy || uncertain} type="button" onClick={state.cancel}>Cancel</button></div>
     </form>
   </HardwareModal>;
 }

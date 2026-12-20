@@ -14,7 +14,7 @@ const menus: MenuDefinition[] = [
   { id: "file", label: "File", entries: [action("new-document"), action("open-document"), { kind: "separator" }, action("save-document"), action("cancel-changes"), { kind: "separator" }, { kind: "submenu", id: "download", label: "Download", entries: [action("download-json"), action("export-svg"), action("export-png")] }] },
   { id: "edit", label: "Edit", entries: [action("begin-edit"), action("create-internal-design"), action("add-boundary-port"), { kind: "separator" }, action("undo"), action("redo"), { kind: "separator" }, action("delete-selection"), { kind: "separator" }, { kind: "submenu", id: "preferences", label: "Preferences", entries: [action("open-preferences")] }] },
   { id: "components", label: "Components", entries: [action("open-component-catalog"), action("create-local-component"), action("review-proposals")] },
-  { id: "instances", label: "Instances", entries: [action("place-instance"), action("open-child-design")] },
+  { id: "instances", label: "Instances", entries: [action("place-instance"), action("open-child-design"), action("toggle-pin-instance")] },
   { id: "selection", label: "Selection", entries: [action("select-all"), action("clear-selection"), action("center-selection")] },
   { id: "connect", label: "Connect", entries: [action("open-connect")] },
   { id: "route", label: "Route", entries: [action("reroute-selected"), action("lock-selected-route"), action("unlock-selected-route"), { kind: "separator" }, action("arrange-all")] },
@@ -39,6 +39,8 @@ export interface CircuitMenuBarProps {
   sourceBound?: boolean;
   fsmMode?: boolean;
   createFsmAvailable?: boolean;
+  systemVerilogAvailable?: boolean;
+  systemVerilogLabel?: string;
   sourceSaveLabel?: string;
   createInternalDesignHint?: string;
   tools: CircuitToolContribution[];
@@ -46,11 +48,11 @@ export interface CircuitMenuBarProps {
   onRunTool: (toolId: string) => void;
 }
 
-export function CircuitMenuBar({ bindings, inspectorOpen, timingOverlayVisible, proposalCount, isActionEnabled, onAction, dismissVersion, onOpenChange, sourceBound, sourceSaveLabel, createInternalDesignHint, fsmMode, createFsmAvailable, tools, toolsEnabled, onRunTool }: CircuitMenuBarProps) {
+export function CircuitMenuBar({ bindings, inspectorOpen, timingOverlayVisible, proposalCount, isActionEnabled, onAction, dismissVersion, onOpenChange, sourceBound, sourceSaveLabel, createInternalDesignHint, fsmMode, createFsmAvailable, systemVerilogAvailable, systemVerilogLabel, tools, toolsEnabled, onRunTool }: CircuitMenuBarProps) {
   const [openMenu, setOpenMenu] = useState<string>();
   const rootRef = useRef<HTMLElement>(null);
   const fsmEntries: Record<string, MenuDefinition["entries"]> = {
-    edit: [action("begin-edit"), action("add-boundary-port"), action("add-fsm-state"), action("set-fsm-reset"), { kind: "separator" },
+    edit: [action("begin-edit"), ...(systemVerilogAvailable ? [action("open-systemverilog")] : []), action("add-boundary-port"), action("add-fsm-state"), action("set-fsm-reset"), { kind: "separator" },
       action("undo"), action("redo"), action("delete-selection"), action("remove-fsm"), { kind: "separator" }, action("open-preferences")],
     connect: [action("add-fsm-transition"), action("raise-fsm-priority"), action("lower-fsm-priority")],
     route: [action("arrange-all")],
@@ -60,8 +62,12 @@ export function CircuitMenuBar({ bindings, inspectorOpen, timingOverlayVisible, 
   const effectiveMenus = useMemo(() => menus.filter((menu) => (menu.id !== "tools" || tools.length) && (!fsmMode || !["components", "instances", "timing", "tools"].includes(menu.id))).map((menu) => ({
     ...menu,
     entries: menu.id === "tools" ? toolMenuEntries(tools) : (fsmMode && fsmEntries[menu.id] ? fsmEntries[menu.id]
-      : menu.id === "edit" && createFsmAvailable ? [...menu.entries.slice(0, 2), action("create-fsm"), ...menu.entries.slice(2)] : menu.entries).map((entry) => entry.kind === "action" && entry.commandId === "create-internal-design"
+      : menu.id === "edit" && (createFsmAvailable || systemVerilogAvailable)
+        ? [...menu.entries.slice(0, 2), ...(createFsmAvailable ? [action("create-fsm")] : []), ...(systemVerilogAvailable ? [action("open-systemverilog")] : []), ...menu.entries.slice(2)]
+        : menu.entries).map((entry) => entry.kind === "action" && entry.commandId === "create-internal-design"
       ? { ...entry, description: createInternalDesignHint ?? definitions.get("create-internal-design")?.description }
+      : entry.kind === "action" && entry.commandId === "open-systemverilog" && systemVerilogLabel
+      ? { ...entry, label: systemVerilogLabel }
       : entry.kind === "action" && entry.commandId === "save-document" && sourceBound
       ? { ...entry, label: sourceSaveLabel ?? "Save to Spec" }
       : entry.kind === "action" && entry.commandId === "toggle-inspector"
@@ -75,7 +81,7 @@ export function CircuitMenuBar({ bindings, inspectorOpen, timingOverlayVisible, 
       : entry.kind === "action" && entry.commandId === "review-proposals"
         ? { ...entry, status: proposalCount ? String(proposalCount) : undefined }
         : entry),
-  })), [inspectorOpen, timingOverlayVisible, proposalCount, sourceBound, sourceSaveLabel, createInternalDesignHint, tools, fsmMode, createFsmAvailable]);
+  })), [inspectorOpen, timingOverlayVisible, proposalCount, sourceBound, sourceSaveLabel, createInternalDesignHint, tools, fsmMode, createFsmAvailable, systemVerilogAvailable, systemVerilogLabel]);
   const close = () => { setOpenMenu(undefined); onOpenChange?.(false); };
   const setOpen = (id: string | undefined) => { setOpenMenu(id); onOpenChange?.(Boolean(id)); };
 

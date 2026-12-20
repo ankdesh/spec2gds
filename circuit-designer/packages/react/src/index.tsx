@@ -27,6 +27,7 @@ import {
   ConnectionMode,
   Controls,
   Handle,
+  NodeResizer,
   getViewportForBounds,
   Position,
   ReactFlow,
@@ -73,6 +74,12 @@ import {
   stageLabel,
   timingNetLabels,
   circuitFrameGeometry,
+  computePortDropTarget,
+  groupTerminalsByStruct,
+  isSideCollapsed,
+  MIN_INSTANCE_HEIGHT,
+  MIN_INSTANCE_WIDTH,
+  terminalEdgeOffset,
   type CircuitContainerPresentation,
 } from "@spec2gds/circuit-core";
 import { layoutCircuitDocument } from "@spec2gds/circuit-layout";
@@ -128,6 +135,9 @@ export interface CircuitDesignerCanvasProps {
   containerGeometry?: NodeGeometry;
   container?: CircuitContainerPresentation | false;
   onAddBoundaryPort?: () => void;
+  onOpenAssistant?: () => void;
+  assistantDisabled?: boolean;
+  assistantTooltip?: string;
   canAddBoundaryPort?: boolean;
   addBoundaryPortDisabledReason?: string;
   componentLabels?: Record<string, string>;
@@ -136,6 +146,10 @@ export interface CircuitDesignerCanvasProps {
   onOpenInstance?: (id: string) => void;
   editable?: boolean;
   onNodeGeometryChanges?: (changes: Record<string, NodeGeometry>) => void;
+  onTogglePinInstance?: (nodeId: string) => void;
+  onReorderTerminal?: (terminalId: string, side: TerminalPlacement["side"], slotIndex: number) => void;
+  onToggleStructPort?: (terminalId: string) => void;
+  collapsedStructPorts?: ReadonlySet<string>;
   onConnectTerminals?: (sourceTerminalId: string, targetTerminalId: string) => void;
   onConnectionRejected?: (reason: CircuitConnectionRejectionReason) => void;
   canEditPort?: (terminalId: string) => boolean;
@@ -177,6 +191,16 @@ type CircuitNodeData = {
   pendingTerminalId?: string;
   onTerminalActivate: (terminalId: string) => void;
   onOpenInstance?: () => void;
+  onTogglePin?: () => void;
+  canTogglePin?: boolean;
+  onReorderTerminal?: (terminalId: string, side: TerminalPlacement["side"], slotIndex: number) => void;
+  onToggleStructPort?: (terminalId: string) => void;
+  collapsedStructPorts?: ReadonlySet<string>;
+  canResize?: boolean;
+  gridSize?: number;
+  containerGeometry?: NodeGeometry;
+  onNodeResize?: (geometry: NodeGeometry) => void;
+  onNodeResizeEnd?: (geometry: NodeGeometry) => void;
   canEditPort?: (terminalId: string) => boolean;
   onEditPort?: (terminalId: string, anchor: HTMLElement) => void;
   contextTarget: Extract<CircuitCanvasContextTarget, { kind: "node" | "boundary" }>;
@@ -232,7 +256,28 @@ for (const key of ["and", "nand", "or", "nor", "xor", "xnor", "not", "buffer", "
 
 function CircuitNodeView({ data, id, selected }: NodeProps<CircuitFlowNode>) {
   const updateNodeInternals = useUpdateNodeInternals();
-  useEffect(() => updateNodeInternals(id), [id, selected, data.terminals, data.placements, data.geometry.width, data.geometry.height, updateNodeInternals]);
+  const [portDropPreview, setPortDropPreview] = useState<{
+    terminalId: string;
+    visualSide: TerminalPlacement["side"];
+    placementSide: TerminalPlacement["side"];
+    slotIndex: number;
+    x: number;
+    y: number;
+  }>();
+  const portDropPreviewRef = useRef<typeof portDropPreview>();
+  const [draggingPortId, setDraggingPortId] = useState<string>();
+  const suppressPortClickRef = useRef(false);
+  const portDragRef = useRef<{
+    terminalId: string;
+    groupIds: Set<string>;
+    pointerId: number;
+    startX: number;
+    startY: number;
+    moved: boolean;
+  }>();
+  const collapsedStructs = data.collapsedStructPorts ?? new Set<string>();
+  const isBoundary = data.contextTarget.kind === "boundary";
+  useEffect(() => updateNodeInternals(id), [id, selected, data.terminals, data.placements, data.geometry.width, data.geometry.height, collapsedStructs, updateNodeInternals]);
   const rendererKey = data.circuitNode.component_vlnv ?? "generic";
   const customRenderer = data.rendererRegistry?.renderer(rendererKey);
   const symbolRenderer = defaultCircuitCanvasRenderers.renderer(rendererKey);
@@ -240,9 +285,306 @@ function CircuitNodeView({ data, id, selected }: NodeProps<CircuitFlowNode>) {
   const description = `${fullTitle} · Instance ${data.circuitNode.label}`;
   const { zoom } = useViewport();
   const title = componentTitlePresentation(data.geometry.width, data.geometry.height, zoom);
+  const pinned = data.geometry.pinned === true;
+
+  const sideGroups = useMemo(() => {
+    const map: Record<TerminalPlacement["side"], CircuitTerminal[]> = { NORTH: [], EAST: [], SOUTH: [], WEST: [] };
+    for (const terminal of data.terminals) {
+      const side = data.placements[terminal.id]?.side ?? "SOUTH";
+      map[side].push(terminal);
+    }
+    for (const items of Object.values(map)) {
+      items.sort((a, b) => (data.placements[a.id]?.order ?? 0) - (data.placements[b.id]?.order ?? 0) || a.id.localeCompare(b.id));
+    }
+    return map;
+  }, [data.terminals, data.placements]);
+
+  const beginPortDrag = (terminal: CircuitTerminal, event: ReactPointerEvent<HTMLElement>) => {
+    if (!data.editable || !data.onReorderTerminal || event.button !== 0) return;
+    if (event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.target instanceof Element && event.target.closest("button")) return;
+    const groupParentId = terminal.member_of ?? (terminal.struct_type ? terminal.id : undefined);
+    const groupIds = new Set<string>([terminal.id]);
+    if (groupParentId) {
+      groupIds.add(groupParentId);
+      for (const item of data.terminals) {
+        if (item.member_of === groupParentId) groupIds.add(item.id);
+      }
+    }
+    suppressPortClickRef.current = false;
+    portDragRef.current = {
+      terminalId: groupParentId ?? terminal.id,
+      groupIds,
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      moved: false,
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+    event.stopPropagation();
+  };
+
+  const movePortDrag = (event: ReactPointerEvent<HTMLElement>) => {
+    const drag = portDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    if (!drag.moved && Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < 4) return;
+    if (!drag.moved) {
+      drag.moved = true;
+      setDraggingPortId(drag.terminalId);
+    }
+    const nodeEl = event.currentTarget.closest(".cd-node");
+    const rect = isBoundary
+      ? nodeEl?.closest(".react-flow__viewport")?.querySelector(".cd-design-frame")?.getBoundingClientRect()
+      : nodeEl?.getBoundingClientRect();
+    if (!rect) return;
+    const box = isBoundary && data.containerGeometry
+      ? data.containerGeometry
+      : { x: 0, y: 0, width: data.geometry.width, height: data.geometry.height };
+    const pointerPoint = {
+      x: box.x + (event.clientX - rect.left) / zoom,
+      y: box.y + (event.clientY - rect.top) / zoom,
+    };
+    const target = computePortDropTarget(
+      box,
+      pointerPoint,
+      data.terminals,
+      data.placements,
+      isBoundary,
+      drag.groupIds,
+    );
+    const nextPreview = {
+      terminalId: drag.terminalId,
+      visualSide: target.visualSide,
+      placementSide: target.placementSide,
+      slotIndex: target.slotIndex,
+      x: target.previewPoint.x - box.x,
+      y: target.previewPoint.y - box.y,
+    };
+    portDropPreviewRef.current = nextPreview;
+    setPortDropPreview(nextPreview);
+    event.stopPropagation();
+  };
+
+  const endPortDrag = (event: ReactPointerEvent<HTMLElement>) => {
+    const drag = portDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    const preview = portDropPreviewRef.current;
+    portDropPreviewRef.current = undefined;
+    portDragRef.current = undefined;
+    setPortDropPreview(undefined);
+    setDraggingPortId(undefined);
+    if (drag.moved && preview && data.onReorderTerminal) {
+      suppressPortClickRef.current = true;
+      event.stopPropagation();
+      event.preventDefault();
+      data.onReorderTerminal(drag.terminalId, preview.placementSide, preview.slotIndex);
+    }
+  };
+
+  const renderTerminalPair = (
+    terminal: CircuitTerminal,
+    side: TerminalPlacement["side"],
+    overrideOffset?: number,
+    hideVisual?: boolean,
+  ) => {
+    const placement = data.placements[terminal.id] ?? { side, order: 0, locked: false };
+    const vertical = side === "EAST" || side === "WEST";
+    const offset = overrideOffset ?? terminalEdgeOffset(data.geometry, placement);
+    const style = vertical ? { top: offset } : { left: offset };
+    const displayLabel = terminalDisplayLabel(terminal);
+    const labelLimit = isBoundary ? 26 : 13;
+    const widthLabel = compactCircuitTerminalLabel({ ...terminal, label: "" }, labelLimit);
+    const shortLabel = compactCircuitTerminalLabel(terminal, labelLimit);
+    const occupied = data.occupiedTerminalIds.has(terminal.id);
+    const pending = data.pendingTerminalId === terminal.id;
+    const isStructParent = Boolean(terminal.struct_type);
+    const canEditPort = data.canEditPort?.(terminal.id);
+    const editPort = (event: ReactMouseEvent<HTMLElement> | ReactKeyboardEvent<HTMLElement>) => {
+      if (event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) return;
+      event.stopPropagation();
+      data.onEditPort?.(terminal.id, event.currentTarget);
+    };
+    const activateFromKeyboard = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+      if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+        event.preventDefault();
+        event.stopPropagation();
+        const bounds = event.currentTarget.getBoundingClientRect();
+        data.onTerminalContextMenu({
+          kind: "terminal",
+          terminalId: terminal.id,
+          parent: data.contextTarget.kind === "node"
+            ? { kind: "node", id: data.contextTarget.nodeId }
+            : { kind: "boundary", id: data.contextTarget.terminalId },
+        }, {
+          clientPoint: { x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2 },
+          focusTarget: event.currentTarget,
+          keyboard: true,
+        });
+        return;
+      }
+      if (event.key !== "Enter" || !data.editable) return;
+      event.preventDefault();
+      event.stopPropagation();
+      data.onTerminalActivate(terminal.id);
+    };
+    const handlePortKeyDown = (event: ReactKeyboardEvent<HTMLElement>) => {
+      if (event.altKey && data.editable && data.onReorderTerminal) {
+        const list = sideGroups[side];
+        const idx = list.findIndex(t => t.id === terminal.id);
+        if (event.key === "ArrowUp" && vertical && idx > 0) {
+          event.preventDefault(); event.stopPropagation(); data.onReorderTerminal(terminal.id, side, idx - 1); return;
+        }
+        if (event.key === "ArrowDown" && vertical && idx < list.length - 1) {
+          event.preventDefault(); event.stopPropagation(); data.onReorderTerminal(terminal.id, side, idx + 1); return;
+        }
+        if (event.key === "ArrowLeft" && !vertical && idx > 0) {
+          event.preventDefault(); event.stopPropagation(); data.onReorderTerminal(terminal.id, side, idx - 1); return;
+        }
+        if (event.key === "ArrowRight" && !vertical && idx < list.length - 1) {
+          event.preventDefault(); event.stopPropagation(); data.onReorderTerminal(terminal.id, side, idx + 1); return;
+        }
+      }
+      if (canEditPort && !isStructParent && (event.key === "Enter" || event.key === " ")) {
+        event.preventDefault();
+        editPort(event);
+      }
+    };
+    const isCollapsedStruct = isStructParent && collapsedStructs.has(terminal.id);
+    const isDraggingThis = Boolean(draggingPortId && (draggingPortId === terminal.id || draggingPortId === terminal.member_of));
+    const draggableLabel = Boolean(data.editable && data.onReorderTerminal);
+    const handleLabelClick = (event: ReactMouseEvent<HTMLElement>) => {
+      if (suppressPortClickRef.current) {
+        suppressPortClickRef.current = false;
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+      if (canEditPort && !isStructParent) editPort(event);
+    };
+    return <Fragment key={terminal.id}>
+      {!hideVisual && (
+        <span
+          className={[
+            `cd-node__port-label cd-node__port-label--${side.toLowerCase()}`,
+            (canEditPort || draggableLabel || isStructParent) && "nodrag nopan",
+            draggableLabel && "cd-node__port-label--draggable",
+            isDraggingThis && "cd-node__port-label--dragging",
+            isStructParent && "cd-node__port-label--struct",
+            isCollapsedStruct && "cd-struct-port-collapsed",
+          ].filter(Boolean).join(" ")}
+          style={style}
+          title={isStructParent ? `${displayLabel} (${terminal.struct_type}) · Double-click to ${isCollapsedStruct ? "expand" : "collapse"}` : displayLabel}
+          aria-label={isStructParent ? `${displayLabel} structured port` : canEditPort ? `Edit port ${displayLabel}` : displayLabel}
+          tabIndex={0}
+          role={canEditPort && !isStructParent ? "button" : undefined}
+          aria-haspopup={canEditPort && !isStructParent ? "dialog" : undefined}
+          onClick={handleLabelClick}
+          onDoubleClick={isStructParent && data.onToggleStructPort ? (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            data.onToggleStructPort?.(terminal.id);
+          } : undefined}
+          onPointerDown={(event) => beginPortDrag(terminal, event)}
+          onPointerMove={movePortDrag}
+          onPointerUp={endPortDrag}
+          onPointerCancel={endPortDrag}
+          onKeyDown={handlePortKeyDown}
+        >
+          <span className="cd-node__port-name">{isCollapsedStruct ? terminal.label : shortLabel.slice(0, shortLabel.length - widthLabel.length)}</span>
+          <span className="cd-node__port-width">{isCollapsedStruct ? ` [${terminal.struct_members?.length ?? ""}]` : widthLabel}</span>
+          {canEditPort && isStructParent && (
+            <button
+              type="button"
+              className="cd-struct-port-edit nodrag nopan"
+              aria-label={`Edit structured port ${displayLabel}`}
+              title={`Edit structured port ${displayLabel}`}
+              onClick={editPort}
+            >✎</button>
+          )}
+        </span>
+      )}
+      <Handle
+        id={terminalHandleId(terminal.id)}
+        type="source"
+        position={positions[side]}
+        style={hideVisual
+          ? { ...style, opacity: 0, pointerEvents: "none", width: 2, height: 2 }
+          : { ...style, pointerEvents: "all" }}
+        className={[occupied && "cd-terminal--occupied", pending && "cd-terminal--pending", isCollapsedStruct && "cd-handle--struct-collapsed"].filter(Boolean).join(" ") || undefined}
+        title={occupied ? `${displayLabel} · drag to extend its net` : `${displayLabel} · drag to connect`}
+        aria-label={occupied ? `${displayLabel}, already connected` : `${displayLabel}, connection terminal`}
+        aria-disabled={!data.editable || hideVisual}
+        role="button"
+        tabIndex={hideVisual ? -1 : 0}
+        isConnectable={data.editable && !hideVisual}
+        onKeyDown={activateFromKeyboard}
+        onClick={canEditPort && !isStructParent ? editPort : undefined}
+        onDoubleClick={isStructParent && data.onToggleStructPort ? (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          data.onToggleStructPort?.(terminal.id);
+        } : undefined}
+        data-terminal-id={terminal.id}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          data.onTerminalContextMenu({
+            kind: "terminal",
+            terminalId: terminal.id,
+            parent: data.contextTarget.kind === "node"
+              ? { kind: "node", id: data.contextTarget.nodeId }
+              : { kind: "boundary", id: data.contextTarget.terminalId },
+          }, {
+            clientPoint: { x: event.clientX, y: event.clientY },
+            focusTarget: event.currentTarget,
+            keyboard: false,
+          });
+        }}
+      />
+    </Fragment>;
+  };
+
+  const hasNorthPorts = !isBoundary && sideGroups.NORTH.length > 0;
   return (
-    <div className={data.contextTarget.kind === "boundary" ? "cd-node cd-node--boundary" : "cd-node"} title={data.contextTarget.kind === "boundary" ? undefined : description}>
-      {data.contextTarget.kind !== "boundary" && <>
+    <div
+      className={isBoundary
+        ? "cd-node cd-node--boundary"
+        : ["cd-node", pinned && "cd-node--pinned nodrag nopan", hasNorthPorts && "cd-node--has-north-ports", data.canResize && !pinned && "cd-node--resizable"].filter(Boolean).join(" ")}
+      title={isBoundary ? undefined : description}
+    >
+      {!isBoundary && data.canResize && !pinned && (
+        <NodeResizer
+          isVisible={true}
+          minWidth={MIN_INSTANCE_WIDTH}
+          minHeight={MIN_INSTANCE_HEIGHT}
+          lineClassName="cd-node-resizer-line"
+          handleClassName="cd-node-resizer-handle"
+          onResize={(_event, params) => {
+            data.onNodeResize?.({
+              x: params.x,
+              y: params.y,
+              width: Math.max(MIN_INSTANCE_WIDTH, params.width),
+              height: Math.max(MIN_INSTANCE_HEIGHT, params.height),
+              pinned: false,
+            });
+          }}
+          onResizeEnd={(_event, params) => {
+            const g = data.gridSize ?? 20;
+            const snap = (v: number) => Math.round(v / g) * g;
+            data.onNodeResizeEnd?.({
+              x: snap(params.x),
+              y: snap(params.y),
+              width: Math.max(MIN_INSTANCE_WIDTH, snap(params.width)),
+              height: Math.max(MIN_INSTANCE_HEIGHT, snap(params.height)),
+              pinned: false,
+            });
+          }}
+        />
+      )}
+      {!isBoundary && <>
         <div className="cd-node__title" tabIndex={0} aria-label={description} title={description}
           onKeyDown={event => {
             if (event.key !== "Enter" || !data.onOpenInstance) return;
@@ -253,96 +595,94 @@ function CircuitNodeView({ data, id, selected }: NodeProps<CircuitFlowNode>) {
           data-caption-visible={title.visible} style={{ fontSize: title.fontSize, visibility: title.visible ? "visible" : "hidden" }}>
           {!customRenderer && symbolRenderer?.({ node: data.circuitNode })}<span className="cd-node__component-name">{data.circuitNode.label}</span>
         </div>
+        {(pinned || (data.canTogglePin && data.onTogglePin)) && (
+          <button
+            type="button"
+            className={`cd-node__pin-badge nodrag nopan${pinned ? " cd-node__pin-badge--active" : ""}`}
+            aria-label={pinned ? `Unpin ${data.circuitNode.label}` : `Pin ${data.circuitNode.label}`}
+            aria-pressed={pinned}
+            disabled={!data.canTogglePin || !data.onTogglePin}
+            title={pinned ? "Pinned (position and size locked). Click to unpin." : "Pin Instance position and size"}
+            onClick={(event) => {
+              event.stopPropagation();
+              data.onTogglePin?.();
+            }}
+          >
+            <svg width="11" height="11" viewBox="0 0 16 16" fill={pinned ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M9.5 2.5 13.5 6.5l-2 1-2.5 2.5-.5 2.5-2-2-3 3-.5-.5 3-3-2-2 2.5-.5L9 4.5z" />
+            </svg>
+          </button>
+        )}
         <span className="cd-node__name-tooltip" aria-hidden="true" style={{ fontSize: title.fontSize, maxWidth: 320 / zoom }}>{description}</span>
         {customRenderer?.({ node: data.circuitNode })}
       </>}
-      {data.terminals.map((terminal) => {
-        const placement = data.placements[terminal.id];
-        const side = placement?.side ?? "SOUTH";
-        const requestedOffset = 60 + (placement?.order ?? 0) * 20;
-        const offset = side === "EAST" || side === "WEST"
-          ? Math.min(requestedOffset, data.geometry.height - 20)
-          : Math.min(requestedOffset, data.geometry.width - 20);
-        const style = side === "EAST" || side === "WEST" ? { top: offset } : { left: offset };
-        const displayLabel = terminalDisplayLabel(terminal);
-        const labelLimit = data.contextTarget.kind === "boundary" ? 26 : 13;
-        const widthLabel = compactCircuitTerminalLabel({ ...terminal, label: "" }, labelLimit);
-        const shortLabel = compactCircuitTerminalLabel(terminal, labelLimit);
-        const occupied = data.occupiedTerminalIds.has(terminal.id);
-        const pending = data.pendingTerminalId === terminal.id;
-        const canEditPort = data.canEditPort?.(terminal.id);
-        const editPort = (event: ReactMouseEvent<HTMLElement> | ReactKeyboardEvent<HTMLElement>) => {
-          if (event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) return;
-          event.stopPropagation();
-          data.onEditPort?.(terminal.id, event.currentTarget);
-        };
-        const activateFromKeyboard = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-          if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
-            event.preventDefault();
-            event.stopPropagation();
-            const bounds = event.currentTarget.getBoundingClientRect();
-            data.onTerminalContextMenu({
-              kind: "terminal",
-              terminalId: terminal.id,
-              parent: data.contextTarget.kind === "node"
-                ? { kind: "node", id: data.contextTarget.nodeId }
-                : { kind: "boundary", id: data.contextTarget.terminalId },
-            }, {
-              clientPoint: { x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2 },
-              focusTarget: event.currentTarget,
-              keyboard: true,
-            });
-            return;
-          }
-          if (event.key !== "Enter" || !data.editable) return;
-          event.preventDefault();
-          event.stopPropagation();
-          data.onTerminalActivate(terminal.id);
-        };
-        return <Fragment key={terminal.id}>
-          <span className={`cd-node__port-label cd-node__port-label--${side.toLowerCase()}${canEditPort ? " nodrag nopan" : ""}`}
-            style={style} title={displayLabel} aria-label={canEditPort ? `Edit port ${displayLabel}` : displayLabel} tabIndex={0}
-            role={canEditPort ? "button" : undefined} aria-haspopup={canEditPort ? "dialog" : undefined}
-            onClick={canEditPort ? editPort : undefined}
-            onKeyDown={canEditPort ? event => {
-              if (event.key === "Enter" || event.key === " ") { event.preventDefault(); editPort(event); }
-            } : undefined}>
-            <span className="cd-node__port-name">{shortLabel.slice(0, shortLabel.length - widthLabel.length)}</span>
-            <span className="cd-node__port-width">{widthLabel}</span>
-          </span>
-          <Handle
-            id={terminalHandleId(terminal.id)}
-            type="source"
-            position={positions[side]}
-            style={{ ...style, pointerEvents: "all" }}
-            className={[occupied && "cd-terminal--occupied", pending && "cd-terminal--pending"].filter(Boolean).join(" ") || undefined}
-            title={occupied ? `${displayLabel} · drag to extend its net` : `${displayLabel} · drag to connect`}
-            aria-label={occupied ? `${displayLabel}, already connected` : `${displayLabel}, connection terminal`}
-            aria-disabled={!data.editable}
-            role="button"
-            tabIndex={0}
-            isConnectable={data.editable}
-            onKeyDown={activateFromKeyboard}
-            onClick={canEditPort ? editPort : undefined}
-            data-terminal-id={terminal.id}
-            onContextMenu={(event) => {
-              event.preventDefault();
-              event.stopPropagation();
-              data.onTerminalContextMenu({
-                kind: "terminal",
-                terminalId: terminal.id,
-                parent: data.contextTarget.kind === "node"
-                  ? { kind: "node", id: data.contextTarget.nodeId }
-                  : { kind: "boundary", id: data.contextTarget.terminalId },
-              }, {
-                clientPoint: { x: event.clientX, y: event.clientY },
-                focusTarget: event.currentTarget,
-                keyboard: false,
-              });
-            }}
-          />
+      {(Object.entries(sideGroups) as Array<[TerminalPlacement["side"], CircuitTerminal[]]>).map(([side, sideTerminals]) => {
+        if (!sideTerminals.length) return null;
+        const vertical = side === "EAST" || side === "WEST";
+        const visibleTerminals = sideTerminals.filter(t => !(t.member_of && collapsedStructs.has(t.member_of)));
+        const sideCompact = !isBoundary && isSideCollapsed(data.geometry, side, visibleTerminals.length);
+        if (sideCompact) {
+          const midOffset = (vertical ? data.geometry.height : data.geometry.width) / 2;
+          const names = visibleTerminals.map(terminalDisplayLabel).join(", ");
+          const pillStyle = vertical ? { top: midOffset } : { left: midOffset };
+          return <Fragment key={`collapsed:${side}`}>
+            <span
+              className={`cd-node__port-group-collapsed cd-node__port-group-collapsed--${side.toLowerCase()} nodrag nopan`}
+              style={pillStyle}
+              title={`${visibleTerminals.length} ports collapsed: ${names}. Enlarge Instance to expand.`}
+              aria-label={`${visibleTerminals.length} collapsed ports on ${side.toLowerCase()} side: ${names}`}
+            >
+              {visibleTerminals.length}
+            </span>
+            {sideTerminals.map(terminal => renderTerminalPair(terminal, side, midOffset, true))}
+          </Fragment>;
+        }
+        const items = groupTerminalsByStruct(sideTerminals, collapsedStructs);
+        return <Fragment key={`side:${side}`}>
+          {items.map(item => {
+            if (item.kind === "wire") {
+              return renderTerminalPair(item.terminal, side);
+            }
+            if (item.collapsed) {
+              const parentPlacement = data.placements[item.parent.id] ?? { side, order: 0, locked: false };
+              const parentOffset = terminalEdgeOffset(data.geometry, parentPlacement);
+              return <Fragment key={`struct:${item.parent.id}`}>
+                {renderTerminalPair(item.parent, side, parentOffset, false)}
+                {item.members.map(member => renderTerminalPair(member, side, parentOffset, true))}
+              </Fragment>;
+            }
+            const groupTerminals = [item.parent, ...item.members];
+            const offsets = groupTerminals.map(t => terminalEdgeOffset(data.geometry, data.placements[t.id] ?? { side, order: 0, locked: false }));
+            const pad = 9;
+            const borderOffset = 1.5;
+            const minOff = Math.min(...offsets) - pad - borderOffset;
+            const maxOff = Math.max(...offsets) + pad - borderOffset;
+            const boxStyle = vertical
+              ? { top: minOff, height: Math.max(pad * 2, maxOff - minOff) }
+              : { left: minOff, width: Math.max(pad * 2, maxOff - minOff) };
+            return <Fragment key={`struct:${item.parent.id}`}>
+              <div
+                className={`cd-struct-port-box cd-struct-port-box--${side.toLowerCase()} nodrag nopan`}
+                style={boxStyle}
+                title={`${item.parent.label} : ${item.parent.struct_type ?? "struct"} — Double-click to collapse`}
+                onDoubleClick={(event) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  data.onToggleStructPort?.(item.parent.id);
+                }}
+              />
+              {groupTerminals.map(t => renderTerminalPair(t, side))}
+            </Fragment>;
+          })}
         </Fragment>;
       })}
+      {portDropPreview && !isBoundary && (
+        <span
+          className={`cd-port-drop-indicator cd-port-drop-indicator--${portDropPreview.visualSide.toLowerCase()}`}
+          style={{ left: portDropPreview.x, top: portDropPreview.y }}
+          aria-hidden="true"
+        />
+      )}
     </div>
   );
 }
@@ -643,7 +983,7 @@ function CanvasMeasurementStatus({ onReady }: { onReady: (ready: boolean) => voi
   return null;
 }
 
-function CircuitDesignerCanvasInner({ graph, layout, boundaryGeometry: suppliedBoundaryGeometry, containerGeometry: suppliedContainerGeometry, container, onAddBoundaryPort, canAddBoundaryPort = false, addBoundaryPortDisabledReason, componentLabels = {}, selection = [], onSelectionChange, onOpenInstance, editable = false, onNodeGeometryChanges, onConnectTerminals, onConnectionRejected, canEditPort, onEditPort, gridSize = 20, allowViewportNavigation = true, fitViewOnInit = true, onNetRouteChange, rendererRegistry, elementStatus, viewport, onViewportChange, showInlineViewportControls = true, viewportPanMouseButtons = [0], viewportPanActivationKeyCode = "Space", wheelBindings, useDefaultEscapeBinding = true, onContextMenuRequest, timing, showTimingOverlay = true, onCycleEdgeChange, onCanvasPointClick, timingAnalysis, onInspectTimingNet }: CircuitDesignerCanvasProps, forwardedRef: ForwardedRef<CircuitDesignerCanvasHandle>) {
+function CircuitDesignerCanvasInner({ graph, layout, boundaryGeometry: suppliedBoundaryGeometry, containerGeometry: suppliedContainerGeometry, container, onAddBoundaryPort, canAddBoundaryPort = false, addBoundaryPortDisabledReason, onOpenAssistant, assistantDisabled = false, assistantTooltip, componentLabels = {}, selection = [], onSelectionChange, onOpenInstance, editable = false, onNodeGeometryChanges, onTogglePinInstance, onReorderTerminal, onToggleStructPort, collapsedStructPorts, onConnectTerminals, onConnectionRejected, canEditPort, onEditPort, gridSize = 20, allowViewportNavigation = true, fitViewOnInit = true, onNetRouteChange, rendererRegistry, elementStatus, viewport, onViewportChange, showInlineViewportControls = true, viewportPanMouseButtons = [0], viewportPanActivationKeyCode = "Space", wheelBindings, useDefaultEscapeBinding = true, onContextMenuRequest, timing, showTimingOverlay = true, onCycleEdgeChange, onCanvasPointClick, timingAnalysis, onInspectTimingNet }: CircuitDesignerCanvasProps, forwardedRef: ForwardedRef<CircuitDesignerCanvasHandle>) {
   const canvasRef = useRef<HTMLDivElement>(null);
   const connectionDragged = useRef(false);
   const instanceRef = useRef<ReactFlowInstance<CircuitFlowNode, CircuitFlowEdge>>();
@@ -657,6 +997,7 @@ function CircuitDesignerCanvasInner({ graph, layout, boundaryGeometry: suppliedB
   const [nodesInitialized, setNodesInitialized] = useState(false);
   const secondaryDragRef = useRef<{ x: number; y: number; moved: boolean }>();
   const [pendingTerminalId, setPendingTerminalId] = useState<string>();
+  const [resizePreview, setResizePreview] = useState<Record<string, NodeGeometry>>({});
   const emitContextMenu = (target: CircuitCanvasContextTarget, anchor: CircuitContextAnchor) => {
     if (!anchor.keyboard && secondaryDragRef.current?.moved) {
       secondaryDragRef.current = undefined;
@@ -736,7 +1077,7 @@ function CircuitDesignerCanvasInner({ graph, layout, boundaryGeometry: suppliedB
     return result;
   }, [graph]);
   const nodes: CircuitFlowNode[] = graph.nodes.flatMap((node) => {
-    const geometry = nodeGeometry[node.id];
+    const geometry = resizePreview[node.id] ?? nodeGeometry[node.id];
     if (!geometry) return [];
     return [{
       id: node.id,
@@ -761,11 +1102,31 @@ function CircuitDesignerCanvasInner({ graph, layout, boundaryGeometry: suppliedB
         onTerminalActivate: activateTerminal,
         canEditPort, onEditPort: editPort,
         onOpenInstance: onOpenInstance ? () => onOpenInstance(node.id) : undefined,
+        onTogglePin: onTogglePinInstance ? () => onTogglePinInstance(node.id) : undefined,
+        canTogglePin: editable && Boolean(onTogglePinInstance),
+        onReorderTerminal,
+        onToggleStructPort,
+        collapsedStructPorts,
+        canResize: editable && Boolean(onNodeGeometryChanges),
+        gridSize,
+        containerGeometry,
+        onNodeResize: onNodeGeometryChanges ? (nextGeo) => {
+          setResizePreview((prev) => ({ ...prev, [node.id]: nextGeo }));
+        } : undefined,
+        onNodeResizeEnd: onNodeGeometryChanges ? (nextGeo) => {
+          setResizePreview((prev) => {
+            if (!(node.id in prev)) return prev;
+            const next = { ...prev };
+            delete next[node.id];
+            return next;
+          });
+          onNodeGeometryChanges({ [node.id]: nextGeo });
+        } : undefined,
         contextTarget: { kind: "node", nodeId: node.id },
         onTerminalContextMenu: emitContextMenu,
       },
-      draggable: editable && Boolean(onNodeGeometryChanges),
-      className: elementStatus?.nodes?.[node.id] ? `cd-element--${elementStatus.nodes[node.id]}` : undefined,
+      draggable: editable && Boolean(onNodeGeometryChanges) && geometry.pinned !== true,
+      className: [elementStatus?.nodes?.[node.id] ? `cd-element--${elementStatus.nodes[node.id]}` : undefined, geometry.pinned === true ? "nodrag nopan" : undefined].filter(Boolean).join(" ") || undefined,
       selected: selectedKeys.has(`node:${node.id}`),
     }];
   });
@@ -792,6 +1153,10 @@ function CircuitDesignerCanvasInner({ graph, layout, boundaryGeometry: suppliedB
         pendingTerminalId,
         onTerminalActivate: activateTerminal,
         canEditPort, onEditPort: editPort,
+        onReorderTerminal,
+        onToggleStructPort,
+        collapsedStructPorts,
+        containerGeometry,
         contextTarget: { kind: "boundary", terminalId: boundaryId },
         onTerminalContextMenu: emitContextMenu,
       },
@@ -951,8 +1316,8 @@ function CircuitDesignerCanvasInner({ graph, layout, boundaryGeometry: suppliedB
     const changes = Object.fromEntries(selection.flatMap((item) => {
       if (item.kind !== "node") return [];
       const geometry = nodeGeometry[item.id];
-      if (!geometry) return [];
-      return [[item.id, { ...geometry, x: geometry.x + offset.x, y: geometry.y + offset.y, pinned: true }]];
+      if (!geometry || geometry.pinned === true) return [];
+      return [[item.id, { ...geometry, x: geometry.x + offset.x, y: geometry.y + offset.y, pinned: false }]];
     }));
     if (!Object.keys(changes).length) return;
     event.preventDefault();
@@ -1065,13 +1430,13 @@ function CircuitDesignerCanvasInner({ graph, layout, boundaryGeometry: suppliedB
           const values = draggedNodes.length ? draggedNodes : [node];
           const changes = Object.fromEntries(values.flatMap((value) => {
             const original = nodeGeometry[value.id];
-            if (!original) return [];
+            if (!original || original.pinned === true) return [];
             return [[value.id, {
               x: Math.round(value.position.x / gridSize) * gridSize,
               y: Math.round(value.position.y / gridSize) * gridSize,
               width: original.width,
               height: original.height,
-              pinned: true,
+              pinned: false,
             }]];
           }));
           if (Object.keys(changes).length) onNodeGeometryChanges?.(changes);
@@ -1080,6 +1445,7 @@ function CircuitDesignerCanvasInner({ graph, layout, boundaryGeometry: suppliedB
         <CanvasMeasurementStatus onReady={setNodesInitialized} />
         {containerPresentation && <CircuitFrame geometry={containerGeometry} presentation={containerPresentation}
           onAddPort={onAddBoundaryPort} canAddPort={canAddBoundaryPort} disabledReason={addBoundaryPortDisabledReason}
+          onOpenAssistant={onOpenAssistant} assistantDisabled={assistantDisabled} assistantTooltip={assistantTooltip}
           onContextMenu={event => {
             event.preventDefault(); event.stopPropagation();
             emitContextMenu({ kind: "canvas" }, { clientPoint: { x: event.clientX, y: event.clientY }, focusTarget: event.currentTarget, keyboard: false });

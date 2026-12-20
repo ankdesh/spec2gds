@@ -21,6 +21,7 @@ interface DraftState {
 function coalescingKey(operation: CircuitOperation): string | undefined {
   if (operation.type === "set_instance_geometry") return `${operation.type}:${operation.instance_id}`;
   if (operation.type === "set_terminal_placement") return `${operation.type}:${operation.terminal_key}`;
+  if (operation.type === "set_struct_port_collapsed") return `${operation.type}:${operation.terminal_key}`;
   if (operation.type === "set_net_route") return `${operation.type}:${operation.net_id}`;
   if (operation.type === "set_label_geometry") return `${operation.type}:${operation.element_key}`;
   if (operation.type === "set_fsm") return operation.type;

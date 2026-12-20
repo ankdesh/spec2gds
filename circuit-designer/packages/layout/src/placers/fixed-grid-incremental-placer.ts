@@ -50,7 +50,7 @@ export class FixedGridIncrementalPlacer implements IncrementalPlacer {
         y: snapToGrid(context.placementPoint.y - height / 2, grid),
         width,
         height,
-        pinned: true,
+        pinned: false,
       };
     }
 
@@ -62,7 +62,7 @@ export class FixedGridIncrementalPlacer implements IncrementalPlacer {
           y: snapToGrid(DEFAULT_ORIGIN_Y + row * ROW_STEP_Y, grid),
           width,
           height,
-          pinned: true,
+          pinned: false,
         };
         if (!occupied.some((box) => boxesOverlap(candidate, box, INCREMENTAL_CLEARANCE))) {
           return candidate;

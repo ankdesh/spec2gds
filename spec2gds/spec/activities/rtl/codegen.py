@@ -232,7 +232,7 @@ class _Analyzer:
         self.sections_by_parent = {
             item.parent.entity_id: item
             for item in spec.low.entity_sections
-            if item.section_type == "sv" and item.usage == "implementation"
+            if item.section_type == "sv"
         }
 
     def analyze(self, target: EntityRef) -> _Analysis:

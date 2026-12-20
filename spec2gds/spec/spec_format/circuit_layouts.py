@@ -112,6 +112,10 @@ def _validate_layout_shapes(layout: "DesignCircuitLayoutV1") -> None:
                 segment_ids.add(segment_id)
             if "locked" in segment and not isinstance(segment["locked"], bool):
                 raise ValueError("Circuit layout route segment locked must be boolean.")
+    for key in layout.collapsed_struct_ports:
+        _validate_semantic_terminal_key(key)
+    if len(set(layout.collapsed_struct_ports)) != len(layout.collapsed_struct_ports):
+        raise ValueError("Circuit layout collapsed_struct_ports entries must be unique.")
 
 
 class DesignCircuitLayoutV1(StrictModel):
@@ -125,6 +129,7 @@ class DesignCircuitLayoutV1(StrictModel):
     terminal_placements: dict[str, dict[str, typing.Any]] = pydantic.Field(default_factory=dict)
     net_routes: dict[str, dict[str, typing.Any]] = pydantic.Field(default_factory=dict)
     label_geometry: dict[str, dict[str, typing.Any]] = pydantic.Field(default_factory=dict)
+    collapsed_struct_ports: list[str] = pydantic.Field(default_factory=list)
 
     def reconcile_routes(self, connections: typing.Iterable[ConnectionIR]) -> DesignCircuitLayoutV1:
         """Keep routes whose physical terminals still belong to the current net."""
@@ -241,6 +246,9 @@ def prune_design_layout(
             for k, v in (updates.get("label_geometry", layout.label_geometry)).items()
             if k != inst_label and not k.startswith(port_prefix)
         }
+        updates["collapsed_struct_ports"] = [
+            k for k in layout.collapsed_struct_ports if not k.startswith(port_prefix)
+        ]
         routes = copy.deepcopy(layout.net_routes)
         for route in routes.values():
             for vertex in route.get("vertices", []):
@@ -318,6 +326,7 @@ def validate_layout_annotations(manifest: typing.Any, files: typing.Mapping[str,
         )
         unknown_geometry = set(value.instance_geometry) - set(instances)
         unknown_placements = set(value.terminal_placements) - terminal_keys
+        unknown_collapsed = set(value.collapsed_struct_ports) - terminal_keys
         unknown_routes = set(value.net_routes) - net_names
         allowed_labels = {
             *(f"instance:{name}" for name in instances),
@@ -332,12 +341,13 @@ def validate_layout_annotations(manifest: typing.Any, files: typing.Mapping[str,
             if vertex.get("terminal_id") is not None
         }
         unknown_route_terminals = route_terminals - terminal_keys
-        if unknown_geometry or unknown_placements or unknown_routes or unknown_labels or unknown_route_terminals:
+        if unknown_geometry or unknown_placements or unknown_collapsed or unknown_routes or unknown_labels or unknown_route_terminals:
             raise ValueError(
                 f"Circuit layout {path} contains unknown semantic references: "
                 + ", ".join(sorted({
                     *unknown_geometry,
                     *unknown_placements,
+                    *unknown_collapsed,
                     *unknown_routes,
                     *unknown_labels,
                     *unknown_route_terminals,

@@ -75,7 +75,7 @@ export interface EntityContentSection {
   type_version: number;
   title: string;
   parent: EntityRef;
-  payload: { content?: string; usage?: "implementation" | "reference"; media_type?: string; source_path?: string; count?: number };
+  payload: { content?: string; media_type?: string; source_path?: string; count?: number };
   editable: boolean;
   deletable: boolean;
   validation_status: SectionValidationStatus;
@@ -83,7 +83,6 @@ export interface EntityContentSection {
 }
 
 export interface PersistedEntitySection {
-  usage?: "implementation" | "reference";
   section_id: string;
   section_type: "sv";
   type_version: number;
@@ -254,7 +253,7 @@ export interface ComponentVerification {
 }
 
 export type EditorTransactionOperation =
-  | { type: "create_internal_design"; component: EntityRef; design_id: string; name: string; sv_disposition?: "retain_reference" | "remove" }
+  | { type: "create_internal_design"; component: EntityRef; design_id: string; name: string; sv_disposition?: "retain_narrative" | "remove" }
   | ({ type: "set_struct_catalogue" } & StructCatalogue)
   | { type: "set_design_interface"; design: EntityRef; port_renames?: Record<string, string>; ports: DesignPortInput[]; parameters: ParameterInput[] }
   | { type: "create_entity"; kind: "component" | "design"; name: string; entry_design?: boolean }

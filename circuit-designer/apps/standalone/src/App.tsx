@@ -51,6 +51,7 @@ export function App() {
     id: "spec2gds.ai-assistant",
     label: "AI Assistant",
     description: "Open a conversation bound to the current circuit.",
+    allowWhileEditing: true,
     run: ({ snapshot }) => {
       if (!assistantLinks.uiUrl) throw new Error("The service directory is unavailable.");
       const target = assistantUrl(assistantLinks.uiUrl, assistantLinks.serviceUrl, snapshot.document.document_id);

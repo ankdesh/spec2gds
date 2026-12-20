@@ -62,6 +62,7 @@ export interface CircuitContextMenuOptions {
   terminalPlacementLocked?: boolean;
   routeLocked?: boolean;
   cycleEdgeLocked?: boolean;
+  instancePinned?: boolean;
 }
 
 function placementMenu(options: CircuitContextMenuOptions): CircuitMenuEntry<CircuitCommandId> {
@@ -138,6 +139,7 @@ export function buildCircuitContextMenu(options: CircuitContextMenuOptions): Cir
   ];
   if (target.kind === "node") return [
     action("open-child-design", "Open Component"),
+    action("toggle-pin-instance", options.instancePinned ? "Unpin Instance" : "Pin Instance"),
     action("center-selection", "Center selection"),
     separator,
     action("delete-selection", "Delete selected"),

@@ -165,7 +165,7 @@ export class HttpCircuitDesignerBackend implements CircuitDesignerBackend {
     batch: CircuitOperationBatch,
     leaseId: string,
     proposalId?: string,
-    svDisposition?: "retain_reference" | "remove",
+    svDisposition?: "retain_narrative" | "remove",
   ): Promise<CircuitSourceSyncResponse> {
     return await this.sendJson(`${this.documentUrl(documentId)}/source/commit`, "POST", {
       batch,
@@ -353,6 +353,26 @@ export class HttpCircuitDesignerBackend implements CircuitDesignerBackend {
       { decision },
     );
     return value ? this.change(value) : undefined;
+  }
+
+  async verifyComponent(documentId: string, componentId?: string): Promise<{
+    status: string;
+    tool_version?: string | null;
+    diagnostics: Array<{ code: string; message: string; line?: number | null; column?: number | null; blocking?: boolean; source_kind?: string | null }>;
+    section_validation?: Array<{ section_id: string; status: string; diagnostics: Array<{ code: string; message: string; line?: number | null; column?: number | null; blocking?: boolean; source_kind?: string | null }> }>;
+  }> {
+    return await this.sendJson(`${this.documentUrl(documentId)}/source/verify`, "POST", componentId ? { component_id: componentId } : {}) as {
+      status: string;
+      tool_version?: string | null;
+      diagnostics: Array<{ code: string; message: string; line?: number | null; column?: number | null; blocking?: boolean; source_kind?: string | null }>;
+      section_validation?: Array<{ section_id: string; status: string; diagnostics: Array<{ code: string; message: string; line?: number | null; column?: number | null; blocking?: boolean; source_kind?: string | null }> }>;
+    };
+  }
+
+  async resolveComponentImplementation(documentId: string): Promise<InstanceImplementation> {
+    const result = await this.sendJson(`${this.documentUrl(documentId)}/source/component-implementation`, "POST", {});
+    if (!isInstanceImplementation(result)) throw new Error("The Circuit service did not return a Component implementation.");
+    return result;
   }
 
   async resolveInstanceImplementation(documentId: string, instanceId: string): Promise<InstanceImplementation> {

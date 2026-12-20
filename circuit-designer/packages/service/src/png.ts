@@ -49,8 +49,9 @@ export function renderCircuitPngBytes(document: CircuitDocument, selection?: str
   const geometry = materializedGeometry(document);
   const graph = projectDocument(document);
   const placements = effectiveCircuitTerminalPlacements(graph);
+  const collapsedStructPorts = new Set(document.layout.collapsed_struct_ports ?? []);
   const frame = circuitFrameGeometry(graph, geometry, placements, document.layout.net_routes, document.layout.grid_size);
-  const routes = reanchorCircuitFrameRoutes(graph, geometry, frame.boundary_geometry, placements);
+  const routes = reanchorCircuitFrameRoutes(graph, geometry, frame.boundary_geometry, placements, collapsedStructPorts);
   const selected = selection ? new Set(selection) : undefined;
   const boxes = Object.entries(geometry).filter(([id]) => !selected || selected.has(id));
   const visibleBoundaries = graph.terminals.filter(terminal => !terminal.node_id && (!selected || selected.has(terminal.id) || selected.has(terminal.id.slice(9))));

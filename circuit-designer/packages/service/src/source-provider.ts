@@ -121,6 +121,25 @@ export class HttpSourceDesignProvider {
     return { status: response.status, payload };
   }
 
+  verifyComponent(binding: CircuitSourceBindingV1, componentId?: string): Promise<Response> {
+    return this.fetchImpl(new URL("verify", `${this.callback.toString().replace(/\/?$/, "/")}`), {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${this.token}` },
+      body: JSON.stringify({
+        base_source_revision_hash: binding.base_source_revision_hash,
+        ...(componentId ? { component_id: componentId } : {}),
+      }),
+    });
+  }
+
+  resolveComponent(route: "component-implementation"): Promise<Response> {
+    return this.fetchImpl(new URL(route, `${this.callback.toString().replace(/\/?$/, "/")}`), {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${this.token}` },
+      body: JSON.stringify({}),
+    });
+  }
+
   resolveInstance(binding: CircuitSourceBindingV1, instanceId: string, route: "child-design" | "instance-implementation"): Promise<Response> {
     return this.fetchImpl(new URL(route, `${this.callback.toString().replace(/\/?$/, "/")}`), {
       method: "POST",
@@ -140,7 +159,7 @@ export class HttpSourceDesignProvider {
     return this.call(`internal-design/${action}`, { request_id: requestId, base_source_revision_hash: binding.base_source_revision_hash });
   }
 
-  preview(binding: CircuitSourceBindingV1, requestId: string, candidate: CircuitDocument, svDisposition?: "retain_reference" | "remove"): Promise<CircuitSourceSyncResult> {
+  preview(binding: CircuitSourceBindingV1, requestId: string, candidate: CircuitDocument, svDisposition?: "retain_narrative" | "remove"): Promise<CircuitSourceSyncResult> {
     return this.call("preview", {
       request_id: requestId,
       base_source_revision_hash: binding.base_source_revision_hash,
@@ -149,7 +168,7 @@ export class HttpSourceDesignProvider {
     });
   }
 
-  commit(binding: CircuitSourceBindingV1, requestId: string, candidate: CircuitDocument, svDisposition?: "retain_reference" | "remove"): Promise<CircuitSourceSyncResult> {
+  commit(binding: CircuitSourceBindingV1, requestId: string, candidate: CircuitDocument, svDisposition?: "retain_narrative" | "remove"): Promise<CircuitSourceSyncResult> {
     return this.call("commit", {
       request_id: requestId,
       base_source_revision_hash: binding.base_source_revision_hash,
@@ -198,5 +217,5 @@ export interface SourceCommitBody {
   batch: CircuitOperationBatch;
   lease_id: string;
   proposal_id?: string;
-  sv_disposition?: "retain_reference" | "remove";
+  sv_disposition?: "retain_narrative" | "remove";
 }

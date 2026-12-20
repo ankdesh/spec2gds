@@ -263,6 +263,7 @@ class CircuitSystemVerilogSaveRequest(pydantic.BaseModel):
     request_id: str = pydantic.Field(min_length=1)
     base_source_revision_hash: str
     content: str
+    replace_existing: typing.Literal["internal_design", "fsm"] | None = None
 
 
 class CircuitSourceSyncRequest(pydantic.BaseModel):
@@ -271,7 +272,7 @@ class CircuitSourceSyncRequest(pydantic.BaseModel):
     request_id: str
     base_source_revision_hash: str
     candidate_document: dict[str, typing.Any] | None = None
-    sv_disposition: typing.Literal["retain_reference", "remove"] | None = None
+    sv_disposition: typing.Literal["retain_narrative", "remove"] | None = None
 
 
 class CircuitCatalogImportRequest(pydantic.BaseModel):
@@ -589,7 +590,9 @@ def create_app(require_designer_approval: bool | None = None, *, require_human_a
             and request.url.path not in {
                 "/circuit-designer/source/child-design",
                 "/circuit-designer/source/instance-implementation",
+                "/circuit-designer/source/component-implementation",
                 "/circuit-designer/source/systemverilog",
+                "/circuit-designer/source/verify",
                 "/circuit-designer/source/status",
                 "/circuit-designer/source/release",
                 "/circuit-designer/source/takeover",
@@ -1345,6 +1348,19 @@ def create_app(require_designer_approval: bool | None = None, *, require_human_a
             has_fsm = "fsm" in projection.document
             writable = (projection.editable_design_id is not None or has_fsm) and permitted
             can_create = permitted and projection.source_entity_kind == "component" and projection.editable_design_id is None and not has_fsm
+            container_meta = circuit_container_metadata(revision, projection)
+            owner_component_ref: EntityRef | None = (
+                EntityRef(document_id=revision.document_id, entity_kind="component", entity_id=projection.source_entity_id)
+                if projection.source_entity_kind == "component"
+                else EntityRef(document_id=revision.document_id, entity_kind="component", entity_id=container_meta["enclosing_component"]["entity_id"])
+                if "enclosing_component" in container_meta
+                else None
+            )
+            has_sv = owner_component_ref is not None and bool(revision.entity_sections_for(owner_component_ref, "sv"))
+            base_caps = (list(_WRITABLE_DESIGN_CAPABILITIES)
+                if writable and not has_fsm else ["fsm"] if writable else ["create-internal-design", "create-fsm"] if can_create else [])
+            if owner_component_ref is not None and permitted and "edit-systemverilog" not in base_caps:
+                base_caps.append("edit-systemverilog")
             binding = {
                 "schema_version": 1,
                 "binding_id": binding_id,
@@ -1352,7 +1368,7 @@ def create_app(require_designer_approval: bool | None = None, *, require_human_a
                 "source_name": revision.narrative.title,
                 "source_entity_name": reference_name(revision, EntityRef(document_id=revision.document_id,
                     entity_kind=projection.source_entity_kind, entity_id=projection.source_entity_id)),
-                **circuit_container_metadata(revision, projection),
+                **container_meta,
                 "source_owner_document_key": session.service_document_key,
                 "source_service_url": service_urls()["spec_editor"]["service_url"],
                 "source_entity": {
@@ -1361,13 +1377,13 @@ def create_app(require_designer_approval: bool | None = None, *, require_human_a
                     "entity_kind": projection.source_entity_kind,
                 },
                 **({"editable_design_id": projection.editable_design_id} if projection.editable_design_id else {}),
+                **({"has_sv": has_sv} if owner_component_ref is not None else {}),
                 "base_source_revision_hash": revision.source_revision_hash,
                 "writable": writable,
-                "capabilities": (list(_WRITABLE_DESIGN_CAPABILITIES)
-                    if writable and not has_fsm else ["fsm"] if writable else ["create-internal-design", "create-fsm"] if can_create else []),
+                "capabilities": base_caps,
                 "omitted_bus_items": list(projection.omitted_bus_items),
                 "omitted_ports": list(projection.omitted_ports),
-                **({"message": "Select Create FSM or Create circuit topology to start." if can_create else
+                **({"message": "Select Add Circuit, Add FSM, or Add SV to start." if can_create else
                     "This Component has no internal Design. Its interface preview is read-only." if projection.editable_design_id is None else
                     "The Spec is read-only. Acquire Spec edit access before editing this Design."} if not writable else {}),
             }
@@ -1416,7 +1432,7 @@ def create_app(require_designer_approval: bool | None = None, *, require_human_a
             return {"writable": editable, "capabilities": ["fsm"] if editable else [],
                     "message": "FSM implementation. Use Save to Spec to commit changes."}
         return {"writable": False, "capabilities": ["create-internal-design", "create-fsm"] if editable else [],
-                "message": "Select Create FSM or Create circuit topology to start." if editable else "Component interface preview."}
+                "message": "Select Add Circuit, Add FSM, or Add SV to start." if editable else "Component interface preview."}
 
     def circuit_container_metadata(revision: SpecRevision, projection: typing.Any) -> dict[str, typing.Any]:
         component = next((item for item in revision.components if item.ref.entity_id == projection.parent_component_id), None)
@@ -1481,9 +1497,58 @@ def create_app(require_designer_approval: bool | None = None, *, require_human_a
             return "fsm", None
         if section is None:
             return "unimplemented", None
-        if section.usage == "reference":
-            return "reference_only", None
         return "systemverilog", section
+
+    @app.post("/circuit-designer/source/verify")
+    def verify_circuit_component(
+        request: dict[str, typing.Any], authorization: str | None = fastapi.Header(default=None),
+    ) -> dict[str, typing.Any]:
+        from spec2gds.spec.spec_format.component_verification import verify_target
+        record = circuit_source_record(authorization)
+        session = circuit_source_session(record)
+        with session.lock:
+            revision = session.revision
+            base_hash = request.get("base_source_revision_hash")
+            if base_hash and base_hash != revision.source_revision_hash:
+                raise fastapi.HTTPException(status_code=409, detail="The Spec changed. Open the latest source before verifying.")
+            component_id = request.get("component_id")
+            if isinstance(component_id, str) and component_id:
+                target_ref = EntityRef(document_id=revision.document_id, entity_kind="component", entity_id=component_id)
+            else:
+                raw_source = EntityRef(**record["binding"]["source_entity"])
+                enclosing = record["binding"].get("enclosing_component")
+                if raw_source.entity_kind == "component":
+                    target_ref = raw_source
+                elif enclosing:
+                    target_ref = EntityRef(document_id=revision.document_id, entity_kind="component", entity_id=enclosing["entity_id"])
+                else:
+                    raise fastapi.HTTPException(status_code=422, detail="Select a Component to verify.")
+            return verify_target(revision, target_ref)
+
+    @app.post("/circuit-designer/source/component-implementation")
+    def circuit_component_implementation(authorization: str | None = fastapi.Header(default=None)) -> dict[str, typing.Any]:
+        record = circuit_source_record(authorization)
+        session = circuit_source_session(record)
+        with session.lock:
+            revision = session.revision
+            raw_source = EntityRef(**record["binding"]["source_entity"])
+            enclosing = record["binding"].get("enclosing_component")
+            ref = (
+                raw_source if raw_source.entity_kind == "component"
+                else EntityRef(document_id=revision.document_id, entity_kind="component", entity_id=enclosing["entity_id"])
+                if enclosing else None
+            )
+            if ref is None:
+                raise fastapi.HTTPException(status_code=422, detail="The bound entity is not a Component or internal Design.")
+            kind, section = component_implementation(revision, ref)
+            return {
+                "kind": kind,
+                "component_id": ref.entity_id,
+                "component_name": reference_name(revision, ref),
+                "source_revision_hash": revision.source_revision_hash,
+                "can_edit": has_circuit_edit_access(record, session),
+                **({"section": {"section_id": section.section_id, "content": section.content}} if section else {}),
+            }
 
     @app.post("/circuit-designer/source/instance-implementation")
     def circuit_instance_implementation(
@@ -1571,25 +1636,39 @@ def create_app(require_designer_approval: bool | None = None, *, require_human_a
             has_fsm = "fsm" in projection.document
             writable = projection.editable_design_id is not None or has_fsm
             can_create = projection.source_entity_kind == "component" and projection.editable_design_id is None and not has_fsm
+            container_meta = circuit_container_metadata(session.revision, projection)
+            owner_component_ref: EntityRef | None = (
+                EntityRef(document_id=session.revision.document_id, entity_kind="component", entity_id=projection.source_entity_id)
+                if projection.source_entity_kind == "component"
+                else EntityRef(document_id=session.revision.document_id, entity_kind="component", entity_id=container_meta["enclosing_component"]["entity_id"])
+                if "enclosing_component" in container_meta
+                else None
+            )
+            has_sv = owner_component_ref is not None and bool(session.revision.entity_sections_for(owner_component_ref, "sv"))
+            takeover_caps = (
+                list(_WRITABLE_DESIGN_CAPABILITIES)
+                if writable and not has_fsm
+                else ["fsm"] if writable
+                else ["create-internal-design", "create-fsm"] if can_create
+                else []
+            )
+            if owner_component_ref is not None and "edit-systemverilog" not in takeover_caps:
+                takeover_caps.append("edit-systemverilog")
             record["binding"].pop("enclosing_component", None)
-            record["binding"].update(circuit_container_metadata(session.revision, projection))
+            record["binding"].update(container_meta)
             record["binding"].update(
                 writable=writable,
                 editable_design_id=projection.editable_design_id,
-                capabilities=(
-                    list(_WRITABLE_DESIGN_CAPABILITIES)
-                    if writable and not has_fsm
-                    else ["fsm"] if writable
-                    else ["create-internal-design", "create-fsm"] if can_create
-                    else []
-                ),
+                capabilities=takeover_caps,
                 base_source_revision_hash=session.revision.source_revision_hash,
             )
+            if owner_component_ref is not None:
+                record["binding"]["has_sv"] = has_sv
             if not projection.editable_design_id:
                 record["binding"].pop("editable_design_id", None)
             record["binding"].update(fsm_binding_updates(projection, True))
             if can_create:
-                record["binding"]["message"] = "Select Create FSM or Create circuit topology to start."
+                record["binding"]["message"] = "Select Add Circuit, Add FSM, or Add SV to start."
             elif writable:
                 record["binding"].pop("message", None)
             public_access = {key: value for key, value in grant.items() if key not in {"context_id", "participant_id"}}
@@ -1647,20 +1726,51 @@ def create_app(require_designer_approval: bool | None = None, *, require_human_a
                 return fail("source_read_only", "Spec edit access has expired. The draft is preserved.")
             if request.base_source_revision_hash != revision.source_revision_hash or binding["base_source_revision_hash"] != revision.source_revision_hash:
                 return fail("source_revision_conflict", "The Spec changed. Copy your draft before opening the latest source.")
-            ref = EntityRef(**binding["source_entity"])
-            if ref.entity_kind != "component" or record.get("pending_internal_design"):
+            raw_source = EntityRef(**binding["source_entity"])
+            enclosing = binding.get("enclosing_component")
+            ref = (
+                raw_source if raw_source.entity_kind == "component"
+                else EntityRef(document_id=revision.document_id, entity_kind="component", entity_id=enclosing["entity_id"])
+                if enclosing else None
+            )
+            if ref is None or record.get("pending_internal_design"):
                 return fail("systemverilog_unavailable", "Select a Component that can use implementation SystemVerilog.")
             kind, section = component_implementation(revision, ref)
-            if kind not in {"systemverilog", "unimplemented"}:
+            operations: list[typing.Any] = []
+            if kind == "internal_design":
+                if request.replace_existing != "internal_design":
+                    return fail("replacement_confirmation_required", "Confirm deleting the internal Design before adding a SystemVerilog section.")
+                internal_design = revision.internal_design(ref)
+                if internal_design is not None:
+                    operations.append(DeleteDocument(internal_design.ref))
+            elif kind == "fsm":
+                if request.replace_existing != "fsm":
+                    return fail("replacement_confirmation_required", "Confirm deleting the FSM before adding a SystemVerilog section.")
+                operations.append(SetFsm(ref, None, {}))
+            elif kind not in {"systemverilog", "unimplemented"}:
                 return fail("systemverilog_unavailable", "This Component cannot save implementation SystemVerilog.")
-            operation = UpsertSection(ref, "sv", {"content": request.content}, section.section_id if section else None)
-            result = SpecEditTransaction(revision.source_revision_hash, (operation,), "authoring").apply(revision)
+            operations.append(UpsertSection(ref, "sv", {"content": request.content}, section.section_id if section else None))
+            result = SpecEditTransaction(revision.source_revision_hash, tuple(operations), "authoring").apply(revision)
             if not result.succeeded or result.revision is None:
                 return fail("source_sync_rejected", " · ".join(result.diagnostics))
             saved = result.revision
+            # If the session was opened directly on the deleted internal Design, re-bind it to the owning Component.
+            if raw_source.entity_kind == "design" and kind == "internal_design":
+                record["entity_kind"] = "component"
+                record["entity_id"] = ref.entity_id
             projection = circuit_source_projection(record, saved)
             section = next(iter(saved.entity_sections_for(ref, "sv")))
-            binding = {**binding, "base_source_revision_hash": saved.source_revision_hash}
+            next_caps = ["create-internal-design", "create-fsm", "edit-systemverilog"]
+            binding = {
+                **{key: value for key, value in binding.items() if key not in {"editable_design_id", "enclosing_component", "message"}},
+                **circuit_container_metadata(saved, projection),
+                "source_entity": ref.model_dump(mode="json"),
+                "source_entity_name": reference_name(saved, ref),
+                "base_source_revision_hash": saved.source_revision_hash,
+                "writable": False,
+                "has_sv": True,
+                "capabilities": next_caps,
+            }
             response = {
                 "accepted": True, "source_revision_hash": saved.source_revision_hash,
                 "document": projection.document, "binding": binding, "diagnostics": [],
@@ -1815,13 +1925,13 @@ def create_app(require_designer_approval: bool | None = None, *, require_human_a
                         return record, {**fail("fsm_field_invalid", "Correct the FSM fields before saving."),
                                         "diagnostics": issues}, None
                 operations = (*port_operations, SetFsm(component, after["graph"] if after else None, after["points"] if after else {},
-                                     request.sv_disposition == "retain_reference"),)
+                                     request.sv_disposition),)
             else:
                 if "fsm" in request.candidate_document:
                     raise ValueError("Select a leaf Component to save an FSM.")
                 operations = compile_circuit_sync_operations(staging, projection, request.candidate_document)
             if pending:
-                operations = (*pending.creation_operations(), *operations, *pending.sv_operations(request.sv_disposition))
+                operations = (*pending.sv_operations(request.sv_disposition), *pending.creation_operations(), *operations)
             result = SpecEditTransaction(session.revision.source_revision_hash, operations, "authoring").apply(session.revision)
         except (CircuitAdapterError, KeyError, TypeError, ValueError, pydantic.ValidationError) as exc:
             return record, fail("source_sync_invalid", str(exc)), None
@@ -3072,7 +3182,7 @@ def _decode_transaction_operations(document_id: str, raw_operations: list[dict[s
                 pending = dataclasses.replace(pending, design=pending.design.model_copy(update={"entity_id": str(raw["design_id"])}))
             if raw.get("name"):
                 pending = dataclasses.replace(pending, name=str(raw["name"]))
-            operations.extend((*pending.creation_operations(), *pending.sv_operations(raw.get("sv_disposition"))))
+            operations.extend((*pending.sv_operations(raw.get("sv_disposition")), *pending.creation_operations()))
         elif kind == "delete_instance":
             operations.append(DeleteInstance(entity(raw["design"]), str(raw["instance_name"])))
         elif kind == "rename_instance":

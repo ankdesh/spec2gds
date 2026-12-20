@@ -130,7 +130,7 @@
         },
         "pinned": {
           "type": "boolean",
-          "default": true
+          "default": false
         }
       }
     },
@@ -419,6 +419,14 @@
           "additionalProperties": {
             "$ref": "#/$defs/LabelGeometry"
           }
+        },
+        "collapsed_struct_ports": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
         }
       }
     },
@@ -1607,6 +1615,37 @@
         }
       ]
     },
+    "SetStructPortCollapsedOperation": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/OperationBase"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "operation_id",
+            "type",
+            "terminal_key",
+            "collapsed"
+          ],
+          "properties": {
+            "operation_id": {
+              "$ref": "#/$defs/NonEmptyString"
+            },
+            "type": {
+              "const": "set_struct_port_collapsed"
+            },
+            "terminal_key": {
+              "$ref": "#/$defs/NonEmptyString"
+            },
+            "collapsed": {
+              "type": "boolean"
+            }
+          }
+        }
+      ]
+    },
     "SetTerminalPlacementOperation": {
       "allOf": [
         {
@@ -1973,6 +2012,9 @@
         },
         {
           "$ref": "#/$defs/SetTerminalPlacementOperation"
+        },
+        {
+          "$ref": "#/$defs/SetStructPortCollapsedOperation"
         },
         {
           "$ref": "#/$defs/SetNetRouteOperation"

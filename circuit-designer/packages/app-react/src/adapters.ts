@@ -64,6 +64,8 @@ export interface CircuitSourceState {
   label: string;
   revision: string;
   writable: boolean;
+  editableDesignId?: string;
+  hasSv?: boolean;
   pendingInternalDesign?: boolean;
   svChoiceRequired?: boolean;
   interfacePreview?: boolean;
@@ -134,7 +136,15 @@ export interface CircuitSourceCatalogAdapter {
   ): Promise<CircuitSourceCatalogImportClientResult>;
 }
 
+export interface ComponentVerifyResult {
+  status: string;
+  tool_version?: string | null;
+  diagnostics: Array<{ code: string; message: string; line?: number | null; column?: number | null; blocking?: boolean; source_kind?: string | null }>;
+  section_validation?: Array<{ section_id: string; status: string; diagnostics: Array<{ code: string; message: string; line?: number | null; column?: number | null; blocking?: boolean; source_kind?: string | null }> }>;
+}
+
 export interface CircuitSourceAdapter {
+  verifyComponent?(documentId: string, componentId?: string): Promise<ComponentVerifyResult>;
   checkAccess?(documentId: string): Promise<boolean>;
   checkStatus?(documentId: string): Promise<SourceEditAccessStatus>;
   releaseAccess?(documentId: string): Promise<{ state: CircuitSourceState; editAccess: SourceEditAccessStatus }>;
@@ -143,11 +153,12 @@ export interface CircuitSourceAdapter {
     snapshot: CircuitSnapshot;
     editAccess: SourceEditAccessStatus;
   }>;
+  resolveComponentImplementation?(documentId: string): Promise<InstanceImplementation>;
   resolveInstanceImplementation?(documentId: string, instanceId: string): Promise<InstanceImplementation>;
   saveSystemVerilog?(documentId: string, request: SystemVerilogSave): Promise<SystemVerilogSaveResult>;
   launchChildDesign?(documentId: string, instanceId: string): Promise<string>;
   load(documentId: string): Promise<CircuitSourceState | undefined>;
-  commit(documentId: string, batch: CircuitOperationBatch, leaseId: string, proposalId?: string, svDisposition?: "retain_reference" | "remove"): Promise<CircuitSourceSaveResult>;
+  commit(documentId: string, batch: CircuitOperationBatch, leaseId: string, proposalId?: string, svDisposition?: "retain_narrative" | "remove"): Promise<CircuitSourceSaveResult>;
   prepareInternalDesign?(documentId: string, leaseId: string, requestId: string): Promise<CircuitSourceSaveResult>;
   discardInternalDesign?(documentId: string, leaseId: string, requestId: string): Promise<CircuitSourceSaveResult>;
   reload(documentId: string): Promise<CircuitSourceSaveResult>;
@@ -165,6 +176,8 @@ export interface CircuitToolContribution {
   id: string;
   label: string;
   description: string;
+  /** When true, allow launching this tool even while editing a draft, SV section, or FSM. */
+  allowWhileEditing?: boolean;
   run(context: CircuitToolContext): void | Promise<void>;
 }
 

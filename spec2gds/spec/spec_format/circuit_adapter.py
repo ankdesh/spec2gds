@@ -385,6 +385,11 @@ def _project_layout(revision: SpecRevision, design: EntityRef, source_map: Circu
             circuit_key = _terminal_circuit_key(source_key, source_map)
         if circuit_key:
             label_geometry[circuit_key] = geometry
+    collapsed_struct_ports = [
+        circuit_key
+        for source_key in stored.collapsed_struct_ports
+        if (circuit_key := _terminal_circuit_key(source_key, source_map))
+    ]
     return {
         "grid_size": stored.grid_size,
         "direction": stored.direction,
@@ -392,6 +397,7 @@ def _project_layout(revision: SpecRevision, design: EntityRef, source_map: Circu
         "terminal_placements": terminal_placements,
         "net_routes": net_routes,
         "label_geometry": label_geometry,
+        **({"collapsed_struct_ports": collapsed_struct_ports} if collapsed_struct_ports else {}),
     }
 
 
@@ -746,7 +752,7 @@ def project_component_to_circuit(
         warnings = []
     fsm_interface = {
         "ports": [{"id": key, "direction": direction, "width": width} for key, (direction, width) in ports.items()],
-        "active_sv": any(section.usage == "implementation" for section in revision.entity_sections_for(component.ref, "sv")),
+        "active_sv": bool(revision.entity_sections_for(component.ref, "sv")),
         "errors": [*errors, *warnings],
     }
     return CircuitProjection(
@@ -911,6 +917,11 @@ def _semantic_layout(
             source_key = _terminal_source_key(key, source_map)
             if source_key:
                 labels[source_key] = value
+    collapsed = sorted({
+        source_key
+        for key in layout.get("collapsed_struct_ports", [])
+        if (source_key := _terminal_source_key(key, source_map))
+    })
     return DesignCircuitLayoutV1(
         design=EntityRef(document_id=revision.document_id, entity_id=design_id, entity_kind="design"),
         grid_size=layout.get("grid_size", 20),
@@ -919,6 +930,7 @@ def _semantic_layout(
         terminal_placements=placements,
         net_routes=routes,
         label_geometry=labels,
+        collapsed_struct_ports=collapsed,
     )
 
 

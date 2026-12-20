@@ -7,7 +7,16 @@ import type {
   TerminalPlacement,
 } from "./types.generated";
 import { endpointTerminalKey, terminalDefaultPlacement, projectDocument } from "./model";
-import { circuitFrameGeometry, reanchorCircuitFrameRoutes, circuitTerminalPoint, effectiveCircuitTerminalPlacements, CIRCUIT_FRAME_HEADER_HEIGHT, type CircuitContainerPresentation } from "./frame";
+import {
+  circuitFrameGeometry,
+  reanchorCircuitFrameRoutes,
+  circuitTerminalPoint,
+  collapsedSideAnchor,
+  effectiveCircuitTerminalPlacements,
+  isSideCollapsed,
+  CIRCUIT_FRAME_HEADER_HEIGHT,
+  type CircuitContainerPresentation,
+} from "./frame";
 import { analyzeCircuitTiming, effectiveCircuitTiming, sortedCycleEdges, stageLabel, timingNetLabels } from "./timing";
 import { blueprintSlateTheme, type CircuitThemeDefinition } from "./theme";
 import { componentTitlePresentation } from "./presentation";
@@ -74,7 +83,7 @@ export interface SvgExportOptions {
 
 type ExportTerminal = {
   key: string;
-  definition: Pick<TerminalDefinition, "id" | "label" | "direction" | "width">;
+  definition: Pick<TerminalDefinition, "id" | "label" | "direction" | "width" | "member_of" | "struct_type">;
   geometry: NodeGeometry;
   placement: TerminalPlacement;
 };
@@ -155,24 +164,31 @@ function exportTerminals(
   return result;
 }
 
-function terminalMarkup(terminal: ExportTerminal): string {
+function terminalMarkup(terminal: ExportTerminal, collapsedCount?: number): string {
   const point = terminalPoint(terminal);
   const box = terminal.geometry;
   const fullLabel = circuitTerminalDisplayLabel(terminal.definition);
   const limit = terminal.key.startsWith("boundary:") ? 26 : 13;
-  const label = escapeXml(compactCircuitTerminalLabel(terminal.definition, limit));
+  const label = escapeXml(
+    collapsedCount !== undefined
+      ? `${terminal.definition.label} [${collapsedCount}]`
+      : compactCircuitTerminalLabel(terminal.definition, limit),
+  );
   const side = terminal.placement.side;
   const labelPosition = terminal.key.startsWith("boundary:")
     ? side === "EAST" ? { x: point.x + 40, y: point.y - 8, anchor: "start" }
       : side === "WEST" ? { x: point.x - 40, y: point.y - 8, anchor: "end" }
         : { x: point.x + 12, y: point.y + (side === "SOUTH" ? 17 : -6), anchor: "start" }
-    : side === "WEST" ? { x: box.x + 8, y: point.y + 3, anchor: "start" }
-    : side === "EAST" ? { x: box.x + box.width - 8, y: point.y + 3, anchor: "end" }
-      : side === "NORTH" ? { x: point.x, y: box.y + 12, anchor: "middle" }
-        : { x: point.x, y: box.y + box.height - 5, anchor: "middle" };
+    : side === "WEST" ? { x: box.x + 11, y: point.y + 3, anchor: "start" }
+    : side === "EAST" ? { x: box.x + box.width - 11, y: point.y + 3, anchor: "end" }
+      : side === "NORTH" ? { x: point.x, y: box.y + 18, anchor: "middle" }
+        : { x: point.x, y: box.y + box.height - 9, anchor: "middle" };
+  const handleMarkup = collapsedCount !== undefined
+    ? `<rect x="${point.x - 6}" y="${point.y - 6}" width="12" height="12" class="port port--struct-collapsed" data-terminal-id="${escapeXml(terminal.key)}"/>`
+    : `<circle cx="${point.x}" cy="${point.y}" r="5" class="port" data-terminal-id="${escapeXml(terminal.key)}"/>`;
   return [
     `<text x="${labelPosition.x}" y="${labelPosition.y}" text-anchor="${labelPosition.anchor}" class="port-label${terminal.key.startsWith("boundary:") ? " boundary-port-label" : ""}"><title>${escapeXml(fullLabel)}</title>${label}</text>`,
-    `<circle cx="${point.x}" cy="${point.y}" r="5" class="port" data-terminal-id="${escapeXml(terminal.key)}"/>`,
+    handleMarkup,
   ].join("");
 }
 
@@ -235,11 +251,35 @@ export function renderCircuitSvg(document: CircuitDocument, options: SvgExportOp
       ? [boundaryGeometry[`boundary:${terminal.id}`] ?? boundaryGeometry[terminal.id]]
       : []),
   ];
+  const collapsedStructPorts = new Set(document.layout.collapsed_struct_ports ?? []);
   const terminals = exportTerminals(document, instanceGeometry, boundaryGeometry)
     .filter((terminal) => terminal.key.startsWith("boundary:")
       ? visibleKeys.has(terminal.key)
       : visibleKeys.has(terminal.key.slice(0, terminal.key.indexOf(":"))));
-  const terminalPoints = new Map(terminals.map((terminal) => [terminal.key, terminalPoint(terminal)]));
+  const ownerPrefixOf = (key: string) => key.startsWith("boundary:") ? "boundary:" : `${key.slice(0, key.indexOf(":"))}:`;
+  const sideCounts = new Map<string, number>();
+  for (const terminal of terminals) {
+    if (terminal.key.startsWith("boundary:")) continue;
+    const owner = ownerPrefixOf(terminal.key).slice(0, -1);
+    const parentKey = terminal.definition.member_of ? `${owner}:${terminal.definition.member_of}` : undefined;
+    if (parentKey && collapsedStructPorts.has(parentKey)) continue;
+    const sideKey = `${owner}:${terminal.placement.side}`;
+    sideCounts.set(sideKey, (sideCounts.get(sideKey) ?? 0) + 1);
+  }
+  const byKey = new Map(terminals.map((t) => [t.key, t]));
+  const terminalPoints = new Map<string, Point>();
+  for (const terminal of terminals) {
+    const isBoundary = terminal.key.startsWith("boundary:");
+    const ownerPrefix = ownerPrefixOf(terminal.key);
+    const parentKey = terminal.definition.member_of ? `${ownerPrefix}${terminal.definition.member_of}` : undefined;
+    const effective = parentKey && collapsedStructPorts.has(parentKey) ? byKey.get(parentKey) ?? terminal : terminal;
+    const sideCount = isBoundary ? 1 : sideCounts.get(`${ownerPrefix.slice(0, -1)}:${effective.placement.side}`) ?? 1;
+    if (!isBoundary && isSideCollapsed(effective.geometry, effective.placement.side, sideCount)) {
+      terminalPoints.set(terminal.key, collapsedSideAnchor(effective.geometry, effective.placement.side));
+    } else {
+      terminalPoints.set(terminal.key, terminalPoint(effective));
+    }
+  }
   const nets = document.design.nets.filter((net) => !selected || selected.has(net.id) || net.endpoints.some((endpoint) => {
     const key = endpointTerminalKey(endpoint);
     return key.startsWith("boundary:") ? visibleKeys.has(key) : visibleKeys.has(key.slice(0, key.indexOf(":")));
@@ -274,7 +314,81 @@ export function renderCircuitSvg(document: CircuitDocument, options: SvgExportOp
     `<text x="${containerGeometry.x + 16}" y="${containerGeometry.y + 25}" class="component-label" style="font-size:14px"><title>${escapeXml(container.label)}</title>${escapeXml(compactCircuitInstanceLabel(container.label, Math.floor((containerGeometry.width - 32) / 9)))}</text>`,
     `<text x="${containerGeometry.x + 16}" y="${containerGeometry.y + 45}" class="design-frame-description">${escapeXml(container.description)}</text></g>`,
   ].join("") : "";
-  const portMarkup = terminals.map(terminalMarkup).join("");
+  const portMarkup = (() => {
+    const chunks: string[] = [];
+    const groupedByOwnerSide = new Map<string, ExportTerminal[]>();
+    for (const terminal of terminals) {
+      const ownerPrefix = ownerPrefixOf(terminal.key);
+      const isBoundary = ownerPrefix === "boundary:";
+      const key = `${ownerPrefix}:${isBoundary ? "boundary" : terminal.placement.side}`;
+      const list = groupedByOwnerSide.get(key) ?? [];
+      list.push(terminal);
+      groupedByOwnerSide.set(key, list);
+    }
+    for (const [groupKey, groupItems] of groupedByOwnerSide) {
+      const isBoundary = groupKey.endsWith(":boundary");
+      const first = groupItems[0];
+      const owner = first.key.startsWith("boundary:") ? "boundary" : first.key.slice(0, first.key.indexOf(":"));
+      const side = first.placement.side;
+      const visibleItems = groupItems.filter((item) => {
+        const parentKey = item.definition.member_of ? `${owner}:${item.definition.member_of}` : undefined;
+        return !(parentKey && collapsedStructPorts.has(parentKey));
+      });
+      if (!isBoundary && isSideCollapsed(first.geometry, side, visibleItems.length)) {
+        const anchor = collapsedSideAnchor(first.geometry, side);
+        const names = escapeXml(visibleItems.map((item) => circuitTerminalDisplayLabel(item.definition)).join(", "));
+        chunks.push(
+          `<g class="port-group-collapsed"><title>${names}</title>`
+          + `<rect x="${anchor.x - 10}" y="${anchor.y - 9}" width="20" height="18" rx="9" class="port"/>`
+          + `<text x="${anchor.x}" y="${anchor.y + 3.5}" text-anchor="middle" style="fill:${color.surface};font:700 10px ui-monospace,monospace">${visibleItems.length}</text></g>`,
+        );
+        continue;
+      }
+      // Draw thin rectangular slivers over port dots only for expanded structured ports.
+      const membersByParent = new Map<string, ExportTerminal[]>();
+      const allMembersByParent = new Map<string, ExportTerminal[]>();
+      for (const item of groupItems) {
+        if (item.definition.member_of) {
+          const pKey = `${owner}:${item.definition.member_of}`;
+          const list = allMembersByParent.get(pKey) ?? [];
+          list.push(item);
+          allMembersByParent.set(pKey, list);
+        }
+      }
+      for (const item of visibleItems) {
+        if (item.definition.member_of) {
+          const pKey = `${owner}:${item.definition.member_of}`;
+          const list = membersByParent.get(pKey) ?? [];
+          list.push(item);
+          membersByParent.set(pKey, list);
+        }
+      }
+      for (const item of visibleItems) {
+        if (item.definition.struct_type && !collapsedStructPorts.has(item.key)) {
+          const members = membersByParent.get(item.key) ?? [];
+          const pts = [item, ...members].map((m) => terminalPoint(m));
+          if (pts.length) {
+            const bx = first.geometry;
+            const minP = Math.min(...pts.map((p) => (side === "EAST" || side === "WEST" ? p.y : p.x))) - 9;
+            const maxP = Math.max(...pts.map((p) => (side === "EAST" || side === "WEST" ? p.y : p.x))) + 9;
+            const sliverThickness = 15;
+            if (side === "WEST" || side === "EAST") {
+              const rx = side === "WEST" ? bx.x - sliverThickness / 2 : bx.x + bx.width - sliverThickness / 2;
+              chunks.push(`<rect x="${rx}" y="${minP}" width="${sliverThickness}" height="${maxP - minP}" rx="2" fill="${color.primary}" fill-opacity="0.14" stroke="${color.primary}" stroke-width="1.5"/>`);
+            } else {
+              const ry = side === "NORTH" ? bx.y - sliverThickness / 2 : bx.y + bx.height - sliverThickness / 2;
+              chunks.push(`<rect x="${minP}" y="${ry}" width="${maxP - minP}" height="${sliverThickness}" rx="2" fill="${color.primary}" fill-opacity="0.14" stroke="${color.primary}" stroke-width="1.5"/>`);
+            }
+          }
+        }
+        const collapsedCount = item.definition.struct_type && collapsedStructPorts.has(item.key)
+          ? (allMembersByParent.get(item.key)?.length ?? 0)
+          : undefined;
+        chunks.push(terminalMarkup(item, collapsedCount));
+      }
+    }
+    return chunks.join("");
+  })();
   const cycleEdgeMarkup = [
     ...(cycleEdges.length
       ? [`<text x="${minX + 8}" y="${minY + 31}" class="stage-label">${escapeXml(stageLabel(timing, 0).toUpperCase())}</text>`]

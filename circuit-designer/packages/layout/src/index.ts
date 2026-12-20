@@ -23,6 +23,7 @@ import {
   effectiveCircuitTiming,
   projectDocument,
   reanchorRouteEndpoints,
+  resolveVisualTerminalPoint,
   simplifyRoute,
   sortedCycleEdges,
   stageForHorizontalSpan,
@@ -133,12 +134,26 @@ function terminalAnchors(
   nodeGeometry: Record<string, NodeGeometry>,
   boundaryGeometry: Record<string, NodeGeometry>,
   placements: Record<string, TerminalPlacement>,
+  collapsedStructPorts: ReadonlySet<string>,
 ): Record<string, EndpointAnchor> {
+  const sideCounts = new Map<string, number>();
+  for (const terminal of terminals.values()) {
+    if (!terminal.node_id) continue;
+    const p = placements[terminal.id];
+    if (!p) continue;
+    if (terminal.member_of && collapsedStructPorts.has(terminal.member_of)) continue;
+    const k = `${terminal.node_id}:${p.side}`;
+    sideCounts.set(k, (sideCounts.get(k) ?? 0) + 1);
+  }
   return Object.fromEntries(terminalIds.map((id) => {
     const terminal = terminals.get(id)!;
+    const effectiveId = terminal.member_of && collapsedStructPorts.has(terminal.member_of) ? terminal.member_of : id;
     const geometry = terminal.node_id ? nodeGeometry[terminal.node_id] : boundaryGeometry[id];
-    const placement = placements[id] ?? { side: terminalSide(terminal), order: 0, locked: false };
-    const point = terminalPoint(terminal, geometry, placement);
+    const placement = placements[effectiveId] ?? placements[id] ?? { side: terminalSide(terminal), order: 0, locked: false };
+    const sideCount = terminal.node_id ? sideCounts.get(`${terminal.node_id}:${placement.side}`) ?? 1 : 1;
+    const point = geometry
+      ? resolveVisualTerminalPoint(geometry, placement, sideCount, Boolean(terminal.node_id)).point
+      : terminalPoint(terminal, geometry, placement);
     return [id, { point, stub: terminalStubPoint(point, placement) }];
   }));
 }
@@ -151,9 +166,10 @@ function routeRequests(
   placements: Record<string, TerminalPlacement>,
 ): RouteRequest[] {
   const terminals = new Map(graph.terminals.map((terminal) => [terminal.id, terminal]));
+  const collapsedStructPorts = new Set(graph.layout?.collapsed_struct_ports ?? []);
   return graph.nets.filter((net) => netIds.has(net.id)).map((net) => {
     const ids = net.endpoints.map((endpoint) => endpoint.terminal_id);
-    const anchors = terminalAnchors(ids, terminals, nodeGeometry, boundaryGeometry, placements);
+    const anchors = terminalAnchors(ids, terminals, nodeGeometry, boundaryGeometry, placements, collapsedStructPorts);
     return {
       netId: net.id,
       anchors: ids.map((id) => {
@@ -213,7 +229,7 @@ function prepareRouteCircuitCall(
     }
     if (preserveConstraints && previous && routeHasLocks(previous)) {
       const ids = net.endpoints.map((endpoint) => endpoint.terminal_id);
-      const anchored = simplifyRoute(reanchorRouteEndpoints(previous, terminalAnchors(ids, terminals, nodeGeometry, boundaryGeometry, placements)));
+      const anchored = simplifyRoute(reanchorRouteEndpoints(previous, terminalAnchors(ids, terminals, nodeGeometry, boundaryGeometry, placements, new Set(graph.layout?.collapsed_struct_ports ?? []))));
       fixedRoutes[net.id] = anchored;
       preserved[net.id] = anchored;
     } else reroute.add(net.id);
@@ -334,7 +350,7 @@ export async function layoutCircuitGraph(graph: CircuitGraphSnapshot, options: L
         if (!saved) continue;
         if (resolved.preserveNodeGeometry !== "all" && !routeHasLocks(saved)) continue;
         const ids = net.endpoints.map((endpoint) => endpoint.terminal_id);
-        const anchored = reanchorRouteEndpoints(saved, terminalAnchors(ids, terminals, nodeGeometry, boundaryGeometry, placements));
+        const anchored = reanchorRouteEndpoints(saved, terminalAnchors(ids, terminals, nodeGeometry, boundaryGeometry, placements, new Set(graph.layout?.collapsed_struct_ports ?? [])));
         if (Object.values(nodeGeometry).some((box) => routeIntersectsGeometry(anchored, box))) {
           if (routeHasLocks(saved)) throw new Error(`Locked route ${net.id} intersects an instance. Unlock or move its route before continuing.`);
           continue;
@@ -415,7 +431,7 @@ export async function layoutCircuitDocument(
       for (const id of ids) {
         const original = document.layout.instance_geometry[id];
         const preserve = options.preserveNodeGeometry ?? "all";
-        if (original && (routeLockedNodes.has(id) || preserve === "all" || (preserve === "pinned" && original.pinned))) continue;
+        if (original && (original.pinned === true || routeLockedNodes.has(id) || preserve === "all")) continue;
         result.layout.node_geometry[id].x = snapToGrid(left + (result.layout.node_geometry[id].x - minGenerated), grid);
       }
     }
@@ -428,9 +444,17 @@ export async function layoutCircuitDocument(
     );
     result = await layoutCircuitGraph(projectDocument(rerouteDocument, "layout"), { ...options, preserveNodeGeometry: "all" });
   }
+  // Preserve terminal placements on explicitly pinned Instances AND individually locked ports.
+  const mergedPlacements = { ...result.layout.terminal_placements };
+  for (const [key, placement] of Object.entries(document.layout.terminal_placements ?? {})) {
+    const ownerId = key.split(":", 1)[0];
+    if (placement.locked === true || (ownerId && ownerId !== "boundary" && document.layout.instance_geometry[ownerId]?.pinned === true)) {
+      mergedPlacements[key] = placement;
+    }
+  }
   updated.layout.direction = result.layout.direction;
   updated.layout.instance_geometry = result.layout.node_geometry;
-  updated.layout.terminal_placements = result.layout.terminal_placements;
+  updated.layout.terminal_placements = mergedPlacements;
   updated.layout.net_routes = result.layout.net_routes;
   return { ...result, document: updated };
 }

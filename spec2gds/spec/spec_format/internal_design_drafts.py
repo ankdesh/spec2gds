@@ -9,10 +9,10 @@ from .ir import SpecRevision
 from .models import EntityRef, new_entity_id
 from .naming import entity_name, unique_name
 from .transactions import (
+    ArchiveSvToNarrative,
     CreateHardware,
     DeleteSection,
     SetInternalDesign,
-    SetSectionUsage,
     SpecEditTransaction,
 )
 
@@ -59,21 +59,21 @@ class InternalDesignDraft:
                 "The Component already has an internal Design. Reopen its latest source."
             )
         result = SpecEditTransaction(
-            revision.source_revision_hash, self.creation_operations() + self.sv_operations("retain_reference"), "authoring"
+            revision.source_revision_hash, self.sv_operations("retain_narrative") + self.creation_operations(), "authoring"
         ).apply(revision)
         if result.revision is None:
             raise ValueError(" · ".join(result.diagnostics))
         return result.revision
 
-    def sv_operations(self, disposition: Literal["retain_reference", "remove"] | None) -> tuple:
-        if disposition not in {None, "retain_reference", "remove"}:
-            raise ValueError("Select Retain SV or Remove SV.")
+    def sv_operations(self, disposition: Literal["retain_narrative", "remove"] | None) -> tuple:
+        if disposition not in {None, "retain_narrative", "remove"}:
+            raise ValueError("Select Save to narrative or Remove SV.")
         if self.sv_sections and disposition is None:
-            raise ValueError("Choose Retain SV or Remove SV before saving the internal Design.")
+            raise ValueError("Choose Save to narrative or Remove SV before saving the internal Design.")
         if disposition == "remove":
             return tuple(
                 DeleteSection(self.component, "sv", identity) for identity in self.sv_sections
             )
         return tuple(
-            SetSectionUsage(self.component, identity, "reference") for identity in self.sv_sections
+            ArchiveSvToNarrative(self.component, identity) for identity in self.sv_sections
         )

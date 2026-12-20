@@ -27,6 +27,11 @@ import {
   humanNameKey,
   validateContractDefinition,
   oppositeTerminalSide,
+  isSideCollapsed,
+  MIN_INSTANCE_HEIGHT,
+  MIN_INSTANCE_WIDTH,
+  normalizeSideOrders,
+  requiredSideLength,
   planConnection,
   ConnectionChoiceRequired,
   type CircuitDocument,
@@ -39,6 +44,7 @@ import {
   type ComponentDefinition,
   type EditLease,
   type InstanceImplementation,
+  type SystemVerilogSave,
   type Diagnostic,
   type FsmDraftValue,
   type FsmPoint,
@@ -87,7 +93,7 @@ import { CircuitSystemVerilogPanel, type SystemVerilogPanelState } from "./Circu
 import { CircuitSidebar, type CircuitPanel } from "./CircuitSidebar";
 import { CircuitPortsPanel } from "./CircuitPortsPanel";
 import { CircuitMenuBar } from "./CircuitMenuBar";
-import { CircuitBoundaryPortDialog, CircuitConfirmationDialog, CircuitImplementationDialog, CircuitReturnToParentDialog, CircuitSvDispositionDialog, CircuitDialogs, FsmTransitionDialog, type CircuitDialogId } from "./CircuitDialogs";
+import { CircuitBoundaryPortDialog, CircuitConfirmationDialog, CircuitImplementationDialog, CircuitReplaceWithSvDialog, CircuitReturnToParentDialog, CircuitSvDispositionDialog, CircuitDialogs, FsmTransitionDialog, type CircuitDialogId } from "./CircuitDialogs";
 import { buildCreateAndPlaceOperations, computeNewInstanceGeometry } from "./component-placement";
 import { shouldRunDynamicAutoLayout } from "./layout-presets";
 import { decideReturnToParentAction, reloadParentSnapshot, type HierarchyParentEntry } from "./hierarchy-navigation";
@@ -186,14 +192,16 @@ export function App({
   const [leaseLost, setLeaseLost] = useState(false);
   const [recovering, setRecovering] = useState(false);
   const [sourceBinding, setSourceBinding] = useState<CircuitSourceState>();
-  const [svChoice, setSvChoice] = useState<{ openInstanceName?: string; returnToParent?: boolean }>();
+  const [svChoice, setSvChoice] = useState<{ openInstanceName?: string; returnToParent?: boolean; targetLabel?: string }>();
   const [returnConfirm, setReturnConfirm] = useState<{ canSave: boolean }>();
   const [navigationAlert, setNavigationAlert] = useState("");
   const [implementationChoice, setImplementationChoice] = useState<{ instanceId: string; target: InstanceImplementation }>();
+  const [replaceWithSvConfirm, setReplaceWithSvConfirm] = useState<{ target: InstanceImplementation; instanceId?: string; selfBound?: boolean; existingKind: "internal_design" | "fsm" }>();
   const [systemVerilog, setSystemVerilog] = useState<SystemVerilogPanelState>();
+  const [svPanelWidth, setSvPanelWidth] = useState<number>();
   const [parentRefreshNeeded, setParentRefreshNeeded] = useState(false);
   const activeSvEdit = systemVerilog?.edit;
-  const svDirty = Boolean(activeSvEdit && (systemVerilog?.pending || systemVerilog?.content !== systemVerilog?.target.section?.content));
+  const svDirty = Boolean(activeSvEdit && (systemVerilog?.pending || systemVerilog?.pendingReplaceExisting || systemVerilog?.content !== (systemVerilog?.target.section?.content ?? "")));
   const [portDialogOpen, setPortDialogOpen] = useState(false);
   const [portEditor, setPortEditor] = useState<{ key: string; anchor: HTMLElement; documentId: string }>();
   const [editingBoundaryStruct, setEditingBoundaryStruct] = useState<string>();
@@ -214,7 +222,7 @@ export function App({
   const transitionRequestRef = useRef<string>();
   const discardRequestRef = useRef<string>();
   const creationLeaseRef = useRef<string>();
-  const sourceSaveRef = useRef<{ version: number; batch: ReturnType<CircuitDraft["toBatch"]>; disposition?: "retain_reference" | "remove"; leaseId: string }>();
+  const sourceSaveRef = useRef<{ version: number; batch: ReturnType<CircuitDraft["toBatch"]>; disposition?: "retain_narrative" | "remove"; leaseId: string }>();
   const [sourceConflict, setSourceConflict] = useState(false);
   const [layout, setLayout] = useState<LayoutResult>();
   const [layoutProgress, setLayoutProgress] = useState("");
@@ -561,7 +569,7 @@ export function App({
           setSourceBinding(binding);
           setSourceConflict(false);
           const previewHint = binding?.capabilities.includes("create-internal-design")
-            ? "Select Create FSM or Create circuit topology to start." : undefined;
+            ? "Select Add Circuit, Add FSM, or Add SV to start." : undefined;
           setSourceDescription(previewHint ?? (binding?.writable
             ? binding.message ?? `Bound to ${binding.label}. Save commits topology and layout back to its authoritative source.`
             : binding?.message ?? (binding ? `Read-only projection managed by ${binding.label}.` : "Independent circuit document. Begin editing to change its topology and ports.")));
@@ -822,7 +830,7 @@ export function App({
   function applyDraftOperations(operations: CircuitOperation[], success: string): string | undefined {
     const draft = draftRef.current;
     if (!draft || !(operations.every(item => item.type === "set_fsm") ? canEditFsm : canEditCircuit) || savingRef.current) {
-      const detail = sourceBinding && !sourceBinding.writable ? "Select Edit → Create circuit topology before changing this Component." : "Begin editing before changing this circuit.";
+      const detail = sourceBinding && !sourceBinding.writable ? "Select Edit → Add Circuit before changing this Component." : "Begin editing before changing this circuit.";
       setMessage(detail);
       return detail;
     }
@@ -1006,8 +1014,8 @@ export function App({
       setRemoteLease(nextLease);
       setLeaseLost(false);
       setDocument(draftRef.current.document);
-      setMessage(sourceBinding?.capabilities.includes("create-fsm") ? "Select Create FSM or Create circuit topology to start."
-        : sourceBinding?.capabilities.includes("create-internal-design") ? "Select Create circuit topology to start."
+      setMessage(sourceBinding?.capabilities.includes("create-fsm") ? "Select Add Circuit, Add FSM, or Add SV to start."
+        : sourceBinding?.capabilities.includes("create-internal-design") ? "Select Add Circuit or Add SV to start."
           : "Private draft opened. Save commits atomically; Cancel discards it.");
     } catch (reason) {
       setMessage(reason instanceof Error ? reason.message : String(reason));
@@ -1087,23 +1095,18 @@ export function App({
       setSelection([]);
       setMessage("Private internal Design opened. Save to Spec creates and assigns it. Cancel changes discards it.");
     } catch (reason) {
-      setMessage(`Could not confirm Design preparation. Retry Create circuit topology. ${reason instanceof Error ? reason.message : String(reason)}`);
+      setMessage(`Could not confirm Design preparation. Retry Add Circuit. ${reason instanceof Error ? reason.message : String(reason)}`);
     } finally { transitioningRef.current = false; setSourceBusy(false); }
   }
 
-  async function save(disposition?: "retain_reference" | "remove", openInstanceName?: string, returnAfterSave = false): Promise<void> {
+  async function save(disposition?: "retain_narrative" | "remove", openInstanceName?: string, returnAfterSave = false): Promise<void> {
     if (savingRef.current || sourceBusy) return;
     if (editingFsm && document?.fsm && document.fsm_interface?.active_sv && !disposition && !sourceSaveRef.current) {
-      setConfirmation({
-        title: "Save FSM implementation?",
-        message: "The existing SystemVerilog section will become reference text.",
-        confirmLabel: "Retain reference and save",
-        onConfirm: () => { setConfirmation(undefined); void save("retain_reference", undefined, returnAfterSave); },
-      });
+      setSvChoice({ openInstanceName, returnToParent: returnAfterSave, targetLabel: "FSM" });
       return;
     }
     if (sourceBinding?.pendingInternalDesign && sourceBinding.svChoiceRequired && !disposition && !sourceSaveRef.current) {
-      setSvChoice({ openInstanceName, returnToParent: returnAfterSave });
+      setSvChoice({ openInstanceName, returnToParent: returnAfterSave, targetLabel: "internal Design" });
       return;
     }
     setSvChoice(undefined);
@@ -1134,7 +1137,7 @@ export function App({
     }
   }
 
-  async function saveDraft(disposition?: "retain_reference" | "remove"): Promise<CircuitSnapshot | undefined> {
+  async function saveDraft(disposition?: "retain_narrative" | "remove"): Promise<CircuitSnapshot | undefined> {
     const draft = draftRef.current;
     const saveLeaseId = lease?.lease_id ?? sourceSaveRef.current?.leaseId;
     if (!snapshot || !backend || !saveLeaseId || !draft) return;
@@ -1161,7 +1164,7 @@ export function App({
           instance_id: instanceId,
           geometry,
         })),
-        ...Object.entries(layout.layout.terminal_placements).map(([terminalKey, placement]) => ({
+        ...Object.entries(layout.layout.terminal_placements).filter(([, placement]) => placement.locked === true).map(([terminalKey, placement]) => ({
           operation_id: operationId("save_placement"),
           type: "set_terminal_placement" as const,
           terminal_key: terminalKey,
@@ -1339,7 +1342,7 @@ export function App({
           if (pending) {
             try {
               const prepared = await source.prepareInternalDesign?.(snapshot.document.document_id, leaseId, transitionRequestRef.current);
-              if (!prepared?.accepted || !prepared.lease) throw new Error("Retry Create circuit topology to confirm preparation before discarding it.");
+              if (!prepared?.accepted || !prepared.lease) throw new Error("Retry Add Circuit to confirm preparation before discarding it.");
               leaseId = prepared.lease.lease_id;
               creationLeaseRef.current = leaseId;
               currentLeaseRef.current = prepared.lease;
@@ -1487,7 +1490,7 @@ export function App({
           y: Math.round((instancePlacementPoint.y - 50) / grid) * grid,
           width: 180,
           height: 100,
-          pinned: true,
+          pinned: false,
         },
       });
     } else if (preferences.layout.incremental_placement === "neighbor-aware") {
@@ -1644,7 +1647,7 @@ export function App({
       const geometry: CircuitOperation[] = layout ? [
         ...Object.entries(layout.layout.node_geometry).filter(([id]) => document.design.instances.some(item => item.id === id))
           .map(([id, value]): CircuitOperation => ({ operation_id: operationId("connection_geometry"), type: "set_instance_geometry", instance_id: id, geometry: value })),
-        ...Object.entries(layout.layout.terminal_placements).filter(([id]) => graph?.terminals.some(item => item.id === id))
+        ...Object.entries(layout.layout.terminal_placements).filter(([id, value]) => value.locked === true && graph?.terminals.some(item => item.id === id))
           .map(([id, value]): CircuitOperation => ({ operation_id: operationId("connection_placement"), type: "set_terminal_placement", terminal_key: id, placement: value })),
         ...Object.entries(layout.layout.net_routes).filter(([id]) => document.design.nets.some(item => item.id === id))
           .map(([id, value]): CircuitOperation => ({ operation_id: operationId("connection_route"), type: "set_net_route", net_id: id, route: value })),
@@ -1792,7 +1795,7 @@ export function App({
           instance_id: instanceId,
           geometry,
         })),
-        ...Object.entries(result.document.layout.terminal_placements).map(([terminalKey, placement]): CircuitOperation => ({
+        ...Object.entries(result.document.layout.terminal_placements).filter(([, placement]) => placement.locked === true).map(([terminalKey, placement]): CircuitOperation => ({
           operation_id: operationId("placement"),
           type: "set_terminal_placement",
           terminal_key: terminalKey,
@@ -2024,19 +2027,71 @@ export function App({
     } else void leave();
   }
 
-  async function beginSystemVerilog(state: SystemVerilogPanelState, parentId: string) {
-    if (!source?.launchChildDesign || !source.saveSystemVerilog || !state.target.can_edit || transitioningRef.current) return;
+  async function openComponentSystemVerilog() {
+    if (!snapshot || !source?.resolveComponentImplementation || !source.saveSystemVerilog || transitioningRef.current) return;
     transitioningRef.current = true;
     setSourceBusy(true);
     try {
-      const childId = await source.launchChildDesign(parentId, state.instanceId);
-      const childBinding = await source.load(childId);
-      if (!childBinding || childBinding.revision !== state.target.source_revision_hash || !childBinding.interfacePreview
-        || !childBinding.capabilities.includes("create-internal-design")) {
-        throw new Error("The Component changed. Open the latest source before editing.");
+      const implementation = await source.resolveComponentImplementation(snapshot.document.document_id);
+      if (implementation.kind === "internal_design" || implementation.kind === "fsm") {
+        if (!implementation.can_edit) {
+          setMessage("Spec edit access is required to replace this implementation with SystemVerilog.");
+          return;
+        }
+        setReplaceWithSvConfirm({ target: implementation, selfBound: true, existingKind: implementation.kind });
+        return;
       }
-      const childLease = await backend.acquireLease(childId, clientId);
-      setSystemVerilog({ ...state, error: undefined, edit: { documentId: childId, lease: childLease } });
+      const nextState: SystemVerilogPanelState = {
+        target: implementation,
+        selfBound: true,
+        content: implementation.kind === "systemverilog" ? implementation.section.content : "",
+      };
+      setSystemVerilog(nextState);
+      if (implementation.kind === "unimplemented" && implementation.can_edit) {
+        transitioningRef.current = false;
+        setSourceBusy(false);
+        await beginSystemVerilog(nextState, snapshot.document.document_id);
+      }
+    } catch (reason) {
+      setMessage(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      transitioningRef.current = false;
+      setSourceBusy(false);
+    }
+  }
+
+  async function beginSystemVerilog(state: SystemVerilogPanelState, parentId: string) {
+    if (!source?.saveSystemVerilog || !state.target.can_edit || transitioningRef.current) return;
+    if (!state.selfBound && !source.launchChildDesign) return;
+    if ((state.target.kind === "internal_design" || state.target.kind === "fsm") && !state.pendingReplaceExisting) {
+      setReplaceWithSvConfirm({
+        target: state.target,
+        instanceId: state.instanceId,
+        selfBound: state.selfBound,
+        existingKind: state.target.kind,
+      });
+      return;
+    }
+    transitioningRef.current = true;
+    setSourceBusy(true);
+    try {
+      let targetDocId = parentId;
+      if (state.selfBound) {
+        targetDocId = parentId;
+        if (lease?.lease_id) {
+          setSystemVerilog({ ...state, error: undefined, edit: { documentId: targetDocId, lease } });
+          return;
+        }
+      } else {
+        targetDocId = await source.launchChildDesign!(parentId, state.instanceId!);
+        const childBinding = await source.load(targetDocId);
+        if (!childBinding || childBinding.revision !== state.target.source_revision_hash
+          || !childBinding.capabilities.includes("edit-systemverilog")) {
+          throw new Error("The Component changed. Open the latest source before editing.");
+        }
+      }
+      const svLease = await backend.acquireLease(targetDocId, clientId);
+      setSystemVerilog({ ...state, error: undefined, edit: { documentId: targetDocId, lease: svLease } });
     } catch (reason) {
       if (reason && typeof reason === "object" && "status" in reason && reason.status === 409) setParentRefreshNeeded(true);
       setSystemVerilog({ ...state, error: reason instanceof Error ? reason.message : String(reason) });
@@ -2048,39 +2103,75 @@ export function App({
 
   function cancelSystemVerilog() {
     if (!systemVerilog || !activeSvEdit) return;
-    const { target, instanceId } = systemVerilog;
+    const { target, instanceId, selfBound } = systemVerilog;
     leaveSystemVerilog(() => {
-      if (target.kind === "systemverilog") setSystemVerilog({ target, instanceId, content: target.section.content });
+      if (target.kind === "systemverilog") setSystemVerilog({ target, instanceId, selfBound, content: target.section.content });
     }, false);
   }
 
   async function saveSystemVerilog() {
     if (!systemVerilog || !activeSvEdit || !snapshot || !source?.saveSystemVerilog || sourceBusy || transitioningRef.current || systemVerilog.blocked) return;
-    const request = systemVerilog.pending ?? {
+    const request: SystemVerilogSave = systemVerilog.pending ?? {
       request_id: operationId("save_systemverilog"),
       base_source_revision_hash: systemVerilog.target.source_revision_hash,
       lease_id: activeSvEdit.lease.lease_id,
       content: systemVerilog.content,
+      ...(systemVerilog.pendingReplaceExisting ? { replace_existing: systemVerilog.pendingReplaceExisting } : {}),
     };
-    const parentId = snapshot.document.document_id;
+    const rootId = snapshot.document.document_id;
+    const selfBound = Boolean(systemVerilog.selfBound);
     transitioningRef.current = true;
     setSourceBusy(true);
     setSystemVerilog({ ...systemVerilog, pending: request, error: undefined });
     try {
       const result = await source.saveSystemVerilog(activeSvEdit.documentId, request);
       if (!result.accepted || !result.section) {
-        const blocked = result.diagnostics.some(issue => ["source_read_only", "source_revision_conflict", "systemverilog_unavailable"].includes(issue.code));
+        const blocked = result.diagnostics.some(issue => ["source_read_only", "source_revision_conflict", "systemverilog_unavailable", "replacement_confirmation_required"].includes(issue.code));
         setSystemVerilog({ ...systemVerilog, pending: undefined, blocked, error: result.diagnostics.map(issue => issue.message).join(" ") || "The Spec service rejected the save." });
         return;
       }
-      setSystemVerilog({ instanceId: systemVerilog.instanceId, content: result.section.content,
-        target: { ...systemVerilog.target, kind: "systemverilog", section: result.section, source_revision_hash: result.source_revision_hash } });
-      setMessage("SystemVerilog saved to Spec.");
-      setParentRefreshNeeded(true);
-      try {
-        await refreshSystemVerilogParent(parentId);
-      } catch {
-        setMessage("SystemVerilog saved to Spec. Open latest source to refresh the parent Design.");
+      if (selfBound) {
+        if (result.snapshot) {
+          currentSnapshotRef.current = result.snapshot;
+          setSnapshot(result.snapshot);
+          setDocument(result.snapshot.document);
+          draftRef.current = undefined;
+          setLayout(undefined);
+        }
+        if (result.binding) {
+          const nextBinding: CircuitSourceState = {
+            ...sourceBinding!,
+            revision: result.source_revision_hash,
+            writable: result.binding.writable,
+            editableDesignId: result.binding.editable_design_id,
+            hasSv: result.binding.has_sv ?? true,
+            interfacePreview: result.binding.source_entity.entity_kind === "component" && !result.binding.editable_design_id,
+            capabilities: result.binding.capabilities,
+            message: result.binding.message,
+            metadata: result.binding,
+          };
+          setSourceBinding(nextBinding);
+        }
+        setLease(undefined);
+        currentLeaseRef.current = undefined;
+        setRemoteLease(null);
+      }
+      setSystemVerilog({
+        instanceId: systemVerilog.instanceId,
+        selfBound: systemVerilog.selfBound,
+        content: result.section.content,
+        target: { ...systemVerilog.target, kind: "systemverilog", section: result.section, source_revision_hash: result.source_revision_hash },
+      });
+      setMessage(systemVerilog.pendingReplaceExisting
+        ? "Previous implementation deleted and SystemVerilog saved to Spec."
+        : "SystemVerilog saved to Spec.");
+      if (!selfBound) {
+        setParentRefreshNeeded(true);
+        try {
+          await refreshSystemVerilogParent(rootId);
+        } catch {
+          setMessage("SystemVerilog saved to Spec. Open latest source to refresh the parent Design.");
+        }
       }
     } catch (reason) {
       const blocked = isLeaseConflict(reason);
@@ -2124,8 +2215,14 @@ export function App({
 
   function openLatestSystemVerilog() {
     if (!snapshot || !systemVerilog) return;
-    const instanceId = systemVerilog.instanceId;
-    leaveSystemVerilog(() => void openSavedComponent(snapshot.document, instanceId, false, "resolve", true));
+    const { instanceId, selfBound } = systemVerilog;
+    leaveSystemVerilog(() => {
+      if (selfBound || !instanceId) {
+        void openComponentSystemVerilog();
+      } else {
+        void openSavedComponent(snapshot.document, instanceId, false, "resolve", true);
+      }
+    });
   }
 
   function openComponent(instanceId: string): void {
@@ -2186,7 +2283,6 @@ export function App({
           }
         };
         if (refresh) await refreshParent();
-        let referenceOnly = false;
         if (destination === "resolve" && source.resolveInstanceImplementation && source.saveSystemVerilog) {
           let implementation;
           try {
@@ -2196,7 +2292,6 @@ export function App({
             await refreshParent();
             implementation = await source.resolveInstanceImplementation(parent.documentId, instanceId);
           }
-          referenceOnly = implementation.kind === "reference_only";
           if (implementation.kind === "systemverilog") {
             setSelection([{ kind: "node", id: instanceId }]);
             setSystemVerilog({ instanceId, target: implementation, content: implementation.section.content });
@@ -2214,7 +2309,6 @@ export function App({
         const [child, binding] = await Promise.all([backend.get(childId), source.load(childId)]);
         if (!binding) throw new Error("The child Design is unavailable from the Spec.");
         showHierarchyDocument(child.document, child, binding);
-        if (referenceOnly) setMessage("Use Spec Editor to view or edit retained reference SystemVerilog.");
         if (destination === "topology") topology = { child, binding };
       } else {
         const result = await backend.resolveComponentDesign(parent.documentId, instance.component_id);
@@ -2377,11 +2471,25 @@ export function App({
 
   function runTool(toolId: string): void {
     const tool = tools.find(item => item.id === toolId);
-    if (!snapshot || !tool || lease) return;
+    if (!snapshot || !tool) return;
+    if (lease && !tool.allowWhileEditing) return;
+    if (tool.allowWhileEditing && (hasChanges || svDirty)) {
+      setMessage("Opened AI Assistant using the last saved version. Unsaved draft changes are not included.");
+    }
     void Promise.resolve(tool.run({ backend, document: snapshot.document, snapshot })).catch((reason) => {
       setMessage(`${tool.label} failed: ${reason instanceof Error ? reason.message : String(reason)}`);
     });
   }
+
+  const assistantTool = tools.find(item => item.id === "spec2gds.ai-assistant");
+  const assistantHasUnsaved = Boolean(draftRef.current?.dirty || sourceBinding?.pendingInternalDesign || svDirty);
+  const assistantTooltip = !assistantTool
+    ? "AI Assistant service is unavailable."
+    : !snapshot
+      ? "Open a Design to launch AI Assistant."
+      : assistantHasUnsaved
+        ? "Opens AI Assistant using the last saved version. Unsaved draft changes are not included."
+        : "Open AI Assistant for this Design.";
 
   const selectedItem = selection.length === 1 ? selection[0] : undefined;
   const selectedInstance = selectedItem?.kind === "node"
@@ -2442,6 +2550,28 @@ export function App({
   const contextRouteLocked = Boolean(contextRoute?.segments.some((segment) => segment.locked)
     || contextRoute?.vertices.some((vertex) => vertex.locked));
   const contextCycleEdgeId = contextRequest?.target.kind === "cycle-edge" ? contextRequest.target.edgeId : undefined;
+  const effectiveLayoutNodeGeometry = layout?.layout.node_geometry ?? document?.layout.instance_geometry ?? {};
+
+  function togglePinInstances(targetIds: string[]): void {
+    if (!canEditCircuit || !document || !targetIds.length) return;
+    const geometries = targetIds.flatMap((id) => {
+      const geo = effectiveLayoutNodeGeometry[id];
+      return geo ? [{ id, geo }] : [];
+    });
+    if (!geometries.length) return;
+    const allPinned = geometries.every(({ geo }) => geo.pinned === true);
+    const nextPinned = !allPinned;
+    const ops: CircuitOperation[] = geometries.map(({ id, geo }) => ({
+      operation_id: operationId("pin"),
+      type: "set_instance_geometry",
+      instance_id: id,
+      geometry: { ...geo, pinned: nextPinned },
+    }));
+    mutateBatch(ops, nextPinned
+      ? `Pinned ${geometries.length === 1 ? geometries[0].id : `${geometries.length} Instances`} (location and size locked).`
+      : `Unpinned ${geometries.length === 1 ? geometries[0].id : `${geometries.length} Instances`}.`);
+  }
+
   const contextEntries = contextRequest ? buildCircuitContextMenu({
     target: contextRequest.target,
     fsmMode: editingFsm,
@@ -2452,6 +2582,9 @@ export function App({
     terminalPlacementLocked: contextPlacement?.locked,
     routeLocked: contextRouteLocked,
     cycleEdgeLocked: contextCycleEdgeId ? timing.cycle_edges.find((edge) => edge.id === contextCycleEdgeId)?.locked : undefined,
+    instancePinned: contextRequest.target.kind === "node"
+      ? effectiveLayoutNodeGeometry[contextRequest.target.nodeId]?.pinned === true
+      : undefined,
   }) : [];
 
   function openCanvasContextMenu(request: CircuitCanvasContextMenuRequest): void {
@@ -2546,33 +2679,111 @@ export function App({
     return { terminalKey, terminal, parentTerminals, placement, sameSide, index: sameSide.findIndex((item) => item.id === terminalKey) };
   }
 
+  const collapsedStructPorts = useMemo(
+    () => new Set(document?.layout.collapsed_struct_ports ?? []),
+    [document?.layout.collapsed_struct_ports],
+  );
+
+  function toggleStructPort(terminalKey: string): void {
+    if (!canEditCircuit || !document) return;
+    const nextCollapsed = !collapsedStructPorts.has(terminalKey);
+    mutate({
+      operation_id: operationId("struct_collapse"),
+      type: "set_struct_port_collapsed",
+      terminal_key: terminalKey,
+      collapsed: nextCollapsed,
+    }, nextCollapsed ? `Collapsed structured port ${terminalKey}.` : `Expanded structured port ${terminalKey}.`);
+  }
+
+  function fitSizeToPorts(instanceId: string): void {
+    if (!canEditCircuit || !document || !graph) return;
+    const geo = effectiveLayoutNodeGeometry[instanceId];
+    if (!geo || geo.pinned === true) return;
+    const grid = document.layout.grid_size || 20;
+    const instTerminals = graph.terminals.filter(t => t.node_id === instanceId && !(t.member_of && collapsedStructPorts.has(t.member_of)));
+    const placements = layout?.layout.terminal_placements ?? document.layout.terminal_placements;
+    const counts: Record<TerminalPlacement["side"], number> = { NORTH: 0, EAST: 0, SOUTH: 0, WEST: 0 };
+    for (const t of instTerminals) {
+      const s = placements[t.id]?.side ?? "SOUTH";
+      counts[s] += 1;
+    }
+    const maxVert = Math.max(counts.EAST, counts.WEST);
+    const maxHoriz = Math.max(counts.NORTH, counts.SOUTH);
+    const snapUp = (v: number) => Math.ceil(v / grid) * grid;
+    const nextWidth = Math.max(120, snapUp(requiredSideLength(maxHoriz)));
+    const nextHeight = Math.max(80, snapUp(requiredSideLength(maxVert)));
+    mutate({
+      operation_id: operationId("fit_size"),
+      type: "set_instance_geometry",
+      instance_id: instanceId,
+      geometry: { ...geo, width: nextWidth, height: nextHeight },
+    }, `Resized ${instanceId} to fit all ports (${nextWidth}×${nextHeight}).`);
+  }
+
+  function reorderTerminal(terminalId: string, side: TerminalPlacement["side"], slotIndex: number): boolean {
+    if (!canEditCircuit || !graph || !document) return false;
+    const terminal = graph.terminals.find(item => item.id === terminalId);
+    if (!terminal) return false;
+    const parentTerminals = graph.terminals.filter(item => terminal.node_id ? item.node_id === terminal.node_id : !item.node_id);
+    const groupParentId = terminal.member_of ?? (terminal.struct_type ? terminal.id : undefined);
+    const groupItems = groupParentId
+      ? [
+          ...parentTerminals.filter(t => t.id === groupParentId),
+          ...parentTerminals.filter(t => t.member_of === groupParentId).sort((a, b) => a.id.localeCompare(b.id)),
+        ]
+      : [terminal];
+    const groupIdSet = new Set(groupItems.map(item => item.id));
+    const currentPlacements: Record<string, TerminalPlacement> = {
+      ...(layout?.layout.terminal_placements ?? {}),
+      ...document.layout.terminal_placements,
+    };
+    const nextPlacements: Record<string, TerminalPlacement> = { ...currentPlacements };
+    const othersOnSide = parentTerminals
+      .filter(item => !groupIdSet.has(item.id) && currentPlacements[item.id]?.side === side)
+      .sort((a, b) => (currentPlacements[a.id]?.order ?? 0) - (currentPlacements[b.id]?.order ?? 0) || a.id.localeCompare(b.id));
+    const clampedIndex = Math.max(0, Math.min(othersOnSide.length, slotIndex));
+    const mergedSide = [...othersOnSide.slice(0, clampedIndex), ...groupItems, ...othersOnSide.slice(clampedIndex)];
+    mergedSide.forEach((item, idx) => {
+      nextPlacements[item.id] = { side, order: idx, locked: groupIdSet.has(item.id) ? true : currentPlacements[item.id]?.locked ?? false };
+    });
+    const normalized = normalizeSideOrders(parentTerminals, nextPlacements);
+    // Keep locked=true on every port in the moved group, and preserve locked flags on others.
+    const ops: CircuitOperation[] = parentTerminals
+      .filter(item => {
+        const before = currentPlacements[item.id];
+        const after = normalized[item.id];
+        return after && (!before || before.side !== after.side || before.order !== after.order || (groupIdSet.has(item.id) && !before.locked));
+      })
+      .map(item => ({
+        operation_id: operationId("placement"),
+        type: "set_terminal_placement" as const,
+        terminal_key: item.id,
+        placement: {
+          ...normalized[item.id],
+          locked: groupIdSet.has(item.id) ? true : (currentPlacements[item.id]?.locked ?? false),
+        },
+      }));
+    if (!ops.length) return false;
+    return mutateBatch(ops, `Moved ${terminal.label} to ${side.toLowerCase()} slot ${clampedIndex}.`);
+  }
+
   function setTerminalSide(target: CircuitCanvasContextTarget | undefined, side: TerminalPlacement["side"]): boolean {
     const context = terminalContext(target);
     if (!context) return false;
     const physicalSide = side;
     if (!context.terminal.node_id) side = oppositeTerminalSide(side);
-    const orders = context.parentTerminals
-      .map((terminal) => layout?.layout.terminal_placements[terminal.id])
-      .filter((placement): placement is TerminalPlacement => placement?.side === side)
-      .map((placement) => placement.order);
-    return mutate({
-      operation_id: operationId("placement"),
-      type: "set_terminal_placement",
-      terminal_key: context.terminalKey,
-      placement: { side, order: (orders.length ? Math.max(...orders) : -1) + 1, locked: context.placement?.locked ?? false },
-    }, `Moved ${context.terminalKey} to the ${physicalSide.toLowerCase()} side.`);
+    const othersCount = context.parentTerminals.filter(t => t.id !== context.terminalKey && (layout?.layout.terminal_placements[t.id]?.side === side)).length;
+    const moved = reorderTerminal(context.terminalKey, side, othersCount);
+    if (moved) setMessage(`Moved ${context.terminalKey} to the ${physicalSide.toLowerCase()} side.`);
+    return moved;
   }
 
   function moveTerminalInOrder(target: CircuitCanvasContextTarget | undefined, delta: -1 | 1): boolean {
     const context = terminalContext(target);
-    const adjacent = context && context.sameSide[context.index + delta];
-    if (!context?.placement || !adjacent) return false;
-    const adjacentPlacement = layout?.layout.terminal_placements[adjacent.id];
-    if (!adjacentPlacement) return false;
-    return mutateBatch([
-      { operation_id: operationId("placement"), type: "set_terminal_placement", terminal_key: context.terminalKey, placement: { ...context.placement, order: adjacentPlacement.order } },
-      { operation_id: operationId("placement"), type: "set_terminal_placement", terminal_key: adjacent.id, placement: { ...adjacentPlacement, order: context.placement.order } },
-    ], `Moved ${context.terminalKey} ${delta < 0 ? "earlier" : "later"}.`);
+    if (!context?.placement) return false;
+    const targetIndex = context.index + delta;
+    if (targetIndex < 0 || targetIndex >= context.sameSide.length) return false;
+    return reorderTerminal(context.terminalKey, context.placement.side, targetIndex);
   }
 
   function setTerminalPlacementLocked(target: CircuitCanvasContextTarget | undefined, locked: boolean): boolean {
@@ -2639,6 +2850,7 @@ export function App({
     const actionId = invocation.commandId;
     if (actionId === "add-boundary-port") return editingFsm ? canAddFsmPort : canAddBoundaryPort;
     if (actionId === "create-fsm") return mayCreateFsm && !editingFsm && !sourceBusy && !editingBusy && Boolean(lease || (!remoteLease && !draftRef.current));
+    if (actionId === "open-systemverilog") return canOpenSystemVerilog && !systemVerilog && !sourceBusy && !editingBusy && !hasChanges && !sourceBinding?.pendingInternalDesign;
     if (editingFsm && !["save-document", "cancel-changes", "begin-edit", "undo", "redo",
       "new-document", "open-document", "open-preferences", "getting-started", "about"].includes(actionId)) {
       return fsmCommandEnabled(actionId, document?.fsm?.graph, fsmCommandSelection(invocation.target, fsmSelection),
@@ -2676,6 +2888,7 @@ export function App({
       case "open-child-design": return Boolean(snapshot && contextualInstance && (!leaseLost || sourceSaveRef.current)
         && !sourceBusy && !editingBusy && !sourceBinding?.interfacePreview
         && (sourceBinding || (!draftRef.current && !lease)));
+      case "toggle-pin-instance": return Boolean(canEditCircuit && (contextualInstance || selection.some(item => item.kind === "node")));
       case "select-all": return Boolean(graph);
       case "clear-selection": return Boolean(graph);
       case "center-selection": return Boolean(selection.length || (invocation.target && invocation.target.kind !== "canvas"));
@@ -2733,6 +2946,7 @@ export function App({
     if (!isCommandEnabled(invocation)) return false;
     const actionId = invocation.commandId;
     if (actionId === "create-fsm") { void createFsm(); return true; }
+    if (actionId === "open-systemverilog") { void openComponentSystemVerilog(); return true; }
     if (editingFsm) {
       const handled = executeFsmCommand(invocation);
       if (handled !== undefined) return handled;
@@ -2777,6 +2991,13 @@ export function App({
         if (!contextualInstance) return false;
         openComponent(contextualInstance.id);
         return true;
+      case "toggle-pin-instance": {
+        const ids = invocation.target?.kind === "node"
+          ? [invocation.target.nodeId]
+          : selection.filter(item => item.kind === "node").map(item => item.id);
+        togglePinInstances(ids);
+        return true;
+      }
       case "select-all": selectAllCanvas(); return true;
       case "clear-selection":
         canvasRef.current?.cancelPendingConnection();
@@ -2939,6 +3160,17 @@ export function App({
     : lease ? !editingFsm && sourceBinding?.interfacePreview ? "Editing · Component preview" : "Editing · No changes"
     : saved ? "Saved" : !editingFsm && sourceBinding?.interfacePreview ? "Component preview" : sourceBinding && !sourceBinding.writable ? "Viewing · Read-only" : "Viewing";
   const canCreateInternalDesign = Boolean(!editingFsm && sourceBinding?.capabilities.includes("create-internal-design") && source?.prepareInternalDesign && !sourceBinding.pendingInternalDesign);
+  const boundSourceEntity = (sourceBinding?.metadata as { source_entity?: { entity_kind?: string }; enclosing_component?: { entity_id?: string } } | undefined);
+  const isBoundComponent = Boolean((boundSourceEntity?.source_entity?.entity_kind === "component" || boundSourceEntity?.enclosing_component?.entity_id) && source?.resolveComponentImplementation && source?.saveSystemVerilog);
+  const canOpenSystemVerilog = Boolean(isBoundComponent && (sourceBinding?.capabilities.includes("edit-systemverilog") || sourceBinding?.hasSv));
+  const systemVerilogButtonLabel = sourceBinding?.hasSv
+    ? "Open SV"
+    : (sourceBinding?.editableDesignId || editingFsm || boundSourceEntity?.enclosing_component?.entity_id)
+      ? "Replace with SV…"
+      : "Add SV";
+  const showComponentImplementationSection = Boolean(
+    canCreateInternalDesign || (mayCreateFsm && !editingFsm) || (canOpenSystemVerilog && !systemVerilog),
+  );
   const startDisabledReason = editingBusy || sourceBusy ? "Wait for the current action to finish."
     : draftRef.current && !lease ? "Download or discard the preserved draft first."
     : remoteLease && !lease ? "This circuit is in use. Select Take over editing to continue."
@@ -2947,7 +3179,11 @@ export function App({
     setPreferences(current => ({ ...current, ui: { ...current.ui, inspector_open: false } }));
     requestAnimationFrame(() => appRef.current?.querySelector<HTMLButtonElement>('[aria-label="Panels"]')?.focus());
   };
-  const themeStyle = { ...circuitThemeCssProperties(theme), colorScheme: theme.color_scheme } as CSSProperties;
+  const themeStyle = {
+    ...circuitThemeCssProperties(theme),
+    colorScheme: theme.color_scheme,
+    ...(svPanelWidth ? { "--cd-sv-panel-width": `${svPanelWidth}px` } : {}),
+  } as CSSProperties;
 
   return <main className="cd-app standalone-shell" data-theme={theme.id} ref={appRef} style={themeStyle}>
     <header className="topbar">
@@ -2964,6 +3200,8 @@ export function App({
         sourceBound={Boolean(sourceBinding)}
         fsmMode={editingFsm}
         createFsmAvailable={mayCreateFsm}
+        systemVerilogAvailable={canOpenSystemVerilog}
+        systemVerilogLabel={systemVerilogButtonLabel}
         sourceSaveLabel={sourceBinding?.saveLabel}
         createInternalDesignHint={sourceBinding?.pendingInternalDesign ? "Save or cancel the pending Design first."
           : !sourceBinding?.capabilities.includes("create-internal-design") ? sourceBinding?.interfacePreview ? "Spec edit access is required." : "Select a Component without an internal Design in Spec Editor."
@@ -2974,14 +3212,6 @@ export function App({
         toolsEnabled={Boolean(snapshot) && !systemVerilog && !lease && !draftRef.current && !recovering}
         onRunTool={runTool}
       />
-      <div className="document-status" title={sourceBinding ? sourceDescription : `${document?.components.length ?? 0} Components · ${document?.design.instances.length ?? 0} instances · ${document?.design.nets.length ?? 0} nets`}>
-        <strong>{document?.label ?? "Loading…"}</strong>
-        {!sourceBinding && lease && document && <button type="button" className="document-rename" aria-label="Rename circuit" title="Rename circuit" onClick={() => {
-          const name = window.prompt("Document name", document.label);
-          if (name?.trim()) mutate({ operation_id: operationId("rename_document"), type: "set_document_label", label: name }, "Document renamed.");
-        }}><svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m10.5 2.5 3 3-7.5 7.5-4 1 1-4zM9 4l3 3" stroke="currentColor" strokeWidth="1.25" strokeLinejoin="round" /></svg></button>}
-        <small role="status" aria-label="Circuit save state">{saveState}</small>
-      </div>
       <button
         aria-label={`Switch theme (currently ${theme.id === "obsidian" ? "Dark" : "Light"})`}
         className="theme-quick-toggle"
@@ -2997,6 +3227,25 @@ export function App({
       >
         <span aria-hidden="true">{theme.id === "obsidian" ? "☀️" : "🌙"}</span>
       </button>
+      {assistantTool && (
+        <button
+          className="assistant-launch"
+          type="button"
+          disabled={!snapshot}
+          title={assistantTooltip}
+          onClick={() => runTool(assistantTool.id)}
+        >
+          AI Assistant <span aria-hidden="true">↗</span>
+        </button>
+      )}
+      <div className="document-status" title={sourceBinding ? sourceDescription : `${document?.components.length ?? 0} Components · ${document?.design.instances.length ?? 0} instances · ${document?.design.nets.length ?? 0} nets`}>
+        <strong>{document?.label ?? "Loading…"}</strong>
+        {!sourceBinding && lease && document && <button type="button" className="document-rename" aria-label="Rename circuit" title="Rename circuit" onClick={() => {
+          const name = window.prompt("Document name", document.label);
+          if (name?.trim()) mutate({ operation_id: operationId("rename_document"), type: "set_document_label", label: name }, "Document renamed.");
+        }}><svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m10.5 2.5 3 3-7.5 7.5-4 1 1-4zM9 4l3 3" stroke="currentColor" strokeWidth="1.25" strokeLinejoin="round" /></svg></button>}
+        <small role="status" aria-label="Circuit save state">{saveState}</small>
+      </div>
     </header>
     <div className="circuit-feedback">
     <div className="notice">
@@ -3068,11 +3317,16 @@ export function App({
           }}>Open latest source</button>}
           {parents.length > 0 && <button type="button" disabled={sourceBusy || editingBusy || recovering}
             onClick={() => void returnToParent()}>Back to parent</button>}
-          {canCreateInternalDesign ? <button className="primary" type="button" disabled={!!startDisabledReason} aria-describedby="editing-guidance" onClick={() => void createInternalDesign(true)}>{sourceBusy ? "Preparing…" : "Create circuit topology"}</button>
-            : snapshot && !lease && !systemVerilog && <button className="primary" type="button" disabled={!!startDisabledReason} aria-describedby="editing-guidance" onClick={() => void unlock()}>{editingBusy ? "Starting…" : "Begin editing"}</button>}
-          {mayCreateFsm && !editingFsm && <button type="button"
-            disabled={!isCommandEnabled({ commandId: "create-fsm", source: "toolbar" })}
-            onClick={() => executeCircuitAction({ commandId: "create-fsm", source: "toolbar" })}>Create FSM</button>}
+          {!canCreateInternalDesign && snapshot && !lease && !systemVerilog && <button className="primary" type="button" disabled={!!startDisabledReason} aria-describedby="editing-guidance" onClick={() => void unlock()}>{editingBusy ? "Starting…" : "Begin editing"}</button>}
+          {showComponentImplementationSection && <div className="canvas-actions__section canvas-actions__section--separated" role="group" aria-label="Component implementation">
+            {canCreateInternalDesign && <button type="button" disabled={!!startDisabledReason} aria-describedby="editing-guidance" onClick={() => void createInternalDesign(true)}>{sourceBusy ? "Preparing…" : "Add Circuit"}</button>}
+            {mayCreateFsm && !editingFsm && <button type="button"
+              disabled={!isCommandEnabled({ commandId: "create-fsm", source: "toolbar" })}
+              onClick={() => executeCircuitAction({ commandId: "create-fsm", source: "toolbar" })}>Add FSM</button>}
+            {canOpenSystemVerilog && !systemVerilog && <button type="button"
+              disabled={!isCommandEnabled({ commandId: "open-systemverilog", source: "toolbar" })}
+              onClick={() => executeCircuitAction({ commandId: "open-systemverilog", source: "toolbar" })}>{systemVerilogButtonLabel}</button>}
+          </div>}
           {editingFsm && document?.fsm && ([
             ["add-fsm-state", "Add state"], ["add-fsm-transition", "Add transition"],
             ["arrange-all", "Arrange"], ["fit-circuit", "Fit FSM"], ["toggle-inspector", "Panels"],
@@ -3149,6 +3403,9 @@ export function App({
             containerGeometry={layout.container_geometry}
             container={containerPresentation}
             onAddBoundaryPort={openAddPort}
+            onOpenAssistant={assistantTool ? () => runTool(assistantTool.id) : undefined}
+            assistantDisabled={!snapshot}
+            assistantTooltip={assistantTooltip}
             canAddBoundaryPort={canAddBoundaryPort}
             addBoundaryPortDisabledReason={addPortDisabledReason}
             editable={canEditCircuit}
@@ -3159,6 +3416,10 @@ export function App({
               else executeCircuitAction({ commandId: "open-child-design", source: "mouse-binding", target: { kind: "node", nodeId: id } });
             }}
             onNodeGeometryChanges={moveNodes}
+            onTogglePinInstance={(nodeId) => togglePinInstances([nodeId])}
+            onReorderTerminal={reorderTerminal}
+            onToggleStructPort={toggleStructPort}
+            collapsedStructPorts={collapsedStructPorts}
             onConnectTerminals={(source, target) => { setCanvasConnectionError(""); connectOnCanvas(source, target); }}
             onConnectionRejected={reportConnectionRejection}
             canEditPort={id => Boolean(editablePort(id))}
@@ -3205,14 +3466,29 @@ export function App({
       </div>
       {systemVerilog && snapshot ? <CircuitSystemVerilogPanel state={systemVerilog} busy={sourceBusy}
         parentRefreshNeeded={parentRefreshNeeded}
+        colorScheme={theme.color_scheme}
+        component={document?.components.find(item => item.id === systemVerilog.target.component_id)
+          ?? (systemVerilog.instanceId
+            ? document?.components.find(item => item.id === document.design.instances.find(inst => inst.id === systemVerilog.instanceId)?.component_id)
+            : undefined)}
+        structTypes={document?.struct_types}
+        onWidthChange={setSvPanelWidth}
+        onVerify={source?.verifyComponent
+          ? () => source.verifyComponent!(snapshot.document.document_id, systemVerilog.target.component_id)
+          : undefined}
         onChange={content => setSystemVerilog(current => current && { ...current, content })}
         onBegin={() => void beginSystemVerilog(systemVerilog, snapshot.document.document_id)}
         onSave={() => void saveSystemVerilog()}
         onCancel={() => void cancelSystemVerilog()}
         onClose={() => leaveSystemVerilog(() => {
-          requestAnimationFrame(() => appRef.current?.querySelector<HTMLElement>(`.react-flow__node[data-id="${CSS.escape(systemVerilog.instanceId)}"]`)?.focus({ preventScroll: true }));
+          const targetId = systemVerilog.instanceId;
+          if (targetId) {
+            requestAnimationFrame(() => appRef.current?.querySelector<HTMLElement>(`.react-flow__node[data-id="${CSS.escape(targetId)}"]`)?.focus({ preventScroll: true }));
+          }
         })}
-        onInterface={() => leaveSystemVerilog(() => void openSavedComponent(snapshot.document, systemVerilog.instanceId, false, "interface"))}
+        onInterface={!systemVerilog.selfBound && systemVerilog.instanceId
+          ? () => leaveSystemVerilog(() => void openSavedComponent(snapshot.document, systemVerilog.instanceId!, false, "interface"))
+          : undefined}
         onRefresh={openLatestSystemVerilog}
       /> : editingFsm ? document?.fsm && document.fsm_interface && <CircuitSidebar open={inspectorOpen}
         active={activePanel === "settings" ? "settings" : "inspector"} onSelect={setActivePanel} onClose={closeSidebar}
@@ -3235,6 +3511,54 @@ export function App({
             mutate({ operation_id: operationId("label"), type: "update_instance", instance: { ...selectedInstance, label } }, "Instance name updated.");
           }} disabled={!canEditCircuit} /></label>
           <p className="draw-hint">Component: {document.components.find(component => component.id === selectedInstance.component_id)?.label}</p>
+          {(() => {
+            const instGeo = effectiveLayoutNodeGeometry[selectedInstance.id];
+            const isPinned = instGeo?.pinned === true;
+            const instTerminals = (graph?.terminals ?? []).filter(t => t.node_id === selectedInstance.id && !(t.member_of && collapsedStructPorts.has(t.member_of)));
+            const placements = layout?.layout.terminal_placements ?? document.layout.terminal_placements;
+            const sideCounts: Record<TerminalPlacement["side"], number> = { NORTH: 0, EAST: 0, SOUTH: 0, WEST: 0 };
+            for (const t of instTerminals) sideCounts[placements[t.id]?.side ?? "SOUTH"] += 1;
+            const collapsedSides = instGeo ? (["WEST", "EAST", "NORTH", "SOUTH"] as const).filter(s => isSideCollapsed(instGeo, s, sideCounts[s])) : [];
+            const sideName = (s: TerminalPlacement["side"]) => s === "WEST" ? "Left" : s === "EAST" ? "Right" : s === "NORTH" ? "Top" : "Bottom";
+            return <>
+              <div className="inspector-pin-row">
+                <button type="button" disabled={!canEditCircuit} onClick={() => togglePinInstances([selectedInstance.id])}>
+                  {isPinned ? "Unpin Instance" : "Pin Instance"}
+                </button>
+                <small className="draw-hint">{isPinned ? "Location and size locked during Arrange and rerouting." : "Unpinned — Arrange can reposition."}</small>
+              </div>
+              {instGeo && <>
+                <div className="inspector-size-row">
+                  <label>Width
+                    <input type="number" min={MIN_INSTANCE_WIDTH} step={document.layout.grid_size || 20}
+                      disabled={!canEditCircuit || isPinned}
+                      value={Math.round(instGeo.width)}
+                      onChange={(event) => {
+                        const val = Number(event.target.value);
+                        if (!Number.isFinite(val) || val < MIN_INSTANCE_WIDTH) return;
+                        mutate({ operation_id: operationId("resize"), type: "set_instance_geometry", instance_id: selectedInstance.id, geometry: { ...instGeo, width: val } }, "Instance width updated.");
+                      }} />
+                  </label>
+                  <label>Height
+                    <input type="number" min={MIN_INSTANCE_HEIGHT} step={document.layout.grid_size || 20}
+                      disabled={!canEditCircuit || isPinned}
+                      value={Math.round(instGeo.height)}
+                      onChange={(event) => {
+                        const val = Number(event.target.value);
+                        if (!Number.isFinite(val) || val < MIN_INSTANCE_HEIGHT) return;
+                        mutate({ operation_id: operationId("resize"), type: "set_instance_geometry", instance_id: selectedInstance.id, geometry: { ...instGeo, height: val } }, "Instance height updated.");
+                      }} />
+                  </label>
+                </div>
+                <button type="button" disabled={!canEditCircuit || isPinned} onClick={() => fitSizeToPorts(selectedInstance.id)}>
+                  Fit size to ports
+                </button>
+                {collapsedSides.length > 0 && (
+                  <p className="draw-hint">{collapsedSides.map(s => `${sideName(s)}: ${sideCounts[s]} ports collapsed`).join(" · ")} — enlarge Instance to expand.</p>
+                )}
+              </>}
+            </>;
+          })()}
           <CatalogProvenance
             component={document.components.find(component => component.id === selectedInstance.component_id)}
             mode="inspector"
@@ -3268,13 +3592,58 @@ export function App({
           <button disabled={!canEditCircuit} onClick={() => updateCycleEdge({ ...selectedCycleEdge, locked: !selectedCycleEdge.locked })} type="button">{selectedCycleEdge.locked ? "Unlock edge" : "Lock edge"}</button>
         </>}
       </section>}
-        ports={document && <CircuitPortsPanel document={document} terminals={terminals} editable={canEditCircuit} onSelect={terminal => {
-          setSelection([terminal.node_id ? { kind: "node", id: terminal.node_id } : { kind: "boundary", id: terminal.id.slice(9) }]);
-          requestAnimationFrame(() => canvasRef.current?.centerSelection());
-        }} onConnect={id => {
-          setEndpointA(id); setEndpointB(""); setSliceLsb(0); setSliceLsbB(0); setSliceWidth(0);
-          setExistingNetId(undefined); setConnectionError(""); setDialog("connect");
-        }} />}
+        ports={document && <CircuitPortsPanel
+          document={document}
+          terminals={terminals}
+          placements={layout?.layout.terminal_placements}
+          editable={canEditCircuit}
+          collapsedStructPorts={collapsedStructPorts}
+          onSelect={terminal => {
+            setSelection([terminal.node_id ? { kind: "node", id: terminal.node_id } : { kind: "boundary", id: terminal.id.slice(9) }]);
+            requestAnimationFrame(() => canvasRef.current?.centerSelection());
+          }}
+          onConnect={id => {
+            setEndpointA(id); setEndpointB(""); setSliceLsb(0); setSliceLsbB(0); setSliceWidth(0);
+            setExistingNetId(undefined); setConnectionError(""); setDialog("connect");
+          }}
+          onSetSide={(terminalId, visualSide) => {
+            const terminal = terminals.find(t => t.id === terminalId);
+            if (!terminal) return;
+            const placementSide = !terminal.node_id ? oppositeTerminalSide(visualSide) : visualSide;
+            const parentTerminals = terminals.filter(t => terminal.node_id ? t.node_id === terminal.node_id : !t.node_id);
+            const othersCount = parentTerminals.filter(t => t.id !== terminalId && (layout?.layout.terminal_placements[t.id]?.side === placementSide)).length;
+            reorderTerminal(terminalId, placementSide, othersCount);
+          }}
+          onMoveOrder={(terminalId, delta) => {
+            const terminal = terminals.find(t => t.id === terminalId);
+            if (!terminal) return;
+            moveTerminalInOrder({
+              kind: "terminal",
+              terminalId,
+              parent: terminal.node_id ? { kind: "node", id: terminal.node_id } : { kind: "boundary", id: terminalId.slice(9) },
+            }, delta);
+          }}
+          onToggleLock={(terminalId) => {
+            const current = layout?.layout.terminal_placements[terminalId];
+            if (!current) return;
+            const nextLocked = !(document.layout.terminal_placements[terminalId]?.locked === true);
+            mutate({
+              operation_id: operationId("lock_port"),
+              type: "set_terminal_placement",
+              terminal_key: terminalId,
+              placement: { ...current, locked: nextLocked },
+            }, nextLocked ? `Locked placement for ${terminalId}.` : `Unlocked placement for ${terminalId}.`);
+          }}
+          onResetPlacement={(terminalId) => {
+            mutate({
+              operation_id: operationId("reset_port"),
+              type: "set_terminal_placement",
+              terminal_key: terminalId,
+              placement: null,
+            }, `Reset placement for ${terminalId}.`);
+          }}
+          onToggleStructPort={toggleStructPort}
+        />}
         timing={document && <TimingPanel document={document} timing={timing} analysis={timingAnalysis} focusedNetId={focusedTimingNet} onSelect={netId => {
           setFocusedTimingNet(undefined);
           setSelection([{ kind: "net", id: netId }]); requestAnimationFrame(() => canvasRef.current?.centerSelection());
@@ -3367,7 +3736,7 @@ export function App({
       onCancel={() => setPortDialogOpen(false)}
       onCreate={editingFsm ? addFsmPort : addBoundaryPort}
     />}
-    {svChoice && <CircuitSvDispositionDialog onCancel={() => setSvChoice(undefined)} onSave={(choice) => void save(choice, svChoice.openInstanceName, svChoice.returnToParent)} />}
+    {svChoice && <CircuitSvDispositionDialog targetLabel={svChoice.targetLabel} onCancel={() => setSvChoice(undefined)} onSave={(choice) => void save(choice, svChoice.openInstanceName, svChoice.returnToParent)} />}
     {returnConfirm && <CircuitReturnToParentDialog
       canSave={returnConfirm.canSave}
       onCancel={() => setReturnConfirm(undefined)}
@@ -3451,6 +3820,24 @@ export function App({
     )}
     {implementationChoice && <CircuitImplementationDialog componentName={implementationChoice.target.component_name}
       onChoose={chooseImplementation} onCancel={() => setImplementationChoice(undefined)} />}
+    {replaceWithSvConfirm && snapshot && <CircuitReplaceWithSvDialog
+      componentName={replaceWithSvConfirm.target.component_name}
+      existingKind={replaceWithSvConfirm.existingKind}
+      onCancel={() => setReplaceWithSvConfirm(undefined)}
+      onConfirm={() => {
+        const pending = replaceWithSvConfirm;
+        setReplaceWithSvConfirm(undefined);
+        const state: SystemVerilogPanelState = {
+          target: pending.target,
+          instanceId: pending.instanceId,
+          selfBound: pending.selfBound,
+          pendingReplaceExisting: pending.existingKind,
+          content: "",
+        };
+        setSystemVerilog(state);
+        void beginSystemVerilog(state, snapshot.document.document_id);
+      }}
+    />}
     {editingBoundaryStruct && document && <CircuitBoundaryPortDialog
       defaultName=""
       types={document.struct_types}

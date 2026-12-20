@@ -44,6 +44,9 @@ export interface CircuitTerminalView {
   direction?: "in" | "out" | "inout";
   width: number | string;
   role?: string;
+  struct_type?: string;
+  member_of?: string;
+  struct_members?: Array<{ name: string; left: number | null; right: number | null }>;
 }
 
 export interface CircuitNetView {
@@ -58,6 +61,7 @@ export interface DiagramLayoutView {
   node_geometry: Record<string, NodeGeometry>;
   terminal_placements: Record<string, TerminalPlacement>;
   net_routes: Record<string, NetRoute>;
+  collapsed_struct_ports?: string[];
 }
 
 /** Flattened, renderer-only projection. It is never persisted or used as the public protocol. */
@@ -160,6 +164,9 @@ export function projectDocument(document: CircuitDocument, revision = "draft"): 
         : terminal.direction === "output" ? "out" as const
           : "inout" as const,
       width: terminal.width,
+      ...(terminal.struct_type ? { struct_type: terminal.struct_type } : {}),
+      ...(terminal.member_of ? { member_of: `${instance.id}:${terminal.member_of}` } : {}),
+      ...(terminal.struct_members ? { struct_members: terminal.struct_members } : {}),
     })));
   }
   terminals.push(...document.design.boundary_terminals.map((terminal) => ({
@@ -170,6 +177,9 @@ export function projectDocument(document: CircuitDocument, revision = "draft"): 
       : terminal.direction === "output" ? "out" as const
         : "inout" as const,
     width: terminal.width,
+    ...(terminal.struct_type ? { struct_type: terminal.struct_type } : {}),
+    ...(terminal.member_of ? { member_of: `boundary:${terminal.member_of}` } : {}),
+    ...(terminal.struct_members ? { struct_members: terminal.struct_members } : {}),
   })));
   return {
     protocol_version: "circuit-designer.v1",
@@ -194,6 +204,7 @@ export function projectDocument(document: CircuitDocument, revision = "draft"): 
       node_geometry: clone(document.layout.instance_geometry),
       terminal_placements: clone(document.layout.terminal_placements),
       net_routes: clone(document.layout.net_routes),
+      ...(document.layout.collapsed_struct_ports?.length ? { collapsed_struct_ports: [...document.layout.collapsed_struct_ports] } : {}),
     },
   };
 }
@@ -396,6 +407,11 @@ export function validateDocumentSemantics(document: CircuitDocument): Diagnostic
   for (const key of Object.keys(document.layout.terminal_placements)) {
     if (!terminalKeys.has(key)) {
       diagnostics.push(diagnostic("error", "unknown_layout_terminal", `Layout references unknown terminal ${key}.`, key));
+    }
+  }
+  for (const key of document.layout.collapsed_struct_ports ?? []) {
+    if (!terminalKeys.has(key)) {
+      diagnostics.push(diagnostic("error", "unknown_layout_terminal", `Collapsed struct port references unknown terminal ${key}.`, key));
     }
   }
   const netIds = new Set(document.design.nets.map((net) => net.id));

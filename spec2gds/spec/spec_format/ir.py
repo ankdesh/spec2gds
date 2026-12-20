@@ -297,8 +297,8 @@ class SpecRevision:
 
         sections = load_entity_sections(manifest, package.files)
         composites = {c.component.entity_id for c in manifest.component_compositions}
-        if any(s.parent.entity_id in composites and s.section_type == "sv" and s.usage != "reference" for s in sections):
-            raise SpecValidationError(["SV on a Component with an internal Design must be reference text."])
+        if any(s.parent.entity_id in composites and s.section_type == "sv" for s in sections):
+            raise SpecValidationError(["A Component with an internal Design cannot also have a SystemVerilog section."])
 
         from dataclasses import replace
         parameter_names = {}

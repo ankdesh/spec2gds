@@ -162,25 +162,46 @@ export function CircuitImplementationDialog({ componentName, onChoose, onCancel 
 }) {
   return <CircuitModal title={`Add an implementation for ${componentName}`} onClose={onCancel}>
     <div className="circuit-dialog__copy"><p>Choose how to implement this Component.</p></div>
-    <div className="circuit-sv-panel__actions">
-      <button type="button" onClick={() => onChoose("topology")}>Create circuit topology</button>
-      <button type="button" onClick={() => onChoose("systemverilog")}>Add SystemVerilog section</button>
+    <div className="circuit-dialog__actions">
+      <button type="button" onClick={() => onChoose("topology")}>Add Circuit</button>
+      <button type="button" onClick={() => onChoose("systemverilog")}>Add SV</button>
       <button type="button" onClick={() => onChoose("interface")}>View Component interface</button>
       <button type="button" onClick={onCancel}>Cancel</button>
     </div>
   </CircuitModal>;
 }
 
-export function CircuitSvDispositionDialog({ onCancel, onSave }: {
+export function CircuitSvDispositionDialog({ onCancel, onSave, targetLabel = "internal Design" }: {
   onCancel: () => void;
-  onSave: (disposition: "retain_reference" | "remove") => void;
+  onSave: (disposition: "retain_narrative" | "remove") => void;
+  targetLabel?: string;
 }) {
-  return <CircuitModal onClose={onCancel} title="Save the internal Design">
-    <div className="circuit-dialog__copy"><p>This Component has implementation SV. Choose how to handle it when saving the new internal Design.</p><p>Retained SV becomes reference text. It is excluded from hardware generation and hardware lint.</p></div>
+  return <CircuitModal onClose={onCancel} title={`Save the ${targetLabel}`}>
+    <div className="circuit-dialog__copy"><p>This Component has a SystemVerilog section. Choose how to handle it when saving the new {targetLabel}.</p><p><strong>Save to narrative &amp; continue</strong> archives the code in a &ldquo;Reference SystemVerilog&rdquo; narrative subsection and deletes the SV section.</p></div>
     <div className="circuit-dialog__actions">
       <button autoFocus onClick={onCancel} type="button">Cancel saving</button>
-      <button onClick={() => onSave("retain_reference")} type="button">Retain SV</button>
-      <button onClick={() => onSave("remove")} type="button">Remove SV</button>
+      <button onClick={() => onSave("retain_narrative")} type="button">Save to narrative &amp; continue</button>
+      <button className="danger" onClick={() => onSave("remove")} type="button">Remove SV</button>
+    </div>
+  </CircuitModal>;
+}
+
+export function CircuitReplaceWithSvDialog({ componentName, existingKind, onCancel, onConfirm }: {
+  componentName: string;
+  existingKind: "internal_design" | "fsm";
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const kindLabel = existingKind === "internal_design" ? "internal circuit Design" : "FSM";
+  const buttonLabel = existingKind === "internal_design" ? "Delete Design & add SV" : "Delete FSM & add SV";
+  return <CircuitModal onClose={onCancel} title={`Replace ${existingKind === "internal_design" ? "internal Design" : "FSM"} with SystemVerilog?`}>
+    <div className="circuit-dialog__copy">
+      <p>Saving a SystemVerilog section will permanently delete <strong>{componentName}</strong>&rsquo;s {kindLabel}.</p>
+      <p>The Component interface and ports will stay intact. Nothing is deleted until you click <strong>Save to Spec</strong> in the SystemVerilog editor.</p>
+    </div>
+    <div className="circuit-dialog__actions">
+      <button autoFocus onClick={onCancel} type="button">Cancel</button>
+      <button className="danger" onClick={onConfirm} type="button">{buttonLabel}</button>
     </div>
   </CircuitModal>;
 }

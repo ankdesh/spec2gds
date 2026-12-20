@@ -78,6 +78,8 @@ export function createHttpSourceAdapter(backend: HttpCircuitDesignerBackend): Ci
     writable: binding.writable,
     pendingInternalDesign: binding.pending_internal_design,
     svChoiceRequired: binding.sv_choice_required,
+    editableDesignId: binding.editable_design_id,
+    hasSv: binding.has_sv,
     interfacePreview: binding.source_entity.entity_kind === "component" && !binding.editable_design_id,
     enclosingComponentName: binding.enclosing_component?.name ?? (binding.source_entity.entity_kind === "component" ? binding.source_entity_name : undefined),
     capabilities: binding.capabilities,
@@ -100,6 +102,8 @@ export function createHttpSourceAdapter(backend: HttpCircuitDesignerBackend): Ci
       const result = await backend.takeoverSourceAccess(documentId, expectedContextFence);
       return { state: state(result.binding)!, snapshot: result.snapshot, editAccess: result.edit_access };
     },
+    verifyComponent: (documentId, componentId) => backend.verifyComponent(documentId, componentId),
+    resolveComponentImplementation: (documentId) => backend.resolveComponentImplementation(documentId),
     resolveInstanceImplementation: (documentId, instanceId) => backend.resolveInstanceImplementation(documentId, instanceId),
     saveSystemVerilog: (documentId, request) => backend.saveSystemVerilog(documentId, request),
     launchChildDesign: (documentId, instanceId) => backend.launchChildDesign(documentId, instanceId),

@@ -35,6 +35,7 @@ export type CircuitOperation =
   | DisconnectEndpointOperation
   | SetInstanceGeometryOperation
   | SetTerminalPlacementOperation
+  | SetStructPortCollapsedOperation
   | SetNetRouteOperation
   | SetLabelGeometryOperation
   | SetLayoutSettingsOperation
@@ -134,6 +135,12 @@ export type SetTerminalPlacementOperation = OperationBase & {
   type: "set_terminal_placement";
   terminal_key: NonEmptyString;
   placement?: TerminalPlacement | null;
+};
+export type SetStructPortCollapsedOperation = OperationBase & {
+  operation_id: NonEmptyString;
+  type: "set_struct_port_collapsed";
+  terminal_key: NonEmptyString;
+  collapsed: boolean;
 };
 export type SetNetRouteOperation = OperationBase & {
   operation_id: NonEmptyString;
@@ -379,6 +386,7 @@ export interface CircuitLayout {
   label_geometry: {
     [k: string]: LabelGeometry;
   };
+  collapsed_struct_ports?: string[];
 }
 export interface NodeGeometry {
   x: number;

@@ -181,13 +181,17 @@ export function restorePreservedAndResolveCollisions(
   const routeLockedNodes = lockedRouteNodeIds(graph);
   const preservedIds = new Set<string>();
   for (const [nodeId, geometry] of Object.entries(graph.layout?.node_geometry ?? {})) {
-    if (!routeLockedNodes.has(nodeId) && (preserve === "none" || (preserve === "pinned" && !geometry.pinned))) continue;
+    // Explicit pins stay strictly locked regardless of preserve mode (even "none").
+    const explicitlyPinned = geometry.pinned === true;
+    if (!explicitlyPinned && !routeLockedNodes.has(nodeId) && (preserve === "none" || preserve === "pinned")) continue;
     preservedIds.add(nodeId);
-    result[nodeId] = {
-      ...geometry,
-      x: snapToGrid(geometry.x, options.gridSize),
-      y: snapToGrid(geometry.y, options.gridSize),
-    };
+    result[nodeId] = explicitlyPinned
+      ? { ...geometry }
+      : {
+          ...geometry,
+          x: snapToGrid(geometry.x, options.gridSize),
+          y: snapToGrid(geometry.y, options.gridSize),
+        };
   }
   const occupied = [...preservedIds].map((id) => result[id]);
   for (const [id, geometry] of Object.entries(result)) {

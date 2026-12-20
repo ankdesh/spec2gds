@@ -9,7 +9,7 @@ from typing import Annotated, Literal
 from pydantic import Field, FiniteFloat, ValidationError, model_validator
 
 from .models import AnnotationSchemaEntry, ID_PATTERN, StrictModel
-from .sections import load_entity_sections, set_section_usage
+from .sections import archive_sv_section_to_narrative, load_entity_sections
 
 ROOT = "annotations/fsm"
 FEATURE = "fsm-v1"
@@ -134,7 +134,7 @@ def validate_annotations(manifest, files):
     components = {entry.entity_id for entry in manifest.documents if entry.kind == "component"}
     composite = {entry.component.entity_id for entry in manifest.component_compositions}
     active_sv = {section.parent.entity_id for section in load_entity_sections(manifest, files)
-                 if section.section_type == "sv" and section.usage == "implementation"}
+                 if section.section_type == "sv"}
     graphs = {identity for identity in components if path(identity) in files}
     registration = [entry for entry in manifest.annotation_schemas if entry.namespace == REGISTRATION.namespace]
     if bool(graphs) != (FEATURE in manifest.required_features) or registration != ([REGISTRATION] if graphs else []):
@@ -303,5 +303,5 @@ def diagnostics(component, graph):
 
 def retain_sv(package, component):
     for section in load_entity_sections(package.manifest, package.files):
-        if section.parent == component and section.section_type == "sv" and section.usage == "implementation":
-            set_section_usage(package, component, section.section_id, "reference")
+        if section.parent == component and section.section_type == "sv":
+            archive_sv_section_to_narrative(package, component, section.section_id)

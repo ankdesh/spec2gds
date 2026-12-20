@@ -38,7 +38,7 @@ export class NeighborAwareIncrementalPlacer implements IncrementalPlacer {
 
     const { byId, all: occupied } = collectOccupiedBoxes(context);
     if (!occupied.length) {
-      return { x: snapToGrid(DEFAULT_ORIGIN_X, grid), y: snapToGrid(DEFAULT_ORIGIN_Y, grid), width, height, pinned: true };
+      return { x: snapToGrid(DEFAULT_ORIGIN_X, grid), y: snapToGrid(DEFAULT_ORIGIN_Y, grid), width, height, pinned: false };
     }
 
     const peers = (context.peerInstanceIds ?? [])
@@ -86,7 +86,7 @@ export class NeighborAwareIncrementalPlacer implements IncrementalPlacer {
           y: snapToGrid(slot.y, grid),
           width,
           height,
-          pinned: true,
+          pinned: false,
         };
         if (!occupied.some((box) => boxesOverlap(candidate, box, INCREMENTAL_CLEARANCE))) {
           return candidate;
