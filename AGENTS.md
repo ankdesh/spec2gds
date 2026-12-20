@@ -70,3 +70,8 @@ spec2hw targets desktop and laptop browsers with keyboard, mouse, and trackpad i
 - Create new git worktrees directly inside the parent directory of the primary `spec2gds` checkout as siblings of `spec2gds` (e.g., `<parent-of-spec2gds>/<worktree-name>`, such as `codex-spec2gds/<worktree-name>` on this machine).
 - Do NOT create worktrees inside hidden tool directories (such as `~/.gemini/antigravity/worktrees/` or `~/.codex/worktrees/`) or inside the `spec2gds` checkout itself.
 - If a tool automatically creates a worktree elsewhere, move it to `<parent-of-spec2gds>/<worktree-name>` with `git worktree move` before starting or handing off local servers.
+
+## 7. Git Merge Strategy
+
+- Use rebase-based merges (`git rebase <target>` followed by `git merge --ff-only <branch>`) to keep branch history linear instead of creating merge commits.
+- When resolving conflicts on generated bundles (such as `spec2gds/spec/spec_format/editor_dist/`), rebuild the bundle from the rebased sources rather than hand-merging minified output.
