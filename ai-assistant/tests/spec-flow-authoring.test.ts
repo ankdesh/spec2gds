@@ -115,3 +115,21 @@ test("omitted parameters are rejected when approved interface requires parameter
   const paramPlan = { components: [{ name: "ApprovedAdder" }], designs: [], interfaces: [{ component: "ApprovedAdder", ports, parameters, constant_context: "" }] };
   assert.throws(() => componentFlowOperations("doc", paramPlan, { name: "ApprovedAdder", ports, description: "Retains carry.", systemverilog: "assign sum = {1'b0, a};" }, "request"), /approved exact interface/);
 });
+
+test("Component authoring blocks an asynchronous edge on an approved synchronous reset", () => {
+  const counterPorts = [
+    { name: "clk", direction: "in", range: null, description: "Clock input" },
+    { name: "rst_n", direction: "in", range: null, description: "Synchronous active-low reset input" },
+    { name: "count", direction: "out", range: "11:0", description: "Counter output" },
+  ];
+  const counterPlan = {
+    components: [{ name: "counter" }], designs: [],
+    interfaces: [{ component: "counter", ports: counterPorts, parameters: [], constant_context: "" }],
+  };
+  const synchronous = "always_ff @(posedge clk) if (!rst_n) count <= 12'd0; else count <= count + 12'd1;";
+  const asynchronous = synchronous.replace("posedge clk", "posedge clk or negedge rst_n");
+  const content = { name: "counter", ports: counterPorts, parameters: [], description: "12-bit wrapping counter." };
+  assert.throws(() => componentFlowOperations("spec", counterPlan, { ...content, systemverilog: asynchronous }, "edit"), /approved synchronous reset rst_n/);
+  const withComment = "// negedge rst_n is not in the event control.\n" + synchronous;
+  assert.equal(componentFlowOperations("spec", counterPlan, { ...content, systemverilog: withComment }, "edit")[0]?.systemverilog, withComment);
+});

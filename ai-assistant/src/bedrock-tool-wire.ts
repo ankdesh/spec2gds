@@ -129,6 +129,15 @@ function specDraftWireFields(value: Record<string, unknown>, schema: unknown): b
       changed = true;
     }
   }
+  if (fields.supported && fields.unsupported_reason && fields.operations
+    && !Object.hasOwn(value, "supported") && !Object.hasOwn(value, "status")
+    && value.unsupported_reason === null && Array.isArray(value.operations) && value.operations.length) {
+    const candidate = { ...value, supported: true };
+    if (!validateJsonSchemaValue(schema as JsonSchemaNode, candidate).length) {
+      value.supported = true;
+      changed = true;
+    }
+  }
   if (fields.operations && value.supported === true && value.unsupported_reason === "") {
     value.unsupported_reason = null;
     changed = true;
@@ -160,20 +169,31 @@ function specDraftWireFields(value: Record<string, unknown>, schema: unknown): b
 
 function architectureWireFields(value: Record<string, unknown>, schema: unknown): boolean {
   const fields = properties(schema);
-  if (!fields.components || !fields.interfaces || Object.hasOwn(value, "components")
-    || typeof value.component !== "string" || !Array.isArray(value.interfaces) || value.interfaces.length !== 1) return false;
-  const components = jsonArray(value.component);
+  if (!fields.components || !fields.interfaces || !Array.isArray(value.interfaces) || value.interfaces.length !== 1) return false;
   const group = value.interfaces[0];
-  if (!components || components.length !== 1 || !isRecord(components[0]) || !isRecord(group)
-    || typeof components[0].name !== "string" || components[0].name !== group.component
-    || Object.hasOwn(group, "constant_context") || typeof value.constant_context !== "string") return false;
-  const constantContext = value.constant_context === '""' ? "" : value.constant_context;
-  const candidate = { ...value, components, interfaces: [{ ...group, constant_context: constantContext }] };
-  delete (candidate as Record<string, unknown>).component;
-  delete (candidate as Record<string, unknown>).constant_context;
+  if (!isRecord(group) || typeof group.component !== "string" || !group.component.trim()) return false;
+
+  const candidate = { ...value };
+  if (!Object.hasOwn(value, "components")) {
+    if (typeof value.component === "string") {
+      const components = jsonArray(value.component);
+      if (!components || components.length !== 1 || !isRecord(components[0]) || components[0].name !== group.component) return false;
+      candidate.components = components;
+      delete candidate.component;
+    } else if (!Object.hasOwn(value, "component") && Array.isArray(value.designs) && value.designs.length === 0) {
+      // In a single-leaf plan the one interface already supplies the required Component name.
+      candidate.components = [{ name: group.component }];
+    }
+  }
+  if (!Object.hasOwn(group, "constant_context") && typeof value.constant_context === "string") {
+    const constantContext = value.constant_context === '""' ? "" : value.constant_context;
+    candidate.interfaces = [{ ...group, constant_context: constantContext }];
+    delete candidate.constant_context;
+  }
+  if (candidate.components === value.components && candidate.interfaces === value.interfaces) return false;
   if (validateJsonSchemaValue(schema as JsonSchemaNode, candidate).length) return false;
-  delete value.component;
-  delete value.constant_context;
+  if (!Object.hasOwn(candidate, "component")) delete value.component;
+  if (!Object.hasOwn(candidate, "constant_context")) delete value.constant_context;
   Object.assign(value, candidate);
   return true;
 }
@@ -222,8 +242,29 @@ function circuitWireFields(value: Record<string, unknown>, schema: unknown): boo
     value.unsupported_reason = null;
     changed = true;
   }
+  const idAliases = ["-operation_id", "_operation_id"];
+  const withCanonicalIds = value.operations.map(operation => {
+    if (!isRecord(operation)) return operation;
+    const aliases = idAliases.filter(alias => Object.hasOwn(operation, alias));
+    const [alias] = aliases;
+    if (!alias || aliases.length !== 1 || Object.hasOwn(operation, "operation_id") || Object.hasOwn(operation, "id")) return operation;
+    const id = operation[alias];
+    if (typeof id !== "string" || !id.trim()) return operation;
+    const candidate: Record<string, unknown> = { ...operation, operation_id: id };
+    delete candidate[alias];
+    return candidate;
+  });
+  let operations = value.operations;
+  if (withCanonicalIds.some((operation, index) => operation !== operations[index])) {
+    const ids = withCanonicalIds.filter(isRecord).map(operation => operation.operation_id ?? operation.id).filter(id => typeof id === "string");
+    if (new Set(ids).size === ids.length) {
+      operations = withCanonicalIds;
+      value.operations = operations;
+      changed = true;
+    }
+  }
   const preceding = new Set<string>();
-  for (const operation of value.operations) {
+  for (const operation of operations) {
     if (!isRecord(operation)) continue;
     // Bedrock models frequently emit "id" instead of or alongside "operation_id" on Circuit operations.
     if (typeof operation.id === "string" && (operation.operation_id === undefined || operation.operation_id === operation.id)) {
@@ -305,7 +346,14 @@ export async function* bedrockToolWire(
           continue;
         }
         if (circuit && parsed) circuitWireFields(parsed, textTool.parameters);
-        if (!circuit && parsed) specDraftWireFields(parsed, selectedPayload(textTool)?.schema);
+        if (!circuit && parsed) {
+          const selected = selectedPayload(textTool);
+          const value = selected?.nested && Object.hasOwn(parsed, "value") ? parsed.value : parsed;
+          if (isRecord(value)) {
+            specDraftWireFields(value, selected?.schema);
+            architectureWireFields(value, selected?.schema);
+          }
+        }
         const schema = textTool.parameters as JsonSchemaNode;
         const wrapped = !circuit && parsed && !Object.hasOwn(parsed, "value") && Object.hasOwn(properties(schema), "value")
           ? { value: parsed } : undefined;

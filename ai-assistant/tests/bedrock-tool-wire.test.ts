@@ -235,3 +235,72 @@ test("Bedrock recovers only equivalent architecture and Circuit display fields",
     { supported: true, unsupported_reason: null, title: "Circuit proposal",
       summary: "add boundary terminal, connect endpoint", operations });
 });
+
+test("Bedrock restores the supported flag for an otherwise complete Spec edit", async () => {
+  const valueSchema = {
+    type: "object", additionalProperties: false, required: ["supported", "unsupported_reason", "operations"],
+    properties: {
+      supported: { type: "boolean" },
+      unsupported_reason: { type: ["string", "null"] },
+      operations: { type: "array", items: { type: "object", required: ["type"], properties: { type: { const: "set_entity_metadata" } } } },
+    },
+  };
+  const tool = { ...flow, parameters: { properties: { value: valueSchema } } };
+  const value = { unsupported_reason: null, operations: [{ type: "set_entity_metadata", description: "Keep the RTL." }] };
+  assert.deepEqual(await dispatch(tool, { value }), { value: { ...value, supported: true } });
+  for (const ambiguous of [
+    { ...value, operations: [] },
+    { ...value, operations: [{ type: "unknown" }] },
+    { ...value, unsupported_reason: "Outside the current Spec" },
+    { ...value, supported: false },
+  ]) {
+    assert.deepEqual(await dispatch(tool, { value: ambiguous }), { value: ambiguous });
+  }
+});
+
+test("Bedrock corrects malformed Circuit operation ID keys without replacing supplied IDs", async () => {
+  const operation = { type: "add_boundary_terminal", terminal: { id: "a" } };
+  const first = { ...operation, "-operation_id": "add_a" };
+  const second = { ...operation, _operation_id: "add_b" };
+  const batch = { supported: true, unsupported_reason: null };
+  assert.deepEqual(await dispatch(circuit, { ...batch, operations: [first, second] }), {
+    ...batch, operations: [{ ...operation, operation_id: "add_a" }, { ...operation, operation_id: "add_b" }],
+  });
+  for (const operations of [
+    [first, { ...operation, operation_id: "add_a" }],
+    [{ ...first, operation_id: "explicit" }],
+    [{ ...first, _operation_id: "other" }],
+  ]) {
+    const args = { ...batch, operations };
+    assert.deepEqual(await dispatch(circuit, args), args);
+  }
+});
+
+test("Bedrock recovers only the supplied name and constant context of a single leaf", async () => {
+  const architectureSchema = {
+    type: "object", additionalProperties: false, required: ["components", "designs", "interfaces"],
+    properties: {
+      components: { type: "array", items: { type: "object", required: ["name"], properties: { name: { type: "string" } } } },
+      designs: { type: "array" },
+      interfaces: { type: "array", items: {
+        type: "object", required: ["component", "constant_context"],
+        properties: { component: { type: "string" }, constant_context: { type: "string" } },
+      } },
+    },
+  };
+  const tool = { ...flow, parameters: { properties: { value: architectureSchema } } };
+  const timer = { designs: [], interfaces: [{ component: "timer8", constant_context: "" }] };
+  assert.deepEqual(await dispatch(tool, { value: timer }), { value: { ...timer, components: [{ name: "timer8" }] } });
+  const incrementer = { designs: [], interfaces: [{ component: "inc8" }], constant_context: "" };
+  assert.deepEqual(await dispatch(tool, { value: incrementer }), {
+    value: { designs: [], components: [{ name: "inc8" }], interfaces: [{ component: "inc8", constant_context: "" }] },
+  });
+  for (const incomplete of [
+    { ...incrementer, constant_context: undefined },
+    { ...timer, designs: [{ name: "top" }] },
+    { ...timer, interfaces: [...timer.interfaces, { component: "other", constant_context: "" }] },
+  ]) {
+    const value = JSON.parse(JSON.stringify(incomplete));
+    assert.deepEqual(await dispatch(tool, { value }), { value });
+  }
+});

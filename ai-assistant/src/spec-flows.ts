@@ -54,6 +54,18 @@ export function componentFlowOperations(documentId: string, plan: Record<string,
   const approved = approvedComponentInterface(plan);
   if (draft.name !== approved.name) throw new Error(`The draft Component name must be exactly ${JSON.stringify(approved.name)} from the approved interface.`);
   if (!draft.description?.trim() || !draft.systemverilog?.trim()) throw new Error("The complete Component requires description and functional SystemVerilog.");
+  // Check an explicit synchronous reset on an approved input before constructing a write.
+  const body = draft.systemverilog.replace(/"(?:\\.|[^"\\])*"|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, " ");
+  const edgeSignals = new Set([...body.matchAll(/\balways(?:_ff)?\s*@\s*\(([^)]*)\)/g)]
+    .flatMap(([, eventControl]) => [...(eventControl ?? "").matchAll(/\b(?:posedge|negedge)\s+([a-zA-Z_][\w$]*)/g)]
+      .map(match => match[1])));
+  for (const port of approved.ports) {
+    const description = typeof port.description === "string" ? port.description : "";
+    if (port.direction === "in" && /\bsynchronous\b/i.test(description) && /\breset\b/i.test(description)
+      && !/\basynchronous\b/i.test(description) && edgeSignals.has(port.name)) {
+      throw new Error(`The draft uses an asynchronous edge for the approved synchronous reset ${port.name}. Check reset timing before saving.`);
+    }
+  }
   const canonicalPorts = (ports: Record<string, any>[]) => ports.map(({ description: _description, ...port }) => ({ ...port, range: compactWireRange(port.range) }));
   const draftParameters = Array.isArray(draft.parameters) ? draft.parameters : [];
   if (!Array.isArray(draft.ports) || artifactDigest(canonicalPorts(draft.ports)) !== artifactDigest(canonicalPorts(approved.ports)) || artifactDigest(draftParameters) !== artifactDigest(approved.parameters)) throw new Error("Draft ports or parameters differ from the approved exact interface. Prepare a revised architecture review.");

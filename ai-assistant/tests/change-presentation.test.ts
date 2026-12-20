@@ -124,3 +124,23 @@ test('flow review replay follows revision descendants and excludes newer unrelat
   assert.deepEqual(relatedFlowViews(root, list).map(flow => flow.id), ['root', 'child', 'grandchild']);
   assert.deepEqual(list.map(flow => flow.id), ['unrelated', 'grandchild', 'root', 'child']);
 });
+
+test('a new Circuit boundary port shows its net, slice and instance terminal', () => {
+  const components = [{ id: 'adder', label: 'Adder', terminals: [{ id: 'a', label: 'a' }] }];
+  const base = { components, design: { instances: [], boundary_terminals: [], nets: [] } };
+  const candidate = { components, design: {
+    instances: [{ id: 'u_low', label: 'u_low', component_id: 'adder' }],
+    boundary_terminals: [{ id: 'a', label: 'in_a', width: 64 }],
+    nets: [{ id: 'low_bus', label: 'Low bus', endpoints: [
+      { kind: 'boundary', terminal_id: 'a', slice: { lsb: 0, width: 32 } },
+      { kind: 'instance', instance_id: 'u_low', terminal_id: 'a' },
+    ] }],
+  } };
+  const result = presentationFor(review({ domain: 'circuit', preview: { base_document: base, candidate, diff: {
+    added: [{ kind: 'boundary_terminal', id: 'a' }],
+  } } }));
+  assert.equal(result.groups[0]?.changes[0]?.before, null);
+  assert.deepEqual(result.groups[0]?.changes[0]?.after, {
+    Label: 'in_a', Width: 64, Connections: [{ Net: 'Low bus', Endpoints: ['in_a[31:0]', 'u_low › a'] }],
+  });
+});

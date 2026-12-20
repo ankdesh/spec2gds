@@ -39,10 +39,17 @@ function displayValue(value: unknown, names: ReadonlyMap<string, string> = new M
   if (!isRecord(value)) return value;
   // A2UI cells carry the content alongside editing and provenance metadata.
   if (Object.hasOwn(value, "value") && (Object.hasOwn(value, "display_text") || Object.hasOwn(value, "editable"))) return value.value;
-  if (value.kind === "instance" && typeof value.instance_id === "string" && typeof value.terminal_id === "string") {
-    return `${names.get(value.instance_id) ?? "Instance"} › ${names.get(value.terminal_id) ?? value.terminal_id}`;
+  if (typeof value.terminal_id === "string" && (value.kind === "instance" || value.kind === "boundary")) {
+    const port = names.get(value.terminal_id) ?? value.terminal_id;
+    const slice = isRecord(value.slice) ? value.slice : undefined;
+    const bits = typeof slice?.lsb === "number" && typeof slice.width === "number"
+      ? `[${slice.lsb + slice.width - 1}:${slice.lsb}]` : "";
+    if (value.kind === "instance" && typeof value.instance_id === "string") {
+      const pin = names.get(`${value.instance_id}:${value.terminal_id}`) ?? (names.has(`${value.instance_id}:`) ? value.terminal_id : port);
+      return `${names.get(value.instance_id) ?? value.instance_id} › ${pin}${bits}`;
+    }
+    if (value.kind === "boundary") return port + bits;
   }
-  if (value.kind === "boundary" && typeof value.terminal_id === "string") return names.get(value.terminal_id) ?? "Boundary terminal";
   const used = new Set<string>();
   return Object.fromEntries(Object.entries(value).filter(([key]) => !hiddenFields.has(key) && !(key === "display_name" && Object.hasOwn(value, "family") && Object.hasOwn(value, "name"))).map(([key, item]) => {
     const baseLabel = names.get(key) ?? displayLabel(key);
@@ -124,6 +131,15 @@ function circuitChanges(review: ProposalReview): Array<{ group: string; change: 
   for (const document of [before, after]) {
     if (!document) continue;
     const design = isRecord(document.design) ? document.design : {};
+    const components = new Map(rows(document.components).map(component => [component.id, component]));
+    for (const instance of rows(design.instances)) {
+      const component = components.get(instance.component_id);
+      if (typeof instance.id !== "string" || !component) continue;
+      names.set(`${instance.id}:`, "");
+      for (const port of rows(component.terminals)) {
+        if (typeof port.id === "string" && typeof port.label === "string") names.set(`${instance.id}:${port.id}`, port.label);
+      }
+    }
     for (const item of [...rows(document.components), ...rows(design.instances), ...rows(design.nets), ...rows(design.boundary_terminals)]) {
       if (typeof item.id === "string" && typeof item.label === "string") names.set(item.id, item.label);
       for (const terminal of rows(item.terminals)) if (typeof terminal.id === "string" && typeof terminal.label === "string") names.set(terminal.id, terminal.label);
@@ -135,7 +151,15 @@ function circuitChanges(review: ProposalReview): Array<{ group: string; change: 
     if (kind === "layout" || kind === "timing") return document[kind];
     const design = isRecord(document.design) ? document.design : {};
     const source = kind === "component" ? document.components : design[{ instance: "instances", net: "nets", boundary_terminal: "boundary_terminals" }[kind] ?? ""];
-    return rows(source).find(item => item.id === id) ?? null;
+    const item = rows(source).find(row => row.id === id);
+    if (!item) return null;
+    if (kind !== "boundary_terminal") return item;
+    const connections = rows(design.nets).flatMap(net => {
+      const endpoints = rows(net.endpoints);
+      const connected = endpoints.some(endpoint => endpoint.kind === "boundary" && endpoint.terminal_id === id);
+      return connected ? [{ net: text(net.label) || text(net.id), endpoints }] : [];
+    });
+    return { ...item, connections };
   };
   const output: Array<{ group: string; change: PresentedChange }> = [];
   const append = (kind: string, id: string, change: PresentedChange["change"], old: unknown, next: unknown, field = "") => {

@@ -1111,7 +1111,8 @@ window.__ModuleLoader__.load({ id: "@spec2gds/harness-web", factory: (require) =
           finally { setBusy(false); setRefresh(value => value + 1); }
         } }, "Revise architecture")) : null,
       destination && destination !== sessionId && dock ? h("button", { type: "button", onClick: () => openNativeSession(destination) }, "Open Spec conversation") : null,
-      dock && current.status === "failed" ? h("p", { role: "alert" }, "The flow did not finish. Review the changes and the available recovery actions.") : null,
+      dock && current.status === "failed" ? h("p", { role: "alert" }, readableError(current.error,
+        "The flow did not finish. Review the changes and the available recovery actions.")) : null,
       error ? h("p", { role: "alert" }, error) : null);
   }
 

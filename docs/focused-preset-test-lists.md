@@ -8,8 +8,9 @@ Both tracks run against **Amazon Bedrock** (`amazon-bedrock`) via a test-runner-
 
 ## Clarification and Failure-Cue Rules
 
+- **Designer requests**. Describe the design and desired result in UI prompts. Test code can check internal behavior without naming AI Assistant tools, internal formats, or clarification controls in the request.
 - **Strict clarification contract**: Well-specified requests must complete without spurious `ask_user_question` or `required_fields` interruptions; an unexpected clarification wait fails the case. Dedicated clarification cases (`UI-L2-04`, `UI-L4-03`, `HL-L4-02`) intentionally omit a required detail and provide deterministic answers.
-- **Evidence retention**: Every run writes `summary.json`, `failure-cues.md`, native JSONL transcripts, SQLite records, `.spec` snapshots, and (for UI runs) Playwright traces and screenshots under `temp/TEMP_focused_eval_*`.
+- **Evidence retention**: Every run writes `summary.json`, `failure-cues.md`, native JSONL transcripts, SQLite records, `.spec` snapshots, and (for UI runs) Playwright traces and final screenshots captured before service shutdown under `temp/TEMP_focused_eval_*`.
 - **Canonical manifest**: [manifest.json](../tests/ui-scenarios/focused-lists/manifest.json) is the machine-readable source of truth consumed by `ui_runner.ts`, `headless_runner.ts`, and `manifest.test.ts`.
 
 ---

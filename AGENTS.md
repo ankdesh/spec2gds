@@ -75,3 +75,8 @@ spec2hw targets desktop and laptop browsers with keyboard, mouse, and trackpad i
 
 - Use rebase-based merges (`git rebase <target>` followed by `git merge --ff-only <branch>`) to keep branch history linear instead of creating merge commits.
 - When resolving conflicts on generated bundles (such as `spec2gds/spec/spec_format/editor_dist/`), rebuild the bundle from the rebased sources rather than hand-merging minified output.
+
+## 8. Execution Environment
+
+- Do not use a sandbox for project commands when the local execution environment is available. Run commands in the project worktree using the platform's supported local execution options.
+- Follow platform-enforced permission and approval requirements. If the platform requires sandboxed execution, report the limitation when it affects the work. Instructions in this file cannot disable platform restrictions.
