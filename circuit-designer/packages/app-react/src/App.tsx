@@ -43,6 +43,8 @@ import {
   type FsmDraftValue,
   type FsmPoint,
   type NetEndpoint,
+  type SourceEditAccessStatus,
+  type SourceEditHolder,
   type NetRoute,
   type NodeGeometry,
   type TerminalPlacement,
@@ -268,15 +270,93 @@ export function App({
   const actionBindings = preferences.action_bindings;
   const inspectorOpen = preferences.ui.inspector_open;
   const timingOverlayVisible = preferences.ui.timing_overlay_visible;
+  const [sourceEditAccess, setSourceEditAccess] = useState<SourceEditAccessStatus>();
+  const [sourceAccessBusy, setSourceAccessBusy] = useState(false);
+  const [accessClockMs, setAccessClockMs] = useState(() => Date.now());
+  const hadSpecAccessRef = useRef<{ documentId: string; had: boolean }>({ documentId: "", had: false });
+  const sourceBindingRef = useRef(sourceBinding);
+  sourceBindingRef.current = sourceBinding;
+  const leaseRef = useRef(lease);
+  leaseRef.current = lease;
+  const svDirtyRef = useRef(svDirty);
+  svDirtyRef.current = svDirty;
+
+  const formatHolderLabels = (holder?: SourceEditHolder | null): string => {
+    if (!holder?.participants?.length) return "another editor";
+    const labels = Array.from(new Set(holder.participants.map(item => item.label.trim()).filter(Boolean)));
+    return labels.length ? labels.join(", ") : "another editor";
+  };
+  const formatHolderCountdown = (expiresAt?: number | null, nowMs = accessClockMs): string => {
+    if (typeof expiresAt !== "number" || !Number.isFinite(expiresAt)) return "";
+    const remaining = Math.max(0, Math.ceil((expiresAt * 1000 - nowMs) / 1000));
+    if (remaining <= 0) return "expiring now";
+    const minutes = Math.floor(remaining / 60);
+    const seconds = remaining % 60;
+    return minutes > 0 ? `expires in ${minutes}m ${seconds.toString().padStart(2, "0")}s` : `expires in ${seconds}s`;
+  };
+
   useEffect(() => {
-    if (!source?.checkAccess || !snapshot || !sourceBinding) return;
+    if (!sourceBinding || !snapshot) return;
+    const documentId = snapshot.document.document_id;
+    const currentlyEditable = Boolean(sourceBinding.writable || sourceBinding.capabilities.length);
+    if (hadSpecAccessRef.current.documentId !== documentId) {
+      hadSpecAccessRef.current = { documentId, had: currentlyEditable };
+    } else if (currentlyEditable) {
+      hadSpecAccessRef.current.had = true;
+    }
+  }, [snapshot?.document.document_id, sourceBinding?.id, sourceBinding?.writable, sourceBinding?.capabilities.length]);
+
+  useEffect(() => {
+    if (!sourceBinding || !sourceEditAccess?.holder?.expires_at) return;
+    setAccessClockMs(Date.now());
+    const timer = window.setInterval(() => setAccessClockMs(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [sourceBinding?.id, sourceEditAccess?.holder?.expires_at]);
+
+  // Poll Spec edit-access status without renewing the lease so idle tabs respect the 300 s expiry rule.
+  useEffect(() => {
+    if ((!source?.checkStatus && !source?.checkAccess) || !snapshot || !sourceBinding) return;
     let active = true;
     const documentId = snapshot.document.document_id;
+    const applyReadOnly = (status: SourceEditAccessStatus) => {
+      const hasDraft = Boolean(draftRef.current || svDirtyRef.current);
+      const hadAccess = hadSpecAccessRef.current.documentId === documentId && hadSpecAccessRef.current.had;
+      const binding = sourceBindingRef.current;
+      const holderText = status.holder ? `${formatHolderLabels(status.holder)} (${formatHolderCountdown(status.holder.expires_at, Date.now())})` : "";
+      const endedPrefix = status.ended_reason === "taken_over"
+        ? `Spec editing was taken over by ${status.ended_by_label || "another editor"}.`
+        : "Spec editing ended.";
+      let nextMessage: string;
+      if (hasDraft) {
+        nextMessage = `${endedPrefix} Your private draft is preserved.${holderText ? ` Held by ${holderText}.` : " Take over or request new access from Spec Editor."}`;
+      } else if (hadAccess) {
+        nextMessage = `${endedPrefix}${holderText ? ` Held by ${holderText}.` : " No active editor — acquire editing to continue."}`;
+      } else if (binding?.interfacePreview) {
+        nextMessage = `This Component has no internal Design. Its interface preview is read-only.${holderText ? ` Held by ${holderText}.` : ""}`;
+      } else {
+        nextMessage = holderText
+          ? `Read-only — held by ${holderText}.`
+          : "Read-only — no active editor. Acquire editing to edit this Design.";
+      }
+      setSourceBinding(current => {
+        if (!current) return current;
+        if (!current.writable && !current.capabilities.length && current.message === nextMessage) return current;
+        return { ...current, writable: false, capabilities: [], message: nextMessage };
+      });
+      if (hasDraft || hadAccess) setMessage(nextMessage);
+    };
     const check = async () => {
       try {
-        if (!await source.checkAccess!(documentId) && active) {
-          setSourceBinding(current => current ? { ...current, writable: false, capabilities: [], message: "Spec editing ended. Your private draft is preserved. Request new access from Spec Editor." } : current);
-          setMessage("Spec editing ended. Your private draft is preserved; saving is disabled.");
+        if (source.checkStatus) {
+          const status = await source.checkStatus(documentId);
+          if (!active) return;
+          setSourceEditAccess(status);
+          if (status.mode !== "edit") applyReadOnly(status);
+        } else if (source.checkAccess) {
+          const writable = await source.checkAccess(documentId);
+          if (!active) return;
+          setSourceEditAccess({ mode: writable ? "edit" : "read_only" });
+          if (!writable) applyReadOnly({ mode: "read_only" });
         }
       } catch { /* A network error does not discard the draft or claim revocation. */ }
     };
@@ -284,6 +364,100 @@ export function App({
     const timer = window.setInterval(() => void check(), 5000);
     return () => { active = false; window.clearInterval(timer); };
   }, [source, snapshot?.document.document_id, sourceBinding?.id]);
+
+  // Renew the Spec lease only while this tab actively holds an edit lease or SystemVerilog draft.
+  useEffect(() => {
+    if (!source?.checkAccess || !snapshot || !sourceBinding) return;
+    if (!lease && !svDirty) return;
+    let active = true;
+    const documentId = snapshot.document.document_id;
+    const renew = async () => {
+      try {
+        const ok = await source.checkAccess!(documentId);
+        if (!ok && active) {
+          const status = source.checkStatus ? await source.checkStatus(documentId).catch(() => ({ mode: "read_only" as const })) : { mode: "read_only" as const };
+          if (!active) return;
+          setSourceEditAccess(status);
+          const hasDraft = Boolean(draftRef.current || svDirtyRef.current);
+          const nextMessage = hasDraft
+            ? "Spec editing ended. Your private draft is preserved."
+            : "Spec editing ended. No active draft.";
+          setSourceBinding(current => {
+        if (!current) return current;
+        if (!current.writable && !current.capabilities.length && current.message === nextMessage) return current;
+        return { ...current, writable: false, capabilities: [], message: nextMessage };
+      });
+          setMessage(nextMessage);
+        }
+      } catch { /* A network error does not discard the draft or claim revocation. */ }
+    };
+    void renew();
+    const timer = window.setInterval(() => void renew(), 30_000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [source, snapshot?.document.document_id, sourceBinding?.id, Boolean(lease), svDirty]);
+
+  const releaseSpecAccess = async () => {
+    if (!source?.releaseAccess || !snapshot || !sourceBinding || sourceAccessBusy || lease || draftRef.current || svDirty) return;
+    const documentId = snapshot.document.document_id;
+    setSourceAccessBusy(true);
+    try {
+      const result = await source.releaseAccess(documentId);
+      if (currentDocumentIdRef.current !== documentId) return;
+      hadSpecAccessRef.current = { documentId, had: false };
+      setSourceBinding(result.state);
+      setSourceEditAccess(result.editAccess);
+      setMessage(result.editAccess.holder
+        ? `Released Circuit Designer’s edit access. Still held by ${formatHolderLabels(result.editAccess.holder)}.`
+        : "Spec edit access released.");
+    } catch (reason) {
+      setMessage(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setSourceAccessBusy(false);
+    }
+  };
+
+  const runSpecTakeover = async (expectedFence: string | null) => {
+    if (!source?.takeoverAccess || !snapshot || !sourceBinding || sourceAccessBusy || lease || draftRef.current || svDirty) return;
+    const documentId = snapshot.document.document_id;
+    setSourceAccessBusy(true);
+    try {
+      const result = await source.takeoverAccess(documentId, expectedFence);
+      if (currentDocumentIdRef.current !== documentId) return;
+      hadSpecAccessRef.current = { documentId, had: true };
+      setSnapshot(result.snapshot);
+      setDocument(result.snapshot.document);
+      setSourceBinding(result.state);
+      setSourceEditAccess(result.editAccess);
+      setMessage(expectedFence
+        ? "Spec editing taken over. You now hold exclusive edit access."
+        : "Spec editing acquired.");
+    } catch (reason) {
+      const freshHolder = (reason as { body?: { detail?: { holder?: SourceEditHolder | null } } })?.body?.detail?.holder;
+      if (freshHolder !== undefined) {
+        setSourceEditAccess({ mode: "read_only", holder: freshHolder });
+      }
+      setMessage(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setSourceAccessBusy(false);
+    }
+  };
+
+  const confirmSpecTakeover = () => {
+    if (!sourceEditAccess?.holder?.context_fence) {
+      void runSpecTakeover(null);
+      return;
+    }
+    const holder = sourceEditAccess.holder;
+    setConfirmation({
+      title: "Take over Spec editing?",
+      message: `Currently held by ${formatHolderLabels(holder)} (${formatHolderCountdown(holder.expires_at)}). Taking over ends that editing session immediately. Unsaved drafts elsewhere are preserved there, but cannot be saved with the old access.`,
+      confirmLabel: "Take over editing",
+      onConfirm: () => {
+        setConfirmation(undefined);
+        void runSpecTakeover(holder.context_fence);
+      },
+    });
+  };
   const editingFsm = Boolean(document?.fsm || snapshot?.document.fsm ||
     draftRef.current?.operations.some(item => item.type === "set_fsm"));
   const canEditFsm = Boolean(lease && !sourceBusy && !sourceSaveRef.current &&
@@ -2755,6 +2929,14 @@ export function App({
           setConnectionBitsOpen(true); setConnectionAdvice(undefined); setDialog("connect");
         }}>Connect ports</button>}
       {!systemVerilog && !lease && remoteLease && !leaseLost && !draftRef.current && <button disabled={recovering} onClick={confirmTakeover} type="button">{recovering ? "Recovering…" : "Take over editing"}</button>}
+      {sourceBinding && !systemVerilog && !lease && !draftRef.current && !svDirty && sourceEditAccess?.mode === "edit" && source?.releaseAccess && (
+        <button disabled={sourceAccessBusy} onClick={() => void releaseSpecAccess()} type="button">Release editing</button>
+      )}
+      {sourceBinding && !systemVerilog && !lease && !remoteLease && !draftRef.current && !svDirty && sourceEditAccess?.mode === "read_only" && source?.takeoverAccess && (
+        <button disabled={sourceAccessBusy} onClick={confirmSpecTakeover} type="button">
+          {sourceEditAccess.holder?.context_fence ? "Take over editing" : "Acquire editing"}
+        </button>
+      )}
       {leaseLost && <span className="source-recovery">
         <button onClick={() => { if (document) void downloadCircuitDocument(document); }} type="button">Download Draft JSON</button>
         <button onClick={() => void cancel()} type="button">Discard preserved draft</button>

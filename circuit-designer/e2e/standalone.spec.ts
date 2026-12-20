@@ -185,9 +185,9 @@ test.beforeAll(async () => {
     const chunks: Buffer[] = [];
     request.on("data", (chunk) => chunks.push(chunk));
     request.on("end", () => {
-      if (request.url === "/source/renew") {
+      if (request.url === "/source/renew" || request.url === "/source/status") {
         response.setHeader("Content-Type", "application/json");
-        response.end(JSON.stringify({ mode: "edit" }));
+        response.end(JSON.stringify({ mode: "edit", holder: null }));
         return;
       }
       sourceProviderCalls.push(request.url ?? "");

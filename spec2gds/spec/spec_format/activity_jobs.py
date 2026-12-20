@@ -156,7 +156,13 @@ class ActivityJobManager:
         )
         if self.edit_access:
             from .spec_service_store import document_key
-            grant = self.edit_access.acquire(document_key(package_path, record.target.document_id), edit_context_id, execution_id)
+            grant = self.edit_access.acquire(
+                document_key(package_path, record.target.document_id),
+                edit_context_id,
+                execution_id,
+                participant_kind="activity",
+                participant_label=f"Activity · {activity_id}",
+            )
             if grant.get("context_id") != edit_context_id:
                 if grant.get("mode") == "edit":
                     self.edit_access.release(document_key(package_path, record.target.document_id), grant["context_id"], execution_id)

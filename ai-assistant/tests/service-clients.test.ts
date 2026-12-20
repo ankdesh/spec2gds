@@ -198,3 +198,40 @@ test("missing or incompatible metadata stops before a write and never selects an
     }
   } finally { await new Promise<void>(resolve => server.close(() => resolve())); }
 });
+
+test("editAccess defaults to read-only status and sends participant metadata", async () => {
+  const calls: Array<{ url: string; body: Record<string, unknown> }> = [];
+  const server = createServer(async (request, response) => {
+    if (serveIntegrationMetadata(request, response)) return;
+    let raw = "";
+    for await (const chunk of request) raw += chunk;
+    calls.push({ url: request.url || "", body: raw ? JSON.parse(raw) as Record<string, unknown> : {} });
+    response.writeHead(200, { "Content-Type": "application/json" });
+    response.end(JSON.stringify({ mode: "read_only", holder: null }));
+  });
+  server.listen(0, "127.0.0.1"); await once(server, "listening");
+  const address = server.address(); assert.ok(address && typeof address === "object");
+  const base = `http://127.0.0.1:${address.port}`;
+  const clients = new ServiceClients([base], [`${base}/api/circuit-designer/v1`], 1_000);
+  try {
+    const specBinding = {
+      domain: "spec", serviceUrl: base, documentId: "doc-1", serviceDocumentKey: "pkg-1",
+      sourceName: "Add3", scope: "document", sessionId: "sess-1", editContextId: "ctx-1",
+    } as SessionBinding;
+    await clients.editAccess(specBinding);
+    await clients.editAccess(specBinding, "takeover", { expectedContextFence: "fence-1" });
+    assert.match(calls[0]!.url, /^\/documents\/edit-access\/status\?/);
+    assert.equal(calls[0]!.body.participant_kind, "assistant");
+    assert.equal(calls[0]!.body.participant_label, "AI Assistant · Add3");
+    assert.match(calls[1]!.url, /^\/documents\/edit-access\/takeover\?/);
+    assert.equal(calls[1]!.body.expected_context_fence, "fence-1");
+
+    const circuitClients = new ServiceClients([], [`${base}/api/circuit-designer/v1`], 1_000);
+    const circuitBinding = {
+      domain: "circuit", serviceUrl: `${base}/api/circuit-designer/v1`, documentId: "c-1",
+      scope: "document", sessionId: "sess-2",
+    } as SessionBinding;
+    await circuitClients.editAccess(circuitBinding);
+    assert.equal(calls[2]!.url, "/api/circuit-designer/v1/documents/c-1/source/status");
+  } finally { await new Promise<void>(resolve => server.close(() => resolve())); }
+});

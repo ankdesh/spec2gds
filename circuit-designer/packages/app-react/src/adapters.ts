@@ -21,6 +21,7 @@ import type {
   EditLease,
   ServiceEvent,
   InstanceImplementation,
+  SourceEditAccessStatus,
   SystemVerilogSave,
   SystemVerilogSaveResult,
 } from "@spec2gds/circuit-core";
@@ -135,6 +136,13 @@ export interface CircuitSourceCatalogAdapter {
 
 export interface CircuitSourceAdapter {
   checkAccess?(documentId: string): Promise<boolean>;
+  checkStatus?(documentId: string): Promise<SourceEditAccessStatus>;
+  releaseAccess?(documentId: string): Promise<{ state: CircuitSourceState; editAccess: SourceEditAccessStatus }>;
+  takeoverAccess?(documentId: string, expectedContextFence?: string | null): Promise<{
+    state: CircuitSourceState;
+    snapshot: CircuitSnapshot;
+    editAccess: SourceEditAccessStatus;
+  }>;
   resolveInstanceImplementation?(documentId: string, instanceId: string): Promise<InstanceImplementation>;
   saveSystemVerilog?(documentId: string, request: SystemVerilogSave): Promise<SystemVerilogSaveResult>;
   launchChildDesign?(documentId: string, instanceId: string): Promise<string>;

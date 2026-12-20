@@ -63,7 +63,10 @@ def test_busy_file_is_read_only_and_copy_has_separate_saved_content(hosted):
     first = create(client, "source.spec")
     original = (root / "source.spec").read_bytes()
     second = client.post("/documents/open", json={"path": "source.spec"}).json()
-    assert second["edit_access"] == {"mode": "read_only"}
+    assert second["edit_access"]["mode"] == "read_only"
+    assert second["edit_access"]["holder"]["participants"][0]["label"] == "Spec Editor"
+    assert "context_id" not in second["edit_access"]["holder"]
+    assert "participant_id" not in second["edit_access"]["holder"]
     assert rename(client, second, "Forbidden").status_code == 423
     assert (root / "source.spec").read_bytes() == original
     values = {"source_key": first["owner_document_key"], "expected_source_revision_hash": first["source_revision_hash"],
@@ -236,3 +239,94 @@ def test_read_only_close_cannot_revoke_an_editing_context(hosted):
     assert client.post("/documents/edit-access/acquire", params=query, json={}).json()["mode"] == "read_only"
     assert client.post("/documents/edit-access/end-session", params=query, json={}).status_code == 423
     assert client.post("/documents/edit-access/renew", params=query, json=grant).status_code == 200
+
+
+def test_status_does_not_extend_ttl_and_release_and_takeover_are_fenced(tmp_path):
+    clock = [100.0]
+    access = SpecEditAccess(tmp_path / "access.db", now=lambda: clock[0])
+    assistant = access.acquire(
+        "doc",
+        participant_id="assistant:1",
+        participant_kind="assistant",
+        participant_label="AI Assistant · Add3",
+    )
+    clock[0] += 200
+    status = access.status("doc", None, None)
+    assert status["mode"] == "read_only"
+    assert status["holder"]["participants"][0]["kind"] == "assistant"
+    assert status["holder"]["participants"][0]["label"] == "AI Assistant · Add3"
+    assert status["holder"]["seconds_remaining"] == 100
+    assert "context_id" not in status["holder"]
+    assert "participant_id" not in status["holder"]
+    # Checking status must not extend expiry beyond the original 300 s window.
+    clock[0] += 101
+    assert access.holder("doc") is None
+    fresh = access.acquire("doc", participant_id="assistant:2", participant_kind="assistant", participant_label="AI Assistant · Add3")
+    linked = access.acquire("doc", fresh["context_id"], "circuit:1", participant_kind="circuit_designer", participant_label="Circuit Designer · and3")
+    # Releasing one participant leaves the linked participant active.
+    released = access.release("doc", fresh["context_id"], fresh["participant_id"])
+    assert released["mode"] == "read_only"
+    assert [item["kind"] for item in released["holder"]["participants"]] == ["circuit_designer"]
+    # Wrong fence fails with conflict and returns the fresh holder.
+    with pytest.raises(EditAccessError) as exc_info:
+        access.takeover("doc", "wrong-fence", participant_kind="spec_editor", participant_label="Spec Editor")
+    assert exc_info.value.conflict is True
+    assert exc_info.value.holder["context_fence"] == released["holder"]["context_fence"]
+    # Matching fence atomically replaces the session and records takeover metadata.
+    taken = access.takeover(
+        "doc",
+        released["holder"]["context_fence"],
+        participant_kind="spec_editor",
+        participant_label="Spec Editor",
+    )
+    assert taken["mode"] == "edit"
+    assert taken["context_id"] != fresh["context_id"]
+    old_status = access.status("doc", linked["context_id"], linked["participant_id"])
+    assert old_status["mode"] == "read_only"
+    assert old_status["ended_reason"] == "taken_over"
+    assert old_status["ended_by_label"] == "Spec Editor"
+    with pytest.raises(EditAccessError):
+        with access.guard("doc", linked["context_id"], linked["participant_id"]):
+            pytest.fail("Fenced participant wrote after takeover")
+    # Releasing the sole remaining participant frees the Spec immediately.
+    freed = access.release("doc", taken["context_id"], taken["participant_id"])
+    assert freed["holder"] is None
+    assert access.acquire("doc", participant_kind="spec_editor", participant_label="Spec Editor")["mode"] == "edit"
+
+
+def test_legacy_edit_access_sqlite_upgrades_additively(tmp_path):
+    import sqlite3
+    db_path = tmp_path / "legacy.db"
+    with sqlite3.connect(db_path) as db:
+        db.execute("CREATE TABLE edit_contexts (document_key TEXT PRIMARY KEY, context_id TEXT UNIQUE NOT NULL)")
+        db.execute("CREATE TABLE edit_participants (context_id TEXT NOT NULL, participant_id TEXT NOT NULL, expires REAL NOT NULL, PRIMARY KEY(context_id,participant_id))")
+        db.execute("CREATE TABLE ended_edit_contexts (context_id TEXT PRIMARY KEY, document_key TEXT NOT NULL)")
+        db.execute("INSERT INTO edit_contexts VALUES ('doc', 'ctx-old')")
+        db.execute("INSERT INTO edit_participants VALUES ('ctx-old', 'p-old', 500.0)")
+    access = SpecEditAccess(db_path, now=lambda: 200.0)
+    status = access.status("doc", "ctx-old", "p-old")
+    assert status["mode"] == "edit"
+    assert status["holder"]["participants"][0]["label"] == "Active editor"
+
+
+def test_takeover_endpoint_returns_409_on_stale_fence_and_423_to_displaced_writer(hosted):
+    client, root = hosted
+    first = create(client, "takeover.spec")
+    key = first["owner_document_key"]
+    query = {"owner_document_key": key}
+    viewer = client.post("/documents/edit-access/status", params=query, json={}).json()
+    fence = viewer["holder"]["context_fence"]
+    stale = client.post("/documents/edit-access/takeover", params=query, json={"expected_context_fence": "bad-fence"})
+    assert stale.status_code == 409
+    assert stale.json()["detail"]["holder"]["context_fence"] == fence
+    taken = client.post("/documents/edit-access/takeover", params=query, json={
+        "expected_context_fence": fence,
+        "participant_kind": "assistant",
+        "participant_label": "AI Assistant · Takeover",
+    })
+    assert taken.status_code == 200, taken.text
+    assert taken.json()["mode"] == "edit"
+    assert rename(client, first, "Blocked").status_code == 423
+    displaced = client.post("/documents/edit-access/status", params=query, json=first["edit_access"]).json()
+    assert displaced["ended_reason"] == "taken_over"
+    assert displaced["ended_by_label"] == "AI Assistant · Takeover"

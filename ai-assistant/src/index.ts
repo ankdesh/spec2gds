@@ -374,7 +374,7 @@ export function apply(ctx: AppContext, rawConfig: Record<string, unknown>): void
     if (step > limit || (agentPreset(agent) === "focused"
       && focusedValidationFailures.get(String(agent.id)) === turn)) return { kind: "reject" };
     const binding = state.getBinding(String(agent.id));
-    const renew = () => binding && (binding.editContextId || binding.domain === "circuit") ? owners.editAccess(binding).catch(() => undefined) : Promise.resolve();
+    const renew = () => binding && (binding.editContextId || binding.domain === "circuit") ? owners.editAccess(binding, "renew").catch(() => undefined) : Promise.resolve();
     await renew();
     const heartbeat = setInterval(() => void renew(), 30_000);
     try { return await next(); } finally { clearInterval(heartbeat); }
@@ -775,9 +775,39 @@ export function apply(ctx: AppContext, rawConfig: Record<string, unknown>): void
           const id = decodeURIComponent(accessMatch[1]!);
           const binding = state.getBinding(id);
           if (!binding) throw new HttpError(404, "Unknown binding.");
+          const body: Record<string, unknown> = await readBody(request).catch(() => ({}));
+          const requestedAction = typeof body.action === "string" ? body.action : "acquire";
+          if (!["acquire", "release", "takeover", "status"].includes(requestedAction)) {
+            throw new HttpError(400, "Unknown edit-access action.");
+          }
+          if (requestedAction === "status") {
+            const status = binding.editContextId || binding.domain === "circuit"
+              ? await owners.editAccess(binding, "status")
+              : { mode: "read_only", holder: null };
+            return writeJson(response, 200, { edit_access: status });
+          }
+          if (requestedAction === "release") {
+            if (binding.domain !== "spec") {
+              const released = await owners.editAccess(binding, "status");
+              return writeJson(response, 200, { edit_access: released });
+            }
+            const released = await owners.editAccess(binding, "release");
+            return writeJson(response, 200, { edit_access: released });
+          }
+          if (requestedAction === "takeover") {
+            if (binding.domain !== "spec") throw new HttpError(400, "Takeover is supported for Spec bindings only.");
+            const expectedFence = typeof body.expected_context_fence === "string" ? body.expected_context_fence : null;
+            const granted = await owners.editAccess(binding, "takeover", { expectedContextFence: expectedFence });
+            state.setEditAccess(id, typeof granted.context_id === "string" ? granted.context_id : undefined, typeof granted.participant_id === "string" ? granted.participant_id : undefined);
+            return writeJson(response, 200, { edit_access: granted });
+          }
           let granted = await owners.editAccess(binding, "acquire");
-          if (granted.mode !== "edit" && binding.domain === "spec") granted = await owners.editAccess({ ...binding, editContextId: null }, "acquire");
-          if (binding.domain === "spec") state.setEditAccess(id, typeof granted.context_id === "string" ? granted.context_id : undefined, typeof granted.participant_id === "string" ? granted.participant_id : undefined);
+          if (granted.mode !== "edit" && !granted.holder && binding.domain === "spec") {
+            granted = await owners.editAccess({ ...binding, editContextId: null }, "acquire");
+          }
+          if (binding.domain === "spec" && granted.mode === "edit") {
+            state.setEditAccess(id, typeof granted.context_id === "string" ? granted.context_id : undefined, typeof granted.participant_id === "string" ? granted.participant_id : undefined);
+          }
           return writeJson(response, 200, { edit_access: granted });
         }
         const bindingMatch = path.match(/^\/spec2gds-api\/bindings\/([^/]+)(?:\/(activate|abandon|reviews|execution))?$/);
@@ -793,7 +823,8 @@ export function apply(ctx: AppContext, rawConfig: Record<string, unknown>): void
               throw new HttpError(404, "Unknown binding.");
             }
             let editAccess: Record<string, unknown> = { mode: "read_only" };
-            if (binding.editContextId || binding.domain === "circuit") { try { editAccess = await owners.editAccess(binding); } catch { /* Closed participation cannot save. */ } }
+            // Idle UI polling checks status only so open tabs do not extend the 300 s Spec lease forever.
+            if (binding.editContextId || binding.domain === "circuit") { try { editAccess = await owners.editAccess(binding, "status"); } catch { /* Closed participation cannot save. */ } }
             try { const names = await owners.names(binding); binding = state.refreshSourceName(sessionId, sourceName(names), typeof names.name === "string" ? names.name : undefined); }
             catch { /* Retain the last source name while the owner is unavailable. */ }
             return writeJson(response, 200, { session: binding, edit_access: editAccess, instruction_release: (() => {

@@ -376,9 +376,20 @@ export class CircuitDesignerService {
         response.setHeader("Cache-Control", "no-store");
         return await this.saveSystemVerilog(response, documentId, await this.json(request, 2 * 1024 * 1024));
       }
+      if (method === "POST" && tail[0] === "source" && tail[1] === "status") {
+        const stored = this.sourceBindings.get(documentId);
+        if (!stored) return this.jsonResponse(response, 200, { mode: "read_only", holder: null });
+        return this.jsonResponse(response, 200, await stored.provider.status());
+      }
+      if (method === "POST" && tail[0] === "source" && tail[1] === "release") {
+        return await this.sourceRelease(response, documentId);
+      }
+      if (method === "POST" && tail[0] === "source" && tail[1] === "takeover") {
+        return await this.sourceTakeover(response, documentId, await this.json(request) as { expected_context_fence?: string | null });
+      }
       if (method === "POST" && tail[0] === "source" && tail[1] === "renew") {
         const stored = this.sourceBindings.get(documentId);
-        if (!stored) return this.jsonResponse(response, 200, { mode: "read_only" });
+        if (!stored) return this.jsonResponse(response, 200, { mode: "read_only", holder: null });
         return this.jsonResponse(response, 200, await stored.provider.renew());
       }
       if (method === "POST" && tail[0] === "source" && tail[1] === "internal-design" && ["prepare", "discard"].includes(tail[2])) {
@@ -645,6 +656,66 @@ export class CircuitDesignerService {
     this.systemVerilogResults.set(key, { fingerprint, result: receipt });
     this.pendingSystemVerilog.delete(key);
     return this.jsonResponse(response, 200, receipt);
+  }
+
+  private async sourceRelease(response: ServerResponse, documentId: string): Promise<void> {
+    const stored = this.sourceBinding(documentId);
+    if (await this.backend.getLease(documentId)) {
+      throw new CircuitBackendError("lock_conflict", "Save or cancel the active draft before releasing Spec edit access.");
+    }
+    const result = await stored.provider.release();
+    const binding = this.returnedSourceBinding(stored, result.binding as CircuitSourceBindingV1 | undefined);
+    stored.binding = binding;
+    this.emit(documentId, "lock.changed");
+    return this.jsonResponse(response, 200, {
+      accepted: true,
+      edit_access: result.edit_access ?? { mode: "read_only" },
+      binding: stored.binding,
+    });
+  }
+
+  private async sourceTakeover(
+    response: ServerResponse,
+    documentId: string,
+    body: { expected_context_fence?: string | null },
+  ): Promise<void> {
+    const stored = this.sourceBinding(documentId);
+    if (await this.backend.getLease(documentId)) {
+      throw new CircuitBackendError("lock_conflict", "Save or cancel the active draft before taking over Spec edit access.");
+    }
+    const { status, payload } = await stored.provider.takeover(body?.expected_context_fence ?? null);
+    if (status === 409) {
+      return this.jsonResponse(response, 409, payload);
+    }
+    const result = payload as unknown as CircuitSourceSyncResult & { edit_access?: Record<string, unknown> };
+    if (!result.accepted || !result.document) {
+      throw new CircuitBackendError("provider_failed", "Could not confirm Spec editing takeover.", result.diagnostics);
+    }
+    const binding = this.returnedSourceBinding(stored, result.binding);
+    const before = await this.backend.get(documentId);
+    let snapshot = before;
+    if (result.source_revision_hash !== stored.binding.base_source_revision_hash
+      || JSON.stringify(result.document) !== JSON.stringify(before.document)) {
+      const replaced = await this.backend.replace(
+        documentId,
+        result.document,
+        before.revision,
+        `source-takeover:${Date.now()}:${result.source_revision_hash}`,
+      );
+      if (replaced.status !== "accepted" || !replaced.snapshot) {
+        throw new CircuitBackendError("provider_failed", "Spec editing was taken over, but the Circuit session could not refresh.", replaced.diagnostics);
+      }
+      snapshot = replaced.snapshot;
+      this.emit(documentId, "document.changed", snapshot.revision);
+    }
+    stored.binding = { ...binding, base_source_revision_hash: result.source_revision_hash };
+    this.emit(documentId, "lock.changed");
+    return this.jsonResponse(response, 200, {
+      accepted: true,
+      edit_access: result.edit_access ?? { mode: "edit" },
+      binding: stored.binding,
+      snapshot,
+    });
   }
 
   private async sourceReload(response: ServerResponse, documentId: string): Promise<void> {

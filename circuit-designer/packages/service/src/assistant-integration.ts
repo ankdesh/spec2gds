@@ -168,6 +168,18 @@ export const assistantActions = {
       "body": []
     },
     "response_kind": "object"
+  },
+  "source_status": {
+    "method": "POST",
+    "path": "/documents/{document_id}/source/status",
+    "parameters": {
+      "path": [
+        "document_id"
+      ],
+      "query": [],
+      "body": []
+    },
+    "response_kind": "object"
   }
 } as const;
 export function integrationMetadata() {

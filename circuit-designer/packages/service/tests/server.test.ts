@@ -667,4 +667,102 @@ describe("Circuit Designer REST service", () => {
       await new Promise<void>((resolve) => provider.close(() => resolve()));
     }
   });
+
+  it("proxies source edit-access status, release, and fenced takeover with local lease guards", async () => {
+    const doc = simpleDocumentFixture();
+    const binding = {
+      schema_version: 1 as const,
+      binding_id: "b-access",
+      source_document_id: "spec",
+      source_entity: { document_id: "spec", entity_id: "design_top", entity_kind: "design" as const },
+      editable_design_id: "design_top",
+      base_source_revision_hash: "sha256:base",
+      writable: true,
+      capabilities: ["topology"],
+      omitted_bus_items: [],
+      omitted_ports: [],
+    };
+    const holder = {
+      context_fence: "fence-spec",
+      expires_at: Date.now() / 1000 + 240,
+      seconds_remaining: 240,
+      participants: [{ kind: "assistant", label: "AI Assistant · Add3", acquired_at: 1, last_seen_at: 1, expires_at: 2 }],
+    };
+    const calls: string[] = [];
+    const provider = createServer(async (req, res) => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(chunk as Buffer);
+      const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown> : {};
+      calls.push(`${req.method} ${req.url}`);
+      res.setHeader("Content-Type", "application/json");
+      if (req.url === "/source/status") {
+        res.end(JSON.stringify({ mode: "read_only", holder }));
+        return;
+      }
+      if (req.url === "/source/release") {
+        res.end(JSON.stringify({ accepted: true, mode: "read_only", edit_access: { mode: "read_only", holder: null }, binding: { ...binding, writable: false, capabilities: [] } }));
+        return;
+      }
+      if (req.url === "/source/takeover") {
+        if (body.expected_context_fence !== "fence-spec") {
+          res.statusCode = 409;
+          res.end(JSON.stringify({ detail: { code: "EDIT_ACCESS_CONFLICT", message: "Changed.", holder } }));
+          return;
+        }
+        res.end(JSON.stringify({
+          accepted: true,
+          source_revision_hash: "sha256:base",
+          edit_access: { mode: "edit", holder: { ...holder, context_fence: "fence-circuit" } },
+          document: doc,
+          binding: { ...binding, writable: true, capabilities: ["topology"] },
+          diagnostics: [],
+        }));
+        return;
+      }
+      res.statusCode = 404;
+      res.end(JSON.stringify({ detail: "not found" }));
+    });
+    await new Promise<void>((resolve) => provider.listen(0, "127.0.0.1", resolve));
+    const providerPort = (provider.address() as { port: number }).port;
+    try {
+      service = new CircuitDesignerService({ backend: new EphemeralCircuitSessionBackend({ documents: [doc] }) });
+      const port = await service.listen();
+      const base = `http://127.0.0.1:${port}/api/circuit-designer/v1/documents/${encodeURIComponent(doc.document_id)}`;
+      expect((await fetch(`${base}/source-binding`, {
+        method: "PUT", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ callback_url: `http://127.0.0.1:${providerPort}/source/`, token: "tok", binding }),
+      })).status).toBe(200);
+
+      const statusRes = await fetch(`${base}/source/status`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+      expect(statusRes.status).toBe(200);
+      expect(await statusRes.json()).toMatchObject({ mode: "read_only", holder: { context_fence: "fence-spec" } });
+
+      const conflict = await fetch(`${base}/source/takeover`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ expected_context_fence: "wrong" }),
+      });
+      expect(conflict.status).toBe(409);
+      expect((await conflict.json() as { detail: { holder: { context_fence: string } } }).detail.holder.context_fence).toBe("fence-spec");
+
+      const leaseRes = await fetch(`${base}/lock`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ owner_id: "tab1" }) });
+      const lease = await leaseRes.json() as { lease_id: string };
+      expect((await fetch(`${base}/source/release`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })).status).toBe(423);
+      await fetch(`${base}/lock/${encodeURIComponent(lease.lease_id)}`, { method: "DELETE" });
+
+      const released = await fetch(`${base}/source/release`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+      expect(released.status).toBe(200);
+      expect((await released.json() as { binding: { writable: boolean } }).binding.writable).toBe(false);
+
+      const taken = await fetch(`${base}/source/takeover`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ expected_context_fence: "fence-spec" }),
+      });
+      expect(taken.status).toBe(200);
+      expect((await taken.json() as { binding: { writable: boolean }; edit_access: { mode: string } })).toMatchObject({
+        binding: { writable: true },
+        edit_access: { mode: "edit" },
+      });
+      expect(calls).toEqual(["POST /source/status", "POST /source/takeover", "POST /source/release", "POST /source/takeover"]);
+    } finally {
+      await new Promise<void>((resolve) => provider.close(() => resolve()));
+    }
+  });
 });

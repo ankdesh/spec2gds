@@ -4,6 +4,37 @@
  * exchange and callback policy in host/service adapters. */
 import type { CircuitDocument, CircuitSnapshot, Diagnostic } from "./types.generated";
 
+export type SourceEditParticipantKind =
+  | "spec_editor"
+  | "assistant"
+  | "circuit_designer"
+  | "activity"
+  | "unknown";
+
+export interface SourceEditParticipant {
+  kind: SourceEditParticipantKind;
+  label: string;
+  acquired_at: number;
+  last_seen_at: number;
+  expires_at: number;
+}
+
+export interface SourceEditHolder {
+  context_fence: string;
+  expires_at: number;
+  seconds_remaining: number;
+  participants: SourceEditParticipant[];
+}
+
+export interface SourceEditAccessStatus {
+  mode: "edit" | "read_only";
+  expires_at?: number;
+  holder?: SourceEditHolder | null;
+  other_participants?: number;
+  ended_reason?: string;
+  ended_by_label?: string;
+}
+
 /** Public metadata for an ephemeral Circuit session backed by a `.spec` design. */
 export interface CircuitSourceBindingV1 {
   schema_version: 1;

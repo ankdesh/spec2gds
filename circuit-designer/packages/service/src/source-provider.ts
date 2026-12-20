@@ -80,13 +80,45 @@ export class HttpSourceDesignProvider {
     return payload;
   }
 
+  async status(): Promise<Record<string, unknown>> {
+    const response = await this.fetchImpl(new URL("status", `${this.callback.toString().replace(/\/?$/, "/")}`), {
+      method: "POST", headers: { Authorization: `Bearer ${this.token}` },
+    });
+    if (response.status === 423) return { mode: "read_only" };
+    if (!response.ok) throw new Error(`Spec edit status returned HTTP ${response.status}.`);
+    return await response.json() as Record<string, unknown>;
+  }
+
   async renew(): Promise<Record<string, unknown>> {
     const response = await this.fetchImpl(new URL("renew", `${this.callback.toString().replace(/\/?$/, "/")}`), {
       method: "POST", headers: { Authorization: `Bearer ${this.token}` },
     });
-    if (response.status === 423) return { mode: "read_only" };
+    if (response.status === 423) {
+      const payload = await response.json().catch(() => undefined) as { detail?: { holder?: unknown } } | undefined;
+      return { mode: "read_only", ...(payload?.detail && "holder" in payload.detail ? { holder: payload.detail.holder } : {}) };
+    }
     if (!response.ok) throw new Error(`Spec edit access returned HTTP ${response.status}.`);
     return await response.json() as Record<string, unknown>;
+  }
+
+  async release(): Promise<Record<string, unknown>> {
+    const response = await this.fetchImpl(new URL("release", `${this.callback.toString().replace(/\/?$/, "/")}`), {
+      method: "POST", headers: { Authorization: `Bearer ${this.token}` },
+    });
+    if (!response.ok) throw new Error(`Spec edit release returned HTTP ${response.status}.`);
+    return await response.json() as Record<string, unknown>;
+  }
+
+  async takeover(expectedContextFence?: string | null): Promise<{ status: number; payload: Record<string, unknown> }> {
+    const response = await this.fetchImpl(new URL("takeover", `${this.callback.toString().replace(/\/?$/, "/")}`), {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${this.token}` },
+      body: JSON.stringify({ expected_context_fence: expectedContextFence ?? null }),
+    });
+    const payload = await response.json().catch(() => ({})) as Record<string, unknown>;
+    if (response.status === 409) return { status: 409, payload };
+    if (!response.ok) throw new Error(`Spec edit takeover returned HTTP ${response.status}.`);
+    return { status: response.status, payload };
   }
 
   resolveInstance(binding: CircuitSourceBindingV1, instanceId: string, route: "child-design" | "instance-implementation"): Promise<Response> {

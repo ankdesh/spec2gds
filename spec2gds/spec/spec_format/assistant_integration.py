@@ -176,7 +176,17 @@ ASSISTANT_ACTIONS["resolve_interface"] = {
 
 ASSISTANT_ACTIONS["edit_access"] = {
     "method": "POST", "path": "/documents/edit-access/{action}",
-    "parameters": {"path": ["action"], "query": ["owner_document_key"], "body": ["context_id", "participant_id"]},
+    "parameters": {
+        "path": ["action"],
+        "query": ["owner_document_key"],
+        "body": [
+            "context_id",
+            "participant_id",
+            "participant_kind",
+            "participant_label",
+            "expected_context_fence",
+        ],
+    },
     "response_kind": "object",
 }
 

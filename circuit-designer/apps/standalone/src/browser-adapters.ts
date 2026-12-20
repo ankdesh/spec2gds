@@ -91,6 +91,15 @@ export function createHttpSourceAdapter(backend: HttpCircuitDesignerBackend): Ci
   }) : undefined;
   return {
     checkAccess: documentId => backend.sourceAccess(documentId).then(access => access.mode === "edit"),
+    checkStatus: documentId => backend.sourceStatus(documentId),
+    async releaseAccess(documentId) {
+      const result = await backend.releaseSourceAccess(documentId);
+      return { state: state(result.binding)!, editAccess: result.edit_access };
+    },
+    async takeoverAccess(documentId, expectedContextFence) {
+      const result = await backend.takeoverSourceAccess(documentId, expectedContextFence);
+      return { state: state(result.binding)!, snapshot: result.snapshot, editAccess: result.edit_access };
+    },
     resolveInstanceImplementation: (documentId, instanceId) => backend.resolveInstanceImplementation(documentId, instanceId),
     saveSystemVerilog: (documentId, request) => backend.saveSystemVerilog(documentId, request),
     launchChildDesign: (documentId, instanceId) => backend.launchChildDesign(documentId, instanceId),

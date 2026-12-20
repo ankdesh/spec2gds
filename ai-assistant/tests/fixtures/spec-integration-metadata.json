@@ -323,7 +323,10 @@
         ],
         "body": [
           "context_id",
-          "participant_id"
+          "participant_id",
+          "participant_kind",
+          "participant_label",
+          "expected_context_fence"
         ]
       },
       "response_kind": "object"
@@ -331,5 +334,5 @@
   },
   "operation_schema_action": "operation_schema",
   "capabilities_action": "capabilities",
-  "digest": "sha256:95b2462dfbc52ac62caf38964cc8f30232143d707c8696965c2b13226cd12c56"
+  "digest": "sha256:0ced43e1d10944afaa1080b6b9c8956f76df4889256846afeebb65b699a02cc8"
 }

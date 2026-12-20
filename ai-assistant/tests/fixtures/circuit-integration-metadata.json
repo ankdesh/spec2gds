@@ -170,9 +170,21 @@
         "body": []
       },
       "response_kind": "object"
+    },
+    "source_status": {
+      "method": "POST",
+      "path": "/documents/{document_id}/source/status",
+      "parameters": {
+        "path": [
+          "document_id"
+        ],
+        "query": [],
+        "body": []
+      },
+      "response_kind": "object"
     }
   },
   "operation_schema_action": "operation_schema",
   "capabilities_action": "capabilities",
-  "digest": "sha256:fef36d88ae2343ecd1aebdc3094c776aff5d4ab33f98dd2a0f4e60126ce81ba0"
+  "digest": "sha256:84391eed465e5e39a7d50c02a94a65e92bd59f6b18862ec248efa7145fd0457a"
 }

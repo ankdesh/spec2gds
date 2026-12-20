@@ -321,7 +321,10 @@ export const specActions = {
       ],
       "body": [
         "context_id",
-        "participant_id"
+        "participant_id",
+        "participant_kind",
+        "participant_label",
+        "expected_context_fence"
       ]
     },
     "response_kind": "object"

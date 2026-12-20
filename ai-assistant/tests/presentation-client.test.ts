@@ -263,12 +263,14 @@ test('source indicator shares one poll, hides Resume editing when writable, and 
       CustomEvent: MockCustomEvent,
       dispatchEvent: (event: any) => events.push({ type: event.type, detail: event.detail }),
       alert: (msg: string) => alerts.push(msg),
+      confirm: () => true,
     },
     document: { createElement: () => ({ dataset: {} }), head: { appendChild() {} }, documentElement: { dataset: { spec2gdsLaunch: 'ready' } } },
     history: { state: {}, replaceState() {} },
-    fetch: async (url: string) => {
+    fetch: async (url: string, init?: RequestInit) => {
       if (url.endsWith('/edit-access')) return resumeHandler();
       bindingFetches += 1;
+      void init;
       return { ok: true, status: 200, json: async () => bindingResponse };
     },
     setInterval: (fn: () => void) => { const id = nextTimerId++; timers.push({ id, fn }); return id; },
@@ -293,17 +295,26 @@ test('source indicator shares one poll, hides Resume editing when writable, and 
   assert.equal(timers.length, 1);
 
   const writableTree = heroMount.draw();
-  assert.equal(content(writableTree), 'Spec · Try1');
-  assert.equal(nodes(writableTree, node => node.type === 'button').length, 0);
+  assert.match(content(writableTree), /Spec · Try1.*Release editing/);
+  assert.equal(nodes(writableTree, node => node.type === 'button').length, 1);
 
-  // Switch to read-only via poll refresh.
-  bindingResponse = { session: { domain: 'spec', sourceName: 'Try1', workspacePath: '/w', workspaceTitle: 'Try1' }, edit_access: { mode: 'read_only' } };
+  // Switch to read-only with holder details via poll refresh.
+  bindingResponse = {
+    session: { domain: 'spec', sourceName: 'Try1', workspacePath: '/w', workspaceTitle: 'Try1' },
+    edit_access: {
+      mode: 'read_only',
+      holder: { context_fence: 'fence-1', expires_at: Date.now() / 1000 + 180, seconds_remaining: 180, participants: [{ kind: 'spec_editor', label: 'Spec Editor', acquired_at: 0, last_seen_at: 0, expires_at: 0 }] },
+    },
+  };
   timers[0].fn();
   await new Promise(resolve => setTimeout(resolve, 0));
   const readOnlyTree = headerMount.draw();
-  assert.match(content(readOnlyTree), /Spec · Try1.*Read-only.*Resume editing/);
-  const resumeButton = nodes(readOnlyTree, node => node.type === 'button')[0];
+  assert.match(content(readOnlyTree), /Spec · Try1.*Read-only · Spec Editor.*Resume editing.*Take over editing/);
+  const buttons = nodes(readOnlyTree, node => node.type === 'button');
+  const resumeButton = buttons[0];
+  const takeoverButton = buttons[1];
   assert.ok(resumeButton);
+  assert.ok(takeoverButton);
 
   // Server failure surfaces explicitly.
   resumeHandler = async () => ({ ok: false, status: 503, json: async () => ({ error: 'Spec service offline' }) });
@@ -312,23 +323,30 @@ test('source indicator shares one poll, hides Resume editing when writable, and 
   const errorTree = heroMount.draw();
   assert.match(content(errorTree), /Spec service offline/);
 
-  // Contended lease alerts user.
+  // Contended lease alerts user when no holder metadata is returned.
   resumeHandler = async () => ({ ok: true, status: 200, json: async () => ({ edit_access: { mode: 'read_only' } }) });
   resumeButton.props.onClick();
   await new Promise(resolve => setTimeout(resolve, 0));
   assert.equal(alerts.length, 1);
 
-  // Successful acquire updates state immediately without waiting for the next poll.
+  // Successful takeover updates state immediately without waiting for the next poll.
   const fetchesBeforeResume = bindingFetches;
   resumeHandler = async () => ({ ok: true, status: 200, json: async () => ({ edit_access: { mode: 'edit', context_id: 'ctx-2' } }) });
-  resumeButton.props.onClick();
+  takeoverButton.props.onClick();
   await new Promise(resolve => setTimeout(resolve, 0));
   const resumedTree = heroMount.draw();
   assert.equal(bindingFetches, fetchesBeforeResume);
-  assert.equal(content(resumedTree), 'Spec · Try1');
-  assert.equal(nodes(resumedTree, node => node.type === 'button').length, 0);
+  assert.match(content(resumedTree), /Spec · Try1.*Release editing/);
+  assert.equal(nodes(resumedTree, node => node.type === 'button').length, 1);
   assert.equal(events.at(-1)?.type, 'spec2gds-edit-access');
   assert.equal(events.at(-1)?.detail.mode, 'edit');
+
+  // Explicit Release editing switches back to read-only immediately.
+  const releaseButton = nodes(resumedTree, node => node.type === 'button')[0];
+  resumeHandler = async () => ({ ok: true, status: 200, json: async () => ({ edit_access: { mode: 'read_only', holder: null } }) });
+  releaseButton.props.onClick();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(events.at(-1)?.detail.mode, 'read_only');
 
   heroMount.unmount();
   assert.equal(clearedTimers, 0);

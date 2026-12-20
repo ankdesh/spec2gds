@@ -16,6 +16,8 @@ import {
 import {
   SpecEditorHttpError,
   SpecEditorHttpClient,
+  formatSpecEditCountdown,
+  formatSpecEditParticipants,
   type A2UIDocumentBatch,
   type ActivityState,
   type ComponentInstanceInput,
@@ -30,6 +32,8 @@ import {
   type EntityRef,
   type NarrativeBlock,
   type SourceChangeEvent,
+  type SpecEditAccess,
+  type SpecEditHolder,
 } from "@spec2gds/document-core";
 
 import { publicFilenameStem } from "@spec2gds/circuit-core";
@@ -69,7 +73,10 @@ export default function App() {
   const [path, setPath] = useState("");
   const [copyDialog, setCopyDialog] = useState(false);
   const [copiedLink, setCopiedLink] = useState("");
-  const [editAccess, setEditAccess] = useState(client.editAccess);
+  const [takeoverDialog, setTakeoverDialog] = useState<SpecEditHolder | null>(null);
+  const [accessBusy, setAccessBusy] = useState(false);
+  const [clockMs, setClockMs] = useState(() => Date.now());
+  const [editAccess, setEditAccess] = useState<SpecEditAccess>(client.editAccess);
   const canEdit = editAccess.mode === "edit";
   const persistAccess = useCallback((key: string, access: typeof client.editAccess) => {
     client.setEditAccess(access);
@@ -79,6 +86,20 @@ export default function App() {
     url.searchParams.set("owner_document_key", key);
     url.searchParams.delete("edit_context_id");
     window.history.replaceState({}, "", url);
+  }, [client]);
+  const updateAccessHolder = useCallback((key: string, holder: SpecEditHolder | null | undefined) => {
+    if (activeKey.current !== key) return;
+    const current = client.editAccess;
+    const next: SpecEditAccess = {
+      ...current,
+      holder: holder ?? null,
+      other_participants: current.mode === "edit" && holder
+        ? Math.max(0, holder.participants.length - 1)
+        : 0,
+    };
+    client.setEditAccess(next);
+    setEditAccess(next);
+    window.sessionStorage.setItem("spec2gds.spec.selection", JSON.stringify({ key, access: next }));
   }, [client]);
   const [catalogDocument, setCatalogDocument] = useState<{ key: string; revision: string } | null>(null);
   const [replacementTarget, setReplacementTarget] = useState<{ key: string; design: EntityRef; instanceName: string } | null>(null);
@@ -245,14 +266,28 @@ export default function App() {
   }, [client, loadView, persistAccess]);
 
   useEffect(() => {
+    if (!snapshot || !editAccess.holder?.expires_at) return;
+    setClockMs(Date.now());
+    const timer = window.setInterval(() => setClockMs(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [snapshot?.owner_document_key, editAccess.holder?.expires_at]);
+
+  useEffect(() => {
     if (!snapshot || editAccess.mode !== "edit") return;
     const key = snapshot.owner_document_key;
     const renew = () => void client.editAccessAction("renew").then(access => {
       if (activeKey.current === key) persistAccess(key, access);
-    }).catch(() => {
-      if (activeKey.current === key && (client.editAccess.expires_at || 0) * 1000 <= Date.now()) {
-        persistAccess(key, { mode: "read_only" });
-        setError("Edit access expired. Your draft is preserved. Resume editing or create a copy.");
+    }).catch(caught => {
+      if (activeKey.current !== key) return;
+      if (caught instanceof SpecEditorHttpError && caught.status === 423) {
+        const detail = record(caught.detail);
+        persistAccess(key, { mode: "read_only", holder: (detail.holder as SpecEditHolder | null | undefined) ?? null });
+        setError("Edit access expired. Your draft is preserved. Resume editing, take over editing, or create a copy.");
+        return;
+      }
+      if ((client.editAccess.expires_at || 0) * 1000 <= Date.now()) {
+        persistAccess(key, { mode: "read_only", holder: client.editAccess.holder ?? null });
+        setError("Edit access expired. Your draft is preserved. Resume editing, take over editing, or create a copy.");
       }
     });
     const timer = window.setInterval(renew, 30_000);
@@ -261,7 +296,7 @@ export default function App() {
     document.addEventListener("visibilitychange", resume);
     window.addEventListener("pagehide", release);
     return () => { window.clearInterval(timer); document.removeEventListener("visibilitychange", resume); window.removeEventListener("pagehide", release); };
-  }, [client, snapshot?.owner_document_key, editAccess.mode, persistAccess]);
+  }, [client, snapshot?.owner_document_key, editAccess.mode, editAccess.context_id, persistAccess]);
   useEffect(() => { if (snapshot?.source_path) setPath(snapshot.source_path); }, [snapshot?.source_path]);
 
   const editingChanged = useCallback((value: boolean) => {
@@ -453,10 +488,28 @@ export default function App() {
       }
     };
     source.addEventListener("source.changed", onChange as EventListener);
-    source.addEventListener("edit-access.ended", () => {
+    source.addEventListener("edit-access.ended", event => {
       if (activeKey.current !== key) return;
-      persistAccess(key, { mode: "read_only" });
-      setError("This Spec’s editing session ended. Your draft is preserved. Resume editing to request new access.");
+      let payload: Partial<SpecEditAccess> = {};
+      try { payload = JSON.parse((event as MessageEvent<string>).data) as Partial<SpecEditAccess>; } catch { /* Fall back to generic ended state. */ }
+      persistAccess(key, {
+        mode: "read_only",
+        holder: payload.holder ?? null,
+        ended_reason: payload.ended_reason,
+        ended_by_label: payload.ended_by_label,
+      });
+      if (payload.ended_reason === "taken_over") {
+        setError(`Editing was taken over by ${payload.ended_by_label || "another editor"}. Your draft is preserved.`);
+      } else {
+        setError("This Spec’s editing session ended. Your draft is preserved. Resume editing to request new access.");
+      }
+    });
+    source.addEventListener("edit-access.changed", event => {
+      if (activeKey.current !== key) return;
+      try {
+        const payload = JSON.parse((event as MessageEvent<string>).data) as { holder?: SpecEditHolder | null };
+        updateAccessHolder(key, payload.holder ?? null);
+      } catch { /* Ignore malformed event payload and wait for next authoritative refresh. */ }
     });
     source.addEventListener("source.resync", onChange as EventListener);
     source.addEventListener("assistant.submission.changed", schedule);
@@ -464,7 +517,62 @@ export default function App() {
     source.onopen = () => { setSyncState(editing.current ? "Editing draft" : "Synchronizing"); schedule(); };
     source.onerror = () => setSyncState("Disconnected · reconnecting");
     return () => { source.close(); if (timer) clearTimeout(timer); };
-  }, [client, loadView, snapshot?.owner_document_key, documentEpoch.current]);
+  }, [client, loadView, snapshot?.owner_document_key, editAccess.context_id, updateAccessHolder, persistAccess, documentEpoch.current]);
+
+  const releaseEditing = async (endAll = false) => {
+    if (!snapshot || accessBusy) return;
+    if (editing.current) {
+      setError("Save or cancel your draft before releasing edit access.");
+      return;
+    }
+    const key = snapshot.owner_document_key;
+    setAccessBusy(true);
+    setError("");
+    try {
+      const next = await client.editAccessAction(endAll ? "end-session" : "release");
+      if (activeKey.current !== key) return;
+      persistAccess(key, next);
+      setNotice(
+        endAll
+          ? "Editing session ended for all linked apps."
+          : next.holder
+            ? `Released this tab’s edit access. Still held by ${formatSpecEditParticipants(next.holder)}.`
+            : "Edit access released.",
+      );
+      await loadView();
+    } catch (caught) {
+      if (activeKey.current === key) setError(caught instanceof Error ? caught.message : String(caught));
+    } finally {
+      setAccessBusy(false);
+    }
+  };
+
+  const confirmTakeover = async () => {
+    if (!snapshot || !takeoverDialog || accessBusy) return;
+    const key = snapshot.owner_document_key;
+    const expectedFence = takeoverDialog.context_fence;
+    setAccessBusy(true);
+    setError("");
+    try {
+      const next = await client.editAccessAction("takeover", { expected_context_fence: expectedFence });
+      if (activeKey.current !== key) return;
+      persistAccess(key, next);
+      setTakeoverDialog(null);
+      setNotice("Editing taken over. You now hold exclusive edit access.");
+      await loadView();
+    } catch (caught) {
+      if (activeKey.current !== key) return;
+      if (caught instanceof SpecEditorHttpError && caught.status === 409) {
+        const detail = record(caught.detail);
+        const freshHolder = (detail.holder as SpecEditHolder | null | undefined) ?? null;
+        persistAccess(key, { mode: "read_only", holder: freshHolder });
+        setTakeoverDialog(null);
+      }
+      setError(caught instanceof Error ? caught.message : String(caught));
+    } finally {
+      setAccessBusy(false);
+    }
+  };
 
   const executeAction = async (ref: EntityRef, action: EntityAction) => {
     const key = snapshot?.owner_document_key;
@@ -950,14 +1058,60 @@ export default function App() {
       {copiedLink && <div className="app-notice"><a href={copiedLink} target="_blank" rel="noopener noreferrer">Open the saved copy</a></div>}
       {copyDialog && <PathDialog error={error} onClearError={() => setError("")} initialTitle={`${snapshot?.narrative.title || "Spec"} copy`} restoreFocusId="spec-create-copy-trigger" initialPath={path.replace(/\.spec$/i, "-copy.spec")} loading={loading} mode="copy" onSuggest={copySuggestion} onBrowseDirectories={directory => client.browseDirectories(directory)} onCreateDirectory={(parent, name) => client.createDirectory(parent, name)} onClose={() => { setError(""); setCopyDialog(false); }} onSubmit={copyDocument} />}
       {snapshot && !canEdit && <div className="app-refresh-notice" role="status">
-        <span>This Spec is read-only. Create a copy to edit independently.</span>
-        <button id="spec-create-copy-trigger" type="button" onClick={() => { setError(""); setCopyDialog(true); }}>Create Copy…</button>
-        <button type="button" onClick={() => void client.editAccessAction("acquire").then(access => { persistAccess(snapshot.owner_document_key, access); if (access.mode === "read_only") setError("This Spec is still in use. Create a copy to edit it."); else { setError(""); void loadView(); } }).catch(caught => setError(String(caught)))}>Resume editing</button>
+        <span>
+          {editAccess.holder
+            ? <>This Spec is read-only. Held by <strong>{formatSpecEditParticipants(editAccess.holder)}</strong> ({formatSpecEditCountdown(editAccess.holder.expires_at, clockMs)}). This Spec is still in use.{editAccess.ended_reason === "taken_over" ? ` Previous session was taken over by ${editAccess.ended_by_label || "another editor"}.` : ""}</>
+            : <>This Spec is read-only. No active editor — select Resume editing to edit, or create a copy.{editAccess.ended_reason === "taken_over" ? ` Previous session was taken over by ${editAccess.ended_by_label || "another editor"}.` : ""}</>}
+        </span>
+        <div className="app-refresh-notice__actions">
+          <button disabled={accessBusy} type="button" onClick={() => {
+            setAccessBusy(true);
+            void client.editAccessAction("acquire").then(access => {
+              persistAccess(snapshot.owner_document_key, access);
+              if (access.mode === "read_only") {
+                setError(
+                  access.holder
+                    ? `This Spec is still in use by ${formatSpecEditParticipants(access.holder)}. Take over editing or create a copy.`
+                    : "This Spec is still in use. Create a copy to edit it.",
+                );
+              } else {
+                setError("");
+                void loadView();
+              }
+            }).catch(caught => setError(String(caught))).finally(() => setAccessBusy(false));
+          }}>Resume editing</button>
+          {editAccess.holder?.context_fence && <button disabled={accessBusy} type="button" onClick={() => { setError(""); setTakeoverDialog(editAccess.holder ?? null); }}>Take over editing</button>}
+          <button id="spec-create-copy-trigger" type="button" onClick={() => { setError(""); setCopyDialog(true); }}>Create Copy…</button>
+        </div>
+      </div>}
+      {takeoverDialog && <div className="spec-dialog-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget && !accessBusy) setTakeoverDialog(null); }}>
+        <div aria-labelledby="takeover-dialog-title" aria-modal="true" className="spec-confirm-dialog" role="dialog">
+          <h2 id="takeover-dialog-title">Take over editing?</h2>
+          <p>Currently held by <strong>{formatSpecEditParticipants(takeoverDialog)}</strong> ({formatSpecEditCountdown(takeoverDialog.expires_at, clockMs)}).</p>
+          <p>Taking over ends that editing session immediately. Unsaved drafts in other tabs or apps are preserved there, but cannot be saved with the old access.</p>
+          <div className="spec-confirm-dialog__actions">
+            <button disabled={accessBusy} type="button" onClick={() => setTakeoverDialog(null)}>Cancel</button>
+            <button disabled={accessBusy} type="button" onClick={() => void confirmTakeover()}>{accessBusy ? "Taking over…" : "Take over editing"}</button>
+          </div>
+        </div>
       </div>}
       {notification && <NotificationToast key={notification.id} message={notification.message} onDismiss={() => setNotice("")}
         onDetails={notification.details ? () => { setSelectedReport(notification.target ?? null); setView(notification.details!); setNotice(""); } : undefined} />}
       {snapshot && <div className="spec-status-bar" aria-label="Spec status">
         <span role="status">{syncState}</span>
+        {canEdit && <div className="spec-status-bar__access">
+          <span>
+            Editing
+            {editAccess.holder?.participants && editAccess.holder.participants.length > 1
+              ? ` · Session: ${formatSpecEditParticipants(editAccess.holder)}`
+              : ""}
+            {editAccess.holder?.expires_at ? ` · ${formatSpecEditCountdown(editAccess.holder.expires_at, clockMs)}` : ""}
+          </span>
+          <button disabled={accessBusy} type="button" onClick={() => void releaseEditing(false)}>Release editing</button>
+          {(editAccess.other_participants ?? 0) > 0 && (
+            <button disabled={accessBusy} type="button" onClick={() => void releaseEditing(true)}>End session for all apps</button>
+          )}
+        </div>}
       </div>}
       {externalChange && (
         <div className="app-refresh-notice" role="status">

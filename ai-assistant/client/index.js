@@ -26,11 +26,12 @@ window.__ModuleLoader__.load({ id: "@spec2gds/harness-web", factory: (require) =
     .s2g-brand{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:700;letter-spacing:normal;white-space:nowrap;color:var(--text-primary,#171717)}
     .s2g-mark{display:grid;place-items:center;width:28px;height:28px;border-radius:8px;background:${PRODUCT_ACCENT};color:white;font:700 12px/1 system-ui}
     .s2g-hero-mark{display:inline-grid;place-items:center;border-radius:9px;background:${PRODUCT_ACCENT};color:#fff;font:700 12px/1 system-ui;letter-spacing:-.02em;flex:none}
-    .s2g-source-chip{display:inline-flex;align-items:center;gap:6px;max-width:min(360px,55vw);min-height:24px;padding:0 10px;border:1px solid var(--dsw-alias-border-l3,color-mix(in srgb,currentColor 16%,transparent));border-radius:999px;background:var(--dsw-alias-bg-layer-2,color-mix(in srgb,currentColor 5%,transparent));color:var(--dsw-alias-label-secondary,var(--text-secondary,#52615e));font:500 12px/1 system-ui;white-space:nowrap}
+    .s2g-source-chip{display:inline-flex;align-items:center;gap:6px;max-width:min(620px,72vw);min-height:24px;padding:0 10px;border:1px solid var(--dsw-alias-border-l3,color-mix(in srgb,currentColor 16%,transparent));border-radius:999px;background:var(--dsw-alias-bg-layer-2,color-mix(in srgb,currentColor 5%,transparent));color:var(--dsw-alias-label-secondary,var(--text-secondary,#52615e));font:500 12px/1 system-ui;white-space:nowrap}
     .s2g-source-chip__label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
     .s2g-source-chip--readonly{border-color:color-mix(in srgb,#d97706 45%,transparent);background:color-mix(in srgb,#d97706 10%,transparent);color:var(--dsw-alias-label-primary,inherit)}
     .s2g-source-chip__status{font-size:11px;font-weight:600;color:#d97706;flex:none}
     .s2g-source-chip__action{flex:none;padding:2px 8px;border:1px solid ${PRODUCT_ACCENT};border-radius:999px;background:${PRODUCT_ACCENT};color:#fff;font:500 11px/1.2 system-ui;cursor:pointer}
+    .s2g-source-chip__action--secondary{background:transparent;color:var(--dsw-alias-label-primary,inherit);border-color:var(--dsw-alias-border-l3,color-mix(in srgb,currentColor 30%,transparent))}
     .s2g-source-chip__action:disabled{opacity:.6;cursor:wait}
     .s2g-source-chip__error{flex:none;color:#b42318;font-size:11px}
     .s2g-review{margin:6px 0;padding:12px;border:1px solid color-mix(in srgb,#176b5b 28%,transparent);border-radius:10px;background:color-mix(in srgb,#176b5b 5%,transparent);font:13px/1.45 system-ui}
@@ -922,27 +923,55 @@ window.__ModuleLoader__.load({ id: "@spec2gds/harness-web", factory: (require) =
       }
     };
   }
-  async function resumeSpecEditing(sessionId) {
+  function formatHolderSummary(holder) {
+    if (!holder || !Array.isArray(holder.participants) || !holder.participants.length) return "";
+    const labels = [...new Set(holder.participants.map(item => String(item.label || "").trim()).filter(Boolean))];
+    return labels.join(", ");
+  }
+  function formatCountdown(expiresAt, nowMs = Date.now()) {
+    if (typeof expiresAt !== "number" || !Number.isFinite(expiresAt)) return "";
+    const remaining = Math.max(0, Math.ceil((expiresAt * 1000 - nowMs) / 1000));
+    if (remaining <= 0) return "expiring now";
+    const minutes = Math.floor(remaining / 60);
+    const seconds = remaining % 60;
+    return minutes > 0 ? `${minutes}m ${String(seconds).padStart(2, "0")}s` : `${seconds}s`;
+  }
+  async function sendSpecAccessAction(sessionId, payload) {
     const entry = getBoundSourceEntry(sessionId);
     updateBoundSourceState(entry, { busy: true, error: "" });
     try {
-      const result = await api(`/bindings/${encodeURIComponent(sessionId)}/edit-access`, {});
+      const result = await api(`/bindings/${encodeURIComponent(sessionId)}/edit-access`, payload);
       if (boundSourceEntries.get(sessionId) !== entry) return;
       const access = result.edit_access;
       const previous = entry.state.source;
       if (previous) updateBoundSourceState(entry, { source: { ...previous, editAccess: access } });
       emitEditAccess(sessionId, access?.mode);
-      if (access?.mode !== "edit") {
-        window.alert(SPEC_IN_USE_MESSAGE);
+      if ((payload.action || "acquire") === "acquire" && access?.mode !== "edit") {
+        const holder = formatHolderSummary(access?.holder);
+        if (holder) updateBoundSourceState(entry, { error: `Held by ${holder}` });
+        else window.alert(SPEC_IN_USE_MESSAGE);
       }
     } catch (caught) {
       if (boundSourceEntries.get(sessionId) !== entry) return;
-      updateBoundSourceState(entry, { error: readableError(caught, "Unable to resume editing.") });
+      updateBoundSourceState(entry, { error: readableError(caught, "Unable to update edit access.") });
     } finally {
       if (boundSourceEntries.get(sessionId) === entry) {
         updateBoundSourceState(entry, { busy: false });
       }
     }
+  }
+  function resumeSpecEditing(sessionId) {
+    return sendSpecAccessAction(sessionId, { action: "acquire" });
+  }
+  function releaseSpecEditing(sessionId) {
+    return sendSpecAccessAction(sessionId, { action: "release" });
+  }
+  function takeoverSpecEditing(sessionId, holder) {
+    const who = formatHolderSummary(holder) || "another editor";
+    const left = formatCountdown(holder?.expires_at);
+    const msg = `Take over editing from ${who}${left ? ` (${left} left)` : ""}? That session will lose save permission; drafts there are preserved.`;
+    if (typeof window.confirm === "function" && !window.confirm(msg)) return;
+    return sendSpecAccessAction(sessionId, { action: "takeover", expected_context_fence: holder?.context_fence || null });
   }
   function SourceIndicator({ sessionId, onSourceNamed }) {
     const [state, setState] = React.useState(() => getBoundSourceEntry(sessionId).state);
@@ -956,21 +985,47 @@ window.__ModuleLoader__.load({ id: "@spec2gds/harness-web", factory: (require) =
     if (!source) return null;
     const domainLabel = source.domain === "spec" ? "Spec" : source.domain === "circuit" ? "Circuit" : "Source";
     const sourceLabel = source.sourceName || "Selected document";
-    const readOnly = source.domain === "spec" && source.editAccess?.mode === "read_only";
-    const title = `${domainLabel}: ${sourceLabel}${readOnly ? ` · ${READ_ONLY_NOTICE}` : ""}`;
+    const mode = source.editAccess?.mode;
+    const isSpec = source.domain === "spec";
+    const readOnly = isSpec && mode === "read_only";
+    const editable = isSpec && mode === "edit";
+    const holder = source.editAccess?.holder || null;
+    const holderText = formatHolderSummary(holder);
+    const countdown = formatCountdown(holder?.expires_at);
+    const endedBy = source.editAccess?.ended_reason === "taken_over"
+      ? `Taken over by ${source.editAccess?.ended_by_label || "another editor"}`
+      : "";
+    const statusText = readOnly
+      ? holderText
+        ? `Read-only · ${holderText}${countdown ? ` (${countdown})` : ""}`
+        : endedBy || "Read-only"
+      : "";
+    const title = `${domainLabel}: ${sourceLabel}${readOnly ? ` · ${statusText || READ_ONLY_NOTICE}` : editable && countdown ? ` · Editing (${countdown} left)` : ""}`;
     return h("div", {
       className: `s2g-source-chip${readOnly ? " s2g-source-chip--readonly" : ""}`,
-      "data-s2g-source-mode": source.editAccess?.mode || "unknown",
+      "data-s2g-source-mode": mode || "unknown",
       title,
     },
     h("span", { className: "s2g-source-chip__label" }, `${domainLabel} · ${sourceLabel}`),
-    readOnly ? h("span", { className: "s2g-source-chip__status" }, "Read-only") : null,
+    readOnly ? h("span", { className: "s2g-source-chip__status" }, statusText) : null,
+    editable ? h("button", {
+      type: "button",
+      className: "s2g-source-chip__action s2g-source-chip__action--secondary",
+      disabled: state.busy,
+      onClick: () => void releaseSpecEditing(sessionId),
+    }, "Release editing") : null,
     readOnly ? h("button", {
       type: "button",
       className: "s2g-source-chip__action",
       disabled: state.busy,
       onClick: () => void resumeSpecEditing(sessionId),
     }, "Resume editing") : null,
+    readOnly && holder?.context_fence ? h("button", {
+      type: "button",
+      className: "s2g-source-chip__action s2g-source-chip__action--secondary",
+      disabled: state.busy,
+      onClick: () => void takeoverSpecEditing(sessionId, holder),
+    }, "Take over editing") : null,
     state.error ? h("span", { className: "s2g-source-chip__error", role: "alert" }, state.error) : null);
   }
 

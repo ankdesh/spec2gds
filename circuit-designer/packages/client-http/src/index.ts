@@ -175,8 +175,43 @@ export class HttpCircuitDesignerBackend implements CircuitDesignerBackend {
     }) as CircuitSourceSyncResponse;
   }
 
-  async sourceAccess(documentId: string): Promise<{ mode: string }> {
-    return await this.sendJson(`${this.documentUrl(documentId)}/source/renew`, "POST", {}) as { mode: string };
+  async sourceStatus(documentId: string): Promise<import("@spec2gds/circuit-core").SourceEditAccessStatus> {
+    return await this.sendJson(`${this.documentUrl(documentId)}/source/status`, "POST", {}) as import("@spec2gds/circuit-core").SourceEditAccessStatus;
+  }
+
+  async sourceAccess(documentId: string): Promise<import("@spec2gds/circuit-core").SourceEditAccessStatus> {
+    return await this.sendJson(`${this.documentUrl(documentId)}/source/renew`, "POST", {}) as import("@spec2gds/circuit-core").SourceEditAccessStatus;
+  }
+
+  async releaseSourceAccess(documentId: string): Promise<{
+    accepted: boolean;
+    edit_access: import("@spec2gds/circuit-core").SourceEditAccessStatus;
+    binding: CircuitSourceBindingV1;
+  }> {
+    return await this.sendJson(`${this.documentUrl(documentId)}/source/release`, "POST", {}) as {
+      accepted: boolean;
+      edit_access: import("@spec2gds/circuit-core").SourceEditAccessStatus;
+      binding: CircuitSourceBindingV1;
+    };
+  }
+
+  async takeoverSourceAccess(
+    documentId: string,
+    expectedContextFence?: string | null,
+  ): Promise<{
+    accepted: boolean;
+    edit_access: import("@spec2gds/circuit-core").SourceEditAccessStatus;
+    binding: CircuitSourceBindingV1;
+    snapshot: CircuitSnapshot;
+  }> {
+    return await this.sendJson(`${this.documentUrl(documentId)}/source/takeover`, "POST", {
+      expected_context_fence: expectedContextFence ?? null,
+    }) as {
+      accepted: boolean;
+      edit_access: import("@spec2gds/circuit-core").SourceEditAccessStatus;
+      binding: CircuitSourceBindingV1;
+      snapshot: CircuitSnapshot;
+    };
   }
 
   async reloadSource(documentId: string): Promise<CircuitSourceSyncResponse> {

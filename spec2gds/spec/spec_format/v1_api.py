@@ -163,6 +163,9 @@ class OpenDocumentRequest(pydantic.BaseModel):
     sidecar_root: str | None = None
     context_id: str | None = None
     participant_id: str | None = None
+    expected_owner_document_key: str | None = None
+    participant_kind: str | None = None
+    participant_label: str | None = None
 
 
 class CreateDocumentRequest(pydantic.BaseModel):
@@ -187,6 +190,9 @@ class CopyDocumentRequest(pydantic.BaseModel):
 class EditAccessRequest(pydantic.BaseModel):
     context_id: str | None = None
     participant_id: str | None = None
+    participant_kind: str | None = None
+    participant_label: str | None = None
+    expected_context_fence: str | None = None
 
 
 class CreateDirectoryRequest(pydantic.BaseModel):
@@ -512,7 +518,16 @@ def create_app(require_designer_approval: bool | None = None, *, require_human_a
 
     @app.exception_handler(EditAccessError)
     async def edit_access_error(_request: typing.Any, exc: EditAccessError) -> typing.Any:
-        return fastapi.responses.JSONResponse(status_code=423, content={"detail": {"code": "EDIT_ACCESS_REQUIRED", "message": str(exc)}})
+        status_code = 409 if exc.conflict else 423
+        detail: dict[str, typing.Any] = {
+            "code": "EDIT_ACCESS_CONFLICT" if exc.conflict else "EDIT_ACCESS_REQUIRED",
+            "message": str(exc),
+        }
+        if exc.holder is not None:
+            detail["holder"] = exc.holder
+        elif exc.conflict:
+            detail["holder"] = None
+        return fastapi.responses.JSONResponse(status_code=status_code, content={"detail": detail})
 
     @app.exception_handler(SpecDiskConflict)
     async def disk_conflict_handler(_request: typing.Any, exc: SpecDiskConflict) -> typing.Any:
@@ -568,11 +583,16 @@ def create_app(require_designer_approval: bool | None = None, *, require_human_a
         token = _request_context.set({"key": values.get("owner_document_key"),
             "context_id": request.headers.get("x-spec-edit-context") or values.get("edit_context_id"),
             "participant_id": request.headers.get("x-spec-participant") or values.get("edit_participant_id"),
+            "participant_kind": request.headers.get("x-spec-participant-kind"),
+            "participant_label": request.headers.get("x-spec-participant-label"),
             "write": request.method not in {"GET", "HEAD", "OPTIONS"}
             and request.url.path not in {
                 "/circuit-designer/source/child-design",
                 "/circuit-designer/source/instance-implementation",
                 "/circuit-designer/source/systemverilog",
+                "/circuit-designer/source/status",
+                "/circuit-designer/source/release",
+                "/circuit-designer/source/takeover",
             }
             and not request.url.path.endswith(("/preview", "/preconditions", "/verify", "/launch", "/launch/document", "/resolve"))
             and not request.url.path.startswith("/documents/edit-access")})
@@ -905,24 +925,59 @@ def create_app(require_designer_approval: bool | None = None, *, require_human_a
     @app.post("/documents/edit-access/{action}")
     def document_edit_access(action: str, request: EditAccessRequest, owner_document_key: str) -> dict:
         session = bound_session(owner_document_key)
+        ctx = _request_context.get()
+        kind = request.participant_kind or ctx.get("participant_kind")
+        label = request.participant_label or ctx.get("participant_label")
+        if action == "status":
+            return access.status(session.service_document_key, request.context_id, request.participant_id)
         if action == "acquire":
-            return access.acquire(session.service_document_key, request.context_id, request.participant_id)
+            return access.acquire(
+                session.service_document_key,
+                request.context_id,
+                request.participant_id,
+                participant_kind=kind or "spec_editor",
+                participant_label=label or "Spec Editor",
+            )
+        if action == "takeover":
+            return access.takeover(
+                session.service_document_key,
+                request.expected_context_fence,
+                participant_id=request.participant_id,
+                participant_kind=kind or "spec_editor",
+                participant_label=label or "Spec Editor",
+            )
         if not request.context_id or not request.participant_id:
             raise EditAccessError("An edit context and participant are required.")
         if action == "renew":
-            return access.renew(session.service_document_key, request.context_id, request.participant_id)
+            return access.renew(
+                session.service_document_key,
+                request.context_id,
+                request.participant_id,
+                participant_kind=kind,
+                participant_label=label,
+            )
         if action == "release":
-            access.release(session.service_document_key, request.context_id, request.participant_id)
-            return {"mode": "read_only"}
+            return access.release(session.service_document_key, request.context_id, request.participant_id)
         if action == "end-session":
-            access.end_session(session.service_document_key, request.context_id, request.participant_id)
-            return {"mode": "read_only"}
+            return access.end_session(
+                session.service_document_key,
+                request.context_id,
+                request.participant_id,
+                ended_by_label=label,
+            )
         raise fastapi.HTTPException(status_code=404, detail="Unknown edit-access action.")
 
     def created_snapshot(session: V1Session, request_id: str | None) -> dict:
         receipt = bindings.creation_receipt(request_id) if request_id else None
         previous = json.loads(receipt["edit_access_json"]) if receipt and receipt.get("edit_access_json") else {}
-        grant = access.acquire(session.service_document_key, previous.get("context_id"), previous.get("participant_id"))
+        ctx = _request_context.get()
+        grant = access.acquire(
+            session.service_document_key,
+            previous.get("context_id"),
+            previous.get("participant_id"),
+            participant_kind=ctx.get("participant_kind") or "spec_editor",
+            participant_label=ctx.get("participant_label") or "Spec Editor",
+        )
         if request_id and grant["mode"] == "edit":
             bindings.remember_creation_access(request_id, grant)
         return {**access_snapshot(session), "edit_access": grant}
@@ -960,7 +1015,19 @@ def create_app(require_designer_approval: bool | None = None, *, require_human_a
     def open_document(request: OpenDocumentRequest) -> dict[str, typing.Any]:
         try:
             session = load_file(request.path, request.sidecar_root)
-            grant = access.acquire(session.service_document_key, request.context_id or _request_context.get().get("context_id"), request.participant_id or _request_context.get().get("participant_id"))
+            ctx = _request_context.get()
+            # Only reuse a supplied edit context when reopening the exact same Spec (never leak across files).
+            same_document = (
+                request.expected_owner_document_key is None
+                or session.service_document_key == request.expected_owner_document_key
+            )
+            grant = access.acquire(
+                session.service_document_key,
+                (request.context_id or ctx.get("context_id")) if same_document else None,
+                (request.participant_id or ctx.get("participant_id")) if same_document else None,
+                participant_kind=request.participant_kind or ctx.get("participant_kind") or "spec_editor",
+                participant_label=request.participant_label or ctx.get("participant_label") or "Spec Editor",
+            )
             session.edit_access = access
             if grant["mode"] == "edit":
                 from .naming import normalize_package_names, readable_name
@@ -1263,7 +1330,18 @@ def create_app(require_designer_approval: bool | None = None, *, require_human_a
             binding_id = f"source_{uuid4().hex}"
             current_context = _request_context.get()
             permitted = access.status(session.service_document_key, current_context.get("context_id"), current_context.get("participant_id"))["mode"] == "edit"
-            participation = access.acquire(session.service_document_key, current_context.get("context_id"), "circuit:" + launched.document_id) if permitted else {"mode": "read_only"}
+            circuit_label = f"Circuit Designer · {projection.document['label']}"
+            participation = (
+                access.acquire(
+                    session.service_document_key,
+                    current_context.get("context_id"),
+                    "circuit:" + launched.document_id,
+                    participant_kind="circuit_designer",
+                    participant_label=circuit_label,
+                )
+                if permitted
+                else {"mode": "read_only", "holder": access.holder(session.service_document_key)}
+            )
             has_fsm = "fsm" in projection.document
             writable = (projection.editable_design_id is not None or has_fsm) and permitted
             can_create = permitted and projection.source_entity_kind == "component" and projection.editable_design_id is None and not has_fsm
@@ -1434,14 +1512,105 @@ def create_app(require_designer_approval: bool | None = None, *, require_human_a
         )
         return {"document_id": launched["document_id"]}
 
+    @app.post("/circuit-designer/source/status")
+    def circuit_source_status(authorization: str | None = fastapi.Header(default=None)) -> dict[str, typing.Any]:
+        record = circuit_source_record(authorization)
+        session = circuit_source_session(record)
+        participant = record.get("edit_access", {})
+        status = access.status(session.service_document_key, participant.get("context_id"), participant.get("participant_id"))
+        # Never leak raw Spec context or participant tokens back through the Circuit callback response.
+        return {key: value for key, value in status.items() if key not in {"context_id", "participant_id"}}
+
+    @app.post("/circuit-designer/source/release")
+    def release_circuit_source(authorization: str | None = fastapi.Header(default=None)) -> dict[str, typing.Any]:
+        record = circuit_source_record(authorization)
+        session = circuit_source_session(record)
+        with session.lock:
+            participant = record.get("edit_access", {})
+            if participant.get("context_id") and participant.get("participant_id"):
+                released = access.release(session.service_document_key, participant["context_id"], participant["participant_id"])
+            else:
+                released = {"mode": "read_only", "holder": access.holder(session.service_document_key)}
+            record["edit_access"] = {"mode": "read_only"}
+            projection = circuit_source_projection(record)
+            record["binding"].update(
+                writable=False,
+                capabilities=[],
+                message=(
+                    "This Component has no internal Design. Its interface preview is read-only."
+                    if projection.editable_design_id is None and "fsm" not in projection.document
+                    else "Edit access released. Select Resume editing or Take over editing to continue."
+                ),
+            )
+            public_access = {key: value for key, value in released.items() if key not in {"context_id", "participant_id"}}
+            return {
+                "accepted": True,
+                "mode": "read_only",
+                "edit_access": public_access,
+                "binding": record["binding"],
+            }
+
+    @app.post("/circuit-designer/source/takeover")
+    def takeover_circuit_source(
+        request: EditAccessRequest,
+        authorization: str | None = fastapi.Header(default=None),
+    ) -> dict[str, typing.Any]:
+        record = circuit_source_record(authorization)
+        session = circuit_source_session(record)
+        with session.lock:
+            label = f"Circuit Designer · {record.get('projection_label') or record['binding'].get('source_entity_name') or record['entity_id']}"
+            grant = access.takeover(
+                session.service_document_key,
+                request.expected_context_fence,
+                participant_id="circuit:" + record["session_document_id"],
+                participant_kind="circuit_designer",
+                participant_label=label,
+            )
+            record["edit_access"] = grant
+            projection = circuit_source_projection(record)
+            has_fsm = "fsm" in projection.document
+            writable = projection.editable_design_id is not None or has_fsm
+            can_create = projection.source_entity_kind == "component" and projection.editable_design_id is None and not has_fsm
+            record["binding"].pop("enclosing_component", None)
+            record["binding"].update(circuit_container_metadata(session.revision, projection))
+            record["binding"].update(
+                writable=writable,
+                editable_design_id=projection.editable_design_id,
+                capabilities=(
+                    list(_WRITABLE_DESIGN_CAPABILITIES)
+                    if writable and not has_fsm
+                    else ["fsm"] if writable
+                    else ["create-internal-design", "create-fsm"] if can_create
+                    else []
+                ),
+                base_source_revision_hash=session.revision.source_revision_hash,
+            )
+            if not projection.editable_design_id:
+                record["binding"].pop("editable_design_id", None)
+            record["binding"].update(fsm_binding_updates(projection, True))
+            if can_create:
+                record["binding"]["message"] = "Select Create FSM or Create circuit topology to start."
+            elif writable:
+                record["binding"].pop("message", None)
+            public_access = {key: value for key, value in grant.items() if key not in {"context_id", "participant_id"}}
+            return {
+                "accepted": True,
+                "source_revision_hash": session.revision.source_revision_hash,
+                "edit_access": public_access,
+                "document": projection.document,
+                "binding": record["binding"],
+                "diagnostics": [],
+            }
+
     @app.post("/circuit-designer/source/renew")
     def renew_circuit_source(authorization: str | None = fastapi.Header(default=None)) -> dict:
         record = circuit_source_record(authorization)
         session = circuit_source_session(record)
         participant = record.get("edit_access", {})
         if participant.get("mode") != "edit":
-            return {"mode": "read_only"}
-        return access.renew(session.service_document_key, participant["context_id"], participant["participant_id"])
+            return {"mode": "read_only", "holder": access.holder(session.service_document_key)}
+        renewed = access.renew(session.service_document_key, participant["context_id"], participant["participant_id"])
+        return {key: value for key, value in renewed.items() if key not in {"context_id", "participant_id"}}
 
     def sync_failure(code: str, message: str, revision_hash: str | None = None) -> dict[str, typing.Any]:
         return {
@@ -1953,14 +2122,29 @@ def create_app(require_designer_approval: bool | None = None, *, require_human_a
             observed = max(0, requested)
             participation = dict(_request_context.get())
             ended_notified = False
+            last_access_sig: typing.Any = None
             # No event ID here: replay must not skip changes racing connection.
             yield f"event: source.resync\ndata: {json.dumps(_source_event(session, 'external', []))}\n\n"
             while True:
                 try:
                     current = bound_session(key)
-                    if participation.get("context_id") and not ended_notified and access.status(key, participation.get("context_id"), participation.get("participant_id"))["mode"] != "edit":
-                        yield 'event: edit-access.ended\ndata: {"mode":"read_only"}\n\n'
+                    access_status = access.status(key, participation.get("context_id"), participation.get("participant_id"))
+                    holder = access_status.get("holder")
+                    access_sig = (
+                        holder.get("context_fence") if isinstance(holder, dict) else None,
+                        tuple((item.get("kind"), item.get("label")) for item in (holder.get("participants", []) if isinstance(holder, dict) else [])),
+                    )
+                    if participation.get("context_id") and not ended_notified and access_status["mode"] != "edit":
+                        ended_payload = {
+                            key_name: value
+                            for key_name, value in access_status.items()
+                            if key_name not in {"context_id", "participant_id"}
+                        }
+                        yield f"event: edit-access.ended\ndata: {json.dumps(ended_payload)}\n\n"
                         ended_notified = True
+                    if last_access_sig is not None and access_sig != last_access_sig:
+                        yield f"event: edit-access.changed\ndata: {json.dumps({'holder': holder})}\n\n"
+                    last_access_sig = access_sig
                     latest = current.journal.observe(_source_event(current, "external", []))
                     if observed > latest:
                         observed = latest

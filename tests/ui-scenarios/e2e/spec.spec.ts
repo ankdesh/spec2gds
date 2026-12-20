@@ -1355,6 +1355,7 @@ for (const theme of ["clean", "obsidian"] as const) test(`@component-topology Cl
   try {
     await other.goto(`${stack.spec}/editor?owner_document_key=${saved.owner_document_key}`);
     await expect(other.locator(".app-refresh-notice")).toContainText("read-only");
+    await expect(other.locator(".app-refresh-notice")).toContainText("Spec Editor");
     if (await other.locator("html").getAttribute("data-theme") !== theme) await other.getByRole("button", { name: /Switch theme/ }).click();
     await other.getByRole("button", { name: "Resume editing", exact: true }).click();
     await expect(other.locator(".app-error")).toContainText("still in use");
@@ -1454,4 +1455,47 @@ test("authors and reopens a packed struct port", async ({ page, stack }) => {
   await stack.restart("spec");
   await openSpec(page, stack);
   await expect(component.locator(".spec-port-row")).toContainText("packet_t");
+});
+
+test("Release editing frees access live and Take over editing fences the previous tab", async ({ page, browser, stack }) => {
+  await stack.start("circuit"); await stack.start("circuit-ui");
+  await newSpec(page, stack);
+  const component = await addComponent(page, stack);
+  const saved = await stack.snapshot();
+  const otherContext = await browser.newContext();
+  const other = await otherContext.newPage();
+  const circuit = await otherContext.newPage();
+  try {
+    // Second Spec Editor browser sees who holds edit access and a countdown.
+    await other.goto(`${stack.spec}/editor?owner_document_key=${saved.owner_document_key}`);
+    await expect(other.locator(".app-refresh-notice")).toContainText("read-only");
+    await expect(other.locator(".app-refresh-notice")).toContainText("Spec Editor");
+    await expect(other.locator(".app-refresh-notice")).toContainText(/expires in/);
+
+    // Explicit Release editing in the first tab frees the Spec immediately (no 300 s wait).
+    await page.getByRole("button", { name: "Release editing", exact: true }).click();
+    await expect(page.locator(".app-refresh-notice")).toContainText("No active editor");
+    await expect(other.locator(".app-refresh-notice")).toContainText("No active editor", { timeout: 10_000 });
+    await other.getByRole("button", { name: "Resume editing", exact: true }).click();
+    await expect(other.locator(".app-refresh-notice")).toHaveCount(0);
+
+    // Leaf Component launched while the first tab is read-only must not falsely report a preserved draft.
+    const launched = await stack.json("/circuit-designer/launch", { entity_kind: "component", entity_id: saved.components[0].ref.entity_id });
+    await circuit.goto(launched.editor_url);
+    await expect(circuit.getByTestId("circuit-canvas")).toBeVisible();
+    await expect(circuit.locator(".notice")).not.toContainText("private draft is preserved");
+    await circuit.getByRole("button", { name: "Take over editing", exact: true }).click();
+    await circuit.getByRole("dialog").getByRole("button", { name: "Take over editing", exact: true }).click();
+    await expect(circuit.getByRole("button", { name: "Create circuit topology", exact: true })).toBeVisible({ timeout: 10_000 });
+
+    // First Spec Editor tab can take over from Circuit Designer and unlock Wire ports immediately.
+    await expect(page.locator(".app-refresh-notice")).toContainText("Circuit Designer", { timeout: 10_000 });
+    await page.getByRole("button", { name: "Take over editing", exact: true }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Take over editing", exact: true }).click();
+    await expect(page.locator(".app-refresh-notice")).toHaveCount(0);
+    await expect(component.getByRole("button", { name: "Options for Ports", exact: true })).toBeVisible();
+  } finally {
+    await circuit.close();
+    await otherContext.close();
+  }
 });

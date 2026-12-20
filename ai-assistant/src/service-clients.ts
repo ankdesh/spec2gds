@@ -60,13 +60,23 @@ export class ServiceClients {
     return `${binding.serviceUrl}${path}${query.size ? `?${query}` : ""}`;
   }
 
-  async editAccess(binding: SessionBinding, action: "acquire" | "renew" = "renew"): Promise<Record<string, unknown>> {
+  async editAccess(
+    binding: SessionBinding,
+    action: "acquire" | "status" | "renew" | "release" | "takeover" = "status",
+    extra?: { expectedContextFence?: string | null },
+  ): Promise<Record<string, unknown>> {
     if (binding.domain === "circuit") {
-      return this.request("POST", `${binding.serviceUrl}/documents/${encodeURIComponent(binding.documentId)}/source/renew`, {});
+      const route = action === "status" ? "status" : "renew";
+      return this.request("POST", `${binding.serviceUrl}/documents/${encodeURIComponent(binding.documentId)}/source/${route}`, {});
     }
     if (!binding.serviceDocumentKey) throw new ServiceError(409, "An exact Spec binding is required.");
+    const participantLabel = `AI Assistant · ${binding.sourceName || binding.title || binding.documentId}`;
     return this.request("POST", this.specUrl(binding, `/documents/edit-access/${action}`), {
-      context_id: binding.editContextId, participant_id: binding.editParticipantId || `assistant:${binding.sessionId}`,
+      context_id: binding.editContextId,
+      participant_id: binding.editParticipantId || `assistant:${binding.sessionId}`,
+      participant_kind: "assistant",
+      participant_label: participantLabel,
+      ...(extra && "expectedContextFence" in extra ? { expected_context_fence: extra.expectedContextFence ?? null } : {}),
     });
   }
 

@@ -304,7 +304,61 @@ export interface TransactionResult {
   }>;
 }
 
-export interface SpecEditAccess { mode: "edit" | "read_only"; context_id?: string; participant_id?: string; expires_at?: number }
+export type SpecEditParticipantKind =
+  | "spec_editor"
+  | "assistant"
+  | "circuit_designer"
+  | "activity"
+  | "unknown";
+
+export interface SpecEditParticipant {
+  kind: SpecEditParticipantKind;
+  label: string;
+  acquired_at: number;
+  last_seen_at: number;
+  expires_at: number;
+}
+
+export interface SpecEditHolder {
+  context_fence: string;
+  expires_at: number;
+  seconds_remaining: number;
+  participants: SpecEditParticipant[];
+}
+
+export interface SpecEditAccess {
+  mode: "edit" | "read_only";
+  context_id?: string;
+  participant_id?: string;
+  expires_at?: number;
+  holder?: SpecEditHolder | null;
+  other_participants?: number;
+  ended_reason?: string;
+  ended_by_label?: string;
+}
+
+export type SpecEditAccessAction =
+  | "acquire"
+  | "status"
+  | "renew"
+  | "release"
+  | "end-session"
+  | "takeover";
+
+export function formatSpecEditParticipants(holder?: SpecEditHolder | null): string {
+  if (!holder?.participants?.length) return "another editor";
+  const labels = Array.from(new Set(holder.participants.map(item => item.label.trim()).filter(Boolean)));
+  return labels.length ? labels.join(", ") : "another editor";
+}
+
+export function formatSpecEditCountdown(expiresAt?: number | null, nowMs = Date.now()): string {
+  if (typeof expiresAt !== "number" || !Number.isFinite(expiresAt)) return "";
+  const remaining = Math.max(0, Math.ceil((expiresAt * 1000 - nowMs) / 1000));
+  if (remaining <= 0) return "expiring now";
+  const minutes = Math.floor(remaining / 60);
+  const seconds = remaining % 60;
+  return minutes > 0 ? `expires in ${minutes}m ${seconds.toString().padStart(2, "0")}s` : `expires in ${seconds}s`;
+}
 
 export interface DocumentSnapshot {
   struct_catalogue?: StructCatalogue;
@@ -620,14 +674,15 @@ export class SpecEditorHttpClient {
     return this.request(this.documentPath(`/assistant/proposals/${encodeURIComponent(id)}/${decision}`), { method: "POST" });
   }
 
-  private async request<T>(path: string, init?: RequestInit): Promise<T> {
-    let options = init;
-    if (this.editAccess.context_id) {
-      const headers = new Headers(init?.headers);
+  private async request<T>(path: string, init?: RequestInit, includeAccessHeaders = true): Promise<T> {
+    const headers = new Headers(init?.headers);
+    headers.set("X-Spec-Participant-Kind", "spec_editor");
+    headers.set("X-Spec-Participant-Label", "Spec Editor");
+    if (includeAccessHeaders && this.editAccess.context_id) {
       headers.set("X-Spec-Edit-Context", this.editAccess.context_id);
       if (this.editAccess.participant_id) headers.set("X-Spec-Participant", this.editAccess.participant_id);
-      options = { ...init, headers };
     }
+    const options: RequestInit = { ...init, headers };
     const response = await fetch(`${this.baseUrl}${path}`, options);
     const contentType = response.headers.get("content-type") ?? "";
     const payload = contentType.includes("application/json") ? await response.json() : await response.text();
@@ -640,12 +695,30 @@ export class SpecEditorHttpClient {
     return payload as T;
   }
 
-  openDocument(path: string): Promise<DocumentSnapshot> {
-    return this.request("/documents/open", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ path, context_id: this.editAccess.context_id, participant_id: this.editAccess.participant_id }),
-    });
+  openDocument(path: string, options?: { resume?: boolean }): Promise<DocumentSnapshot> {
+    // Pass expected_owner_document_key so the Spec service reuses edit access ONLY
+    // when reopening the exact same Spec in this tab, never across different files.
+    const includeContext = options?.resume !== false && Boolean(this.serviceDocumentKey && this.editAccess.context_id);
+    return this.request(
+      "/documents/open",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          path,
+          participant_kind: "spec_editor",
+          participant_label: "Spec Editor",
+          ...(includeContext
+            ? {
+                expected_owner_document_key: this.serviceDocumentKey,
+                context_id: this.editAccess.context_id,
+                participant_id: this.editAccess.participant_id,
+              }
+            : {}),
+        }),
+      },
+      false,
+    );
   }
 
   createDocument(path: string, title: string, requestId?: string): Promise<DocumentSnapshot> {
@@ -653,13 +726,22 @@ export class SpecEditorHttpClient {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ path, title, ...(requestId ? { request_id: requestId } : {}) }),
-    });
+    }, false);
   }
 
-  editAccessAction(action: "acquire" | "renew" | "release" | "end-session"): Promise<SpecEditAccess> {
+  editAccessAction(
+    action: SpecEditAccessAction,
+    extra?: { expected_context_fence?: string | null },
+  ): Promise<SpecEditAccess> {
     return this.request(this.documentPath(`/documents/edit-access/${action}`), {
       method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ context_id: this.editAccess.context_id, participant_id: this.editAccess.participant_id }),
+      body: JSON.stringify({
+        context_id: this.editAccess.context_id,
+        participant_id: this.editAccess.participant_id,
+        participant_kind: "spec_editor",
+        participant_label: "Spec Editor",
+        ...(extra && "expected_context_fence" in extra ? { expected_context_fence: extra.expected_context_fence } : {}),
+      }),
     });
   }
 
