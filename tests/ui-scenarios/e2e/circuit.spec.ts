@@ -84,7 +84,7 @@ test("@component-topology child Design navigation opens the shared implementatio
   await expect(title("u_left")).toHaveAttribute("title", new RegExp(composite.display_name));
   await title("u_leaf").dblclick();
   await page.getByRole("dialog", { name: /Add an implementation/ }).getByRole("button", { name: "View Component interface" }).click();
-  await expect(circuitButton(page, "Create circuit topology")).toBeVisible();
+  await expect(circuitButton(page, "Add Circuit")).toBeVisible();
   await circuitButton(page, "Back to parent").click();
   await circuitButton(page, "Begin editing").click();
   await title("u_left").scrollIntoViewIfNeeded();
@@ -183,7 +183,7 @@ test("@component-topology opens a new nested Component only after its parent sav
   await node.dblclick();
   await saveAndOpen.click();
   const choice = page.getByRole("dialog", { name: /Add an implementation for Nested Probe/ });
-  await choice.getByRole("button", { name: "Create circuit topology" }).click();
+  await choice.getByRole("button", { name: "Add Circuit" }).click();
   const back = circuitButton(page, "Back to parent");
   await expect(back).toBeVisible();
   await expect(page.locator(".notice")).toContainText("Private internal Design opened");
@@ -215,14 +215,16 @@ test("@component-systemverilog saves one shared Component body and preserves rej
   await page.getByRole("menuitem", { name: "Open Component", exact: true }).click();
   await circuitButton(page, "Save to Spec and open").click();
   const choice = page.getByRole("dialog", { name: /Add an implementation for Shared RTL/ });
-  await choice.getByRole("button", { name: "Add SystemVerilog section" }).click();
+  await choice.getByRole("button", { name: "Add SV" }).click();
   const body = page.getByLabel("SystemVerilog module body", { exact: true });
   const save = circuitButton(page, "Save to Spec");
-  await expect(save).toBeEnabled();
+  await expect(body).toBeVisible();
+  await expect(save).toBeDisabled();
   await expect(page).toHaveURL(parent.editor_url);
   await expect(first).toHaveClass(/selected/);
   const before = stack.archive(stack.path());
   await body.fill("module extra; endmodule");
+  await expect(save).toBeEnabled();
   await save.click();
   await expect(page.locator(".save-error")).toContainText("module bodies");
   expect(stack.archive(stack.path())).toEqual(before);
@@ -679,7 +681,7 @@ test("@component-topology Spec Editor launches expose direct actions for a Desig
     await expect(page.getByTestId("circuit-canvas")).toBeVisible();
     const before = stack.archive(stack.path());
     if (name === "Visible Component") {
-      await page.getByRole("button", { name: "Create circuit topology", exact: true }).click();
+      await page.getByRole("button", { name: "Add Circuit", exact: true }).click();
       await expect(page.getByRole("status", { name: "Circuit save state" })).toHaveText("Unsaved Design");
       await expect(page.getByRole("button", { name: "Save to Spec", exact: true })).toBeEnabled();
     } else await page.getByRole("button", { name: "Begin editing", exact: true }).click();
@@ -689,7 +691,7 @@ test("@component-topology Spec Editor launches expose direct actions for a Desig
     expect(stack.archive(stack.path())).toEqual(before);
     await page.getByRole("button", { name: "Cancel changes", exact: true }).click();
     expect(stack.archive(stack.path())).toEqual(before);
-    if (name === "Visible Component") await expect(page.getByRole("button", { name: "Create circuit topology", exact: true })).toBeVisible();
+    if (name === "Visible Component") await expect(page.getByRole("button", { name: "Add Circuit", exact: true })).toBeVisible();
     await page.close();
   }
 });
@@ -711,7 +713,9 @@ for (const mode of ["ports", "instances", "empty"] as const) test(`encloses ${mo
   await page.goto(`${stack.circuitUI}/?document_id=${documentId}`);
   const frame = page.getByTestId("circuit-design-frame");
   await expect(frame).toBeVisible();
-  await expect(frame.getByRole("button", { name: "Add port", exact: true })).toBeDisabled();
+  await frame.locator(".cd-design-frame__header").click({ button: "right" });
+  await expect(page.getByRole("menuitem", { name: "Add port…", exact: true })).toBeDisabled();
+  await page.keyboard.press("Escape");
   if (await page.getByRole("button", { name: "Panels", exact: true }).getAttribute("aria-expanded") === "true") await page.getByRole("button", { name: "Panels", exact: true }).click();
   for (const appearance of ["initial", "alternate"]) {
     await page.getByRole("button", { name: "Fit circuit", exact: true }).click();
@@ -728,14 +732,13 @@ for (const mode of ["ports", "instances", "empty"] as const) test(`encloses ${mo
     expect(await page.locator(".cd-node--boundary").first().evaluate(element => getComputedStyle(element).backgroundColor)).toBe("rgba(0, 0, 0, 0)");
   }
   await menu(page, "Edit", "Begin editing");
-  await frame.getByRole("button", { name: "Add port", exact: true }).click();
+  await frame.locator(".cd-design-frame__header").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Add port…", exact: true }).click();
   let dialog = page.getByRole("dialog", { name: "Add port", exact: true });
   await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(page.locator('.react-flow__handle[data-terminal-id="boundary:port"]')).toHaveCount(0);
-  if (mode === "instances") {
-    await frame.locator(".cd-design-frame__header").click({ button: "right" });
-    await page.getByRole("menuitem", { name: "Add port…", exact: true }).click();
-  } else await frame.getByRole("button", { name: "Add port", exact: true }).click();
+  await frame.locator(".cd-design-frame__header").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Add port…", exact: true }).click();
   dialog = page.getByRole("dialog", { name: "Add port", exact: true });
   await dialog.getByLabel("Name", { exact: true }).fill("result");
   await dialog.getByRole("combobox", { name: "Direction", exact: true }).selectOption("output");
@@ -1025,8 +1028,8 @@ for (const theme of ["blueprint-slate", "obsidian"]) {
     if (await page.locator(".cd-app").getAttribute("data-theme") !== theme) await page.getByRole("button", { name: /^Switch theme/ }).click();
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.getByRole("menuitem", { name: "Edit", exact: true }).click();
-    await expect(page.getByRole("menuitem", { name: "Create circuit topology", exact: true })).toBeDisabled();
-    await expect(page.getByRole("menuitem", { name: "Create circuit topology", exact: true })).toHaveAttribute("title", "Select Begin editing first.");
+    await expect(page.getByRole("menuitem", { name: "Add Circuit", exact: true })).toBeDisabled();
+    await expect(page.getByRole("menuitem", { name: "Add Circuit", exact: true })).toHaveAttribute("title", "Select Begin editing first.");
     await page.getByRole("menuitem", { name: "Begin editing", exact: true }).click();
     await page.getByRole("menuitem", { name: "Components", exact: true }).click();
     await expect(page.getByRole("menuitem", { name: "Add new component", exact: true })).toBeDisabled();
@@ -1034,7 +1037,7 @@ for (const theme of ["blueprint-slate", "obsidian"]) {
     const before = stack.archive(stack.path());
     await page.getByRole("menuitem", { name: "Edit", exact: true }).focus();
     await page.keyboard.press("Enter");
-    await page.getByRole("menuitem", { name: "Create circuit topology", exact: true }).focus();
+    await page.getByRole("menuitem", { name: "Add Circuit", exact: true }).focus();
     if (theme === "obsidian") {
       await page.route("**/source/internal-design/prepare", async route => {
         await route.fetch();
@@ -1053,7 +1056,7 @@ for (const theme of ["blueprint-slate", "obsidian"]) {
     await expect(page.locator(".notice")).toContainText("Draft cancelled");
     expect(stack.archive(stack.path())).toEqual(before);
     await menu(page, "Edit", "Begin editing");
-    await menu(page, "Edit", "Create circuit topology");
+    await menu(page, "Edit", "Add Circuit");
     await expect(page.getByRole("button", { name: "Save to Spec", exact: true })).toBeEnabled();
     const saveBounds = await page.getByRole("button", { name: "Save to Spec", exact: true }).boundingBox();
     expect(saveBounds!.x + saveBounds!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
@@ -1063,7 +1066,7 @@ for (const theme of ["blueprint-slate", "obsidian"]) {
     await expect(page.locator(".notice")).toContainText("Draft cancelled");
     expect(stack.archive(stack.path())).toEqual(before);
     await menu(page, "Edit", "Begin editing");
-    await menu(page, "Edit", "Create circuit topology");
+    await menu(page, "Edit", "Add Circuit");
     await page.getByRole("button", { name: "Save to Spec", exact: true }).click();
     await expect(page.locator(".notice")).toContainText("Changes saved to the source");
     const saved = await stack.snapshot();
@@ -1076,13 +1079,13 @@ for (const theme of ["blueprint-slate", "obsidian"]) {
     await page.reload();
     await menu(page, "Edit", "Begin editing");
     await page.getByRole("menuitem", { name: "Edit", exact: true }).click();
-    await expect(page.getByRole("menuitem", { name: "Create circuit topology", exact: true })).toBeDisabled();
+    await expect(page.getByRole("menuitem", { name: "Add Circuit", exact: true })).toBeDisabled();
     await page.keyboard.press("Escape");
     await page.screenshot({ path: test.info().outputPath(`internal-design-${theme}.png`) });
   });
 }
 
-for (const choice of ["Retain SV", "Remove SV"]) {
+for (const choice of ["Save to narrative & continue", "Remove SV"]) {
   test(`@component-topology creates an internal Design with ${choice}, cancelled saving, ports, and source-safe retries`, async ({ page, stack }) => {
     const created = await stack.json("/documents/create", { path: stack.path(), document_id: "sv_source" });
     let snapshot = (await stack.commit([{ type: "create_entity", kind: "component", name: "SV Component" }], created)).snapshot;
@@ -1093,7 +1096,7 @@ for (const choice of ["Retain SV", "Remove SV"]) {
     ] })).snapshot;
     await launch(page, stack, "component", ref.entity_id);
     await menu(page, "Edit", "Begin editing");
-    await menu(page, "Edit", "Create circuit topology");
+    await menu(page, "Edit", "Add Circuit");
     const before = stack.archive(stack.path());
     await page.getByRole("button", { name: "Panels", exact: true }).click();
     await page.getByRole("button", { name: "Add port to Design", exact: true }).click();
@@ -1125,12 +1128,12 @@ for (const choice of ["Retain SV", "Remove SV"]) {
     const saved = await stack.snapshot();
     expect(saved.designs).toHaveLength(1);
     expect(saved.components[0].ports).toHaveLength(2);
-    if (choice === "Retain SV") {
-      expect(saved.entity_sections[0].usage).toBe("reference");
-      expect(saved.entity_sections[0].content).toBe("assign retained_broken = ;");
-    } else expect(saved.entity_sections).toHaveLength(0);
+    expect(saved.entity_sections).toHaveLength(0);
     await openSpec(page, stack);
-    if (choice === "Retain SV") await expect(page.getByText("Reference only · excluded from implementation", { exact: true })).toBeVisible();
+    if (choice === "Save to narrative & continue") {
+      await expect(page.getByText("Reference SystemVerilog", { exact: true })).toBeVisible();
+      await expect(page.getByText("assign retained_broken = ;")).toBeVisible();
+    }
   });
 }
 
@@ -1140,7 +1143,7 @@ test("@component-topology a displaced internal Design draft can be discarded wit
   const launched = await launch(page, stack, "component", snapshot.components[0].ref.entity_id);
   const before = stack.archive(stack.path());
   await menu(page, "Edit", "Begin editing");
-  await menu(page, "Edit", "Create circuit topology");
+  await menu(page, "Edit", "Add Circuit");
   await expect(page.getByRole("button", { name: "Save to Spec", exact: true })).toBeEnabled();
   const second = await context.newPage();
   await second.goto(launched.editor_url);
@@ -1154,7 +1157,7 @@ test("@component-topology a displaced internal Design draft can be discarded wit
   await expect(page.locator(".notice")).toContainText("Draft cancelled");
   expect((await (await fetch(endpoint)).json()).lease.lease_id).toBe(successor.lease_id);
   expect(stack.archive(stack.path())).toEqual(before);
-  await menu(second, "Edit", "Create circuit topology");
+  await menu(second, "Edit", "Add Circuit");
   await expect(second.getByRole("button", { name: "Save to Spec", exact: true })).toBeEnabled();
   await menu(second, "File", "Cancel changes");
   expect(stack.archive(stack.path())).toEqual(before);
@@ -1308,10 +1311,10 @@ test("@smoke creates an FSM and its ports from a blank Component", async ({ page
   await menu(specPage, "Circuit Designer", /FSM demo/);
   const page = await opened;
   const button = (name: string) => circuitButton(page, name);
-  await expect(button("Create FSM")).toBeEnabled();
+  await expect(button("Add FSM")).toBeEnabled();
   await page.screenshot({ path: info.outputPath("01-create-fsm.png") });
   const before = stack.archive(stack.path());
-  await menu(page, "Edit", "Create FSM");
+  await menu(page, "Edit", "Add FSM");
   const editor = page.getByRole("region", { name: "FSM editor" });
   const frame = editor.getByTestId("circuit-design-frame");
   const sidebar = page.getByRole("complementary", { name: "Circuit panels" });
@@ -1343,10 +1346,10 @@ test("@smoke creates an FSM and its ports from a blank Component", async ({ page
   await addPort("discarded_clk");
   await button("Add state").click();
   await button("Cancel changes").click();
-  await expect(button("Create FSM")).toBeEnabled();
+  await expect(button("Add FSM")).toBeEnabled();
   expect(stack.archive(stack.path())).toEqual(before);
 
-  await button("Create FSM").click();
+  await button("Add FSM").click();
   await expect(editor.getByRole("group", { name: /^State / })).toHaveCount(0);
   await expect(field("Clock").getByRole("option")).toHaveText(["Select port"]);
   await editor.press("Shift+F10");
@@ -1412,7 +1415,7 @@ test("creates, reopens, and generates RTL from a saved Mealy FSM", async ({ page
     operations: ["clk", "rst_n", "req", "ack"].map(name => ({ type: "add_component_port", component: ref,
       port: { name, family: "wire", direction: name === "ack" ? "out" : "in" } })) });
   await launch(page, stack, "component", ref.entity_id);
-  await page.getByRole("button", { name: "Create FSM", exact: true }).click();
+  await page.getByRole("button", { name: "Add FSM", exact: true }).click();
   await expect(page.getByRole("group", { name: "Draft controls" }).getByRole("button")).toHaveText(["Cancel changes", "Save to Spec"]);
   const editor = page.getByRole("region", { name: "FSM editor" });
   const sidebar = page.getByRole("complementary", { name: "Circuit panels" });
@@ -1645,10 +1648,10 @@ test("@component-topology multi-level hierarchy Back to parent preserves stack, 
   // Level 1 -> Level 2 (Inner Leaf)
   await titles.filter({ hasText: "u_inner" }).dblclick();
   await expect(back).toBeVisible();
-  await expect(circuitButton(page, "Create circuit topology")).toBeVisible();
+  await expect(circuitButton(page, "Add Circuit")).toBeVisible();
 
   // Create topology + port in Level 2 and Save & go back to Level 1
-  await circuitButton(page, "Create circuit topology").click();
+  await circuitButton(page, "Add Circuit").click();
   await circuitButton(page, "Add port to Design").click();
   const addPortDialog = page.getByRole("dialog", { name: "Add port", exact: true });
   await addPortDialog.getByLabel("Name", { exact: true }).fill("leaf_extra");

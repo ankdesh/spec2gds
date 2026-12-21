@@ -1429,9 +1429,9 @@ def create_app(require_designer_approval: bool | None = None, *, require_human_a
         if "fsm_interface" not in projection.document:
             return {}
         if "fsm" in projection.document:
-            return {"writable": editable, "capabilities": ["fsm"] if editable else [],
+            return {"writable": editable, "capabilities": ["fsm", "edit-systemverilog"] if editable else [],
                     "message": "FSM implementation. Use Save to Spec to commit changes."}
-        return {"writable": False, "capabilities": ["create-internal-design", "create-fsm"] if editable else [],
+        return {"writable": False, "capabilities": ["create-internal-design", "create-fsm", "edit-systemverilog"] if editable else [],
                 "message": "Select Add Circuit, Add FSM, or Add SV to start." if editable else "Component interface preview."}
 
     def circuit_container_metadata(revision: SpecRevision, projection: typing.Any) -> dict[str, typing.Any]:

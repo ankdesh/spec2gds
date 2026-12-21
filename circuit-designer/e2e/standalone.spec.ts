@@ -798,7 +798,7 @@ test("@component-topology opens clamped semantic context menus from pointer and 
   await menuAction(page, "Edit", "Begin editing");
   await createDefinition(page, "Pointer block", ["input", "output"]);
   await expect(page.locator(".react-flow__node")).toHaveCount(1);
-  const createPoint = { x: 420, y: 280 };
+  const createPoint = { x: 260, y: 420 };
   const viewportTransform = await page.locator(".react-flow__viewport").evaluate(element => {
     const matrix = new DOMMatrix(getComputedStyle(element).transform);
     return { x: matrix.e, y: matrix.f, zoom: matrix.a };
@@ -821,7 +821,7 @@ test("@component-topology opens clamped semantic context menus from pointer and 
   await page.keyboard.press("Escape");
   await node.focus();
   await page.keyboard.press("Shift+F10");
-  await expect(page.getByRole("menuitem", { name: "Center selection", exact: true })).toBeFocused();
+  await expect(page.getByRole("menuitem", { name: "Pin Instance", exact: true })).toBeFocused();
   await page.keyboard.press("Escape");
 
   const port = page.locator('.react-flow__handle[data-handleid="pointer_block:input"]');

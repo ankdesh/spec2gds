@@ -1081,21 +1081,21 @@ for (const theme of ["clean", "obsidian"] as const) test(`@component-topology Ci
   await options.click();
   await page.getByRole("menu").getByRole("menuitem", { name: "Create internal Design…", exact: true }).click();
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByRole("button", { name: "Retain SV", exact: true })).toBeInViewport();
+  await expect(dialog.getByRole("button", { name: "Save to narrative", exact: true })).toBeInViewport();
   await dialog.screenshot({ path: `${stack.directory}/internal-dialog-${theme}.png` });
   if (theme === "clean") {
     await page.route("**/transactions?**", async route => { await route.fetch(); await route.abort("failed"); await page.unroute("**/transactions?**"); });
-    await dialog.getByRole("button", { name: "Retain SV", exact: true }).click();
+    await dialog.getByRole("button", { name: "Save to narrative", exact: true }).click();
     await expect(dialog.getByRole("alert")).toContainText("Could not confirm creation");
     await expect(dialog.getByLabel("Design name")).toBeDisabled();
   }
-  await dialog.getByRole("button", { name: "Retain SV", exact: true }).click();
+  await dialog.getByRole("button", { name: "Save to narrative", exact: true }).click();
   await expect(dialog).toBeHidden();
   saved = await stack.snapshot();
   expect(saved.designs).toHaveLength(1);
   expect(saved.entry_designs).toHaveLength(0);
-  expect(saved.entity_sections[0].usage).toBe("reference");
-  await expect(section).toContainText("excluded from implementation");
+  expect(saved.entity_sections).toHaveLength(0);
+  await expect(section).toContainText("Reference SystemVerilog");
   const designAnchor = `design-${saved.designs[0].ref.entity_id.replaceAll("_", "-")}`;
   const internal = section.locator(`#${designAnchor}`);
   await expect(internal.getByRole("heading", { name: "Circuit topology", exact: true })).toBeVisible();
@@ -1486,7 +1486,7 @@ test("Release editing frees access live and Take over editing fences the previou
     await expect(circuit.locator(".notice")).not.toContainText("private draft is preserved");
     await circuit.getByRole("button", { name: "Take over editing", exact: true }).click();
     await circuit.getByRole("dialog").getByRole("button", { name: "Take over editing", exact: true }).click();
-    await expect(circuit.getByRole("button", { name: "Create circuit topology", exact: true })).toBeVisible({ timeout: 10_000 });
+    await expect(circuit.getByRole("button", { name: "Add Circuit", exact: true })).toBeVisible({ timeout: 10_000 });
 
     // First Spec Editor tab can take over from Circuit Designer and unlock Wire ports immediately.
     await expect(page.locator(".app-refresh-notice")).toContainText("Circuit Designer", { timeout: 10_000 });
