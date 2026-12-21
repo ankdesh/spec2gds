@@ -4,7 +4,7 @@
  * Native chat/tool history remains authoritative; DOM state cannot grant tools,
  * change an owner binding or approve replacement artifact content. */
 /* Product-owned browser plugin loaded by the DSH module table. Keep this file plain
- * JavaScript so the distribution does not carry a second frontend toolchain. */
+ * JavaScript. The build injects the shared Circuit Designer preview renderer. */
 window.__ModuleLoader__.load({ id: "@spec2gds/harness-web", factory: (require) => {
   const module = { exports: {} };
   const React = require("react");
@@ -41,9 +41,20 @@ window.__ModuleLoader__.load({ id: "@spec2gds/harness-web", factory: (require) =
     .s2g-required{display:grid;gap:10px;margin-top:10px}.s2g-required label{display:grid;gap:4px;font-weight:600}.s2g-required label small{font-weight:400;color:var(--text-secondary,#52615e)}
     .s2g-required input{box-sizing:border-box;width:100%;padding:8px 9px;border:1px solid #9aa5a2;border-radius:7px;background:#fff;color:#17211f;caret-color:#17211f;-webkit-text-fill-color:#17211f;font:inherit}
     .s2g-required input:focus{outline:2px solid color-mix(in srgb,#176b5b 45%,transparent);outline-offset:1px}.s2g-required-status{margin:8px 0 0;color:#176b5b}
-    .s2g-diff{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}.s2g-diff small{display:block;margin-bottom:3px;font-weight:600}
+    .s2g-circuit-review{min-width:0;margin:10px 0}
+    .s2g-circuit-header{display:flex;align-items:center;flex-wrap:wrap;gap:8px;justify-content:space-between}
+    .s2g-circuit-header ul{display:flex;flex-wrap:wrap;gap:8px;margin:0;padding:0;list-style:none}
+    .s2g-diff{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,22rem),1fr));gap:8px;margin-top:8px}
+    .s2g-diff figure{min-width:0;margin:0}.s2g-diff figcaption{font-weight:600;margin-bottom:4px}
+    .s2g-circuit-image{display:block;width:100%;height:auto;max-height:360px;object-fit:contain;border-radius:6px}
+    .s2g-circuit-dialog{width:min(95vw,1440px);max-height:90vh;overflow:auto;border:1px solid #87928f;border-radius:8px;background:Canvas;color:CanvasText}
+    .s2g-circuit-dialog::backdrop{background:#0008}
+    .s2g-circuit-dialog .s2g-diff{grid-template-columns:minmax(0,1fr)}
+    .s2g-circuit-dialog .s2g-circuit-image{width:auto;max-width:none;max-height:none}
+    .s2g-circuit-dialog figure{overflow:auto}
+    .s2g-status-key::before{content:"";display:inline-block;width:.65em;height:.65em;margin-right:.3em;border-radius:50%;background:var(--status)}
+    .s2g-status-key--added{--status:#12815c}.s2g-status-key--removed{--status:#cd4758}.s2g-status-key--changed{--status:#b76b13}
     .s2g-actions{display:flex;gap:8px;margin-top:10px}.s2g-actions button{padding:5px 9px;border:1px solid #176b5b;border-radius:6px;background:transparent;color:inherit;cursor:pointer}.s2g-actions button.primary{background:#176b5b;color:#fff}
-    .s2g-circuit{width:100%;height:180px;border-radius:8px;background:color-mix(in srgb,currentColor 3%,transparent)}
     .s2g-error{color:#b42318;margin-top:7px}
     .s2g-flow-approval{box-sizing:border-box;width:min(var(--dsh-chat-content-width,760px),calc(100% - 32px));margin-inline:auto;padding-inline:var(--dsh-composer-dock-inset,8px)}
     .s2g-flow-approval .s2g-actions{flex-wrap:wrap}
@@ -60,7 +71,7 @@ window.__ModuleLoader__.load({ id: "@spec2gds/harness-web", factory: (require) =
     .s2g-review{color:var(--text-primary,inherit);min-width:0}.s2g-review h5{font-size:13px;margin:14px 0 8px}.s2g-change{margin:10px 0;border-top:1px solid color-mix(in srgb,currentColor 18%,transparent);padding-top:10px}.s2g-change-label{display:flex;gap:8px;align-items:baseline;margin:0 0 7px}.s2g-change-badge{font-size:11px;font-weight:700}.s2g-change-badge--added{color:var(--text-primary,#176b5b)}.s2g-change-badge--removed{color:var(--text-primary,#b42318)}
     .s2g-comparison-scroll{overflow:auto;max-width:100%;max-height:520px;border:1px solid color-mix(in srgb,currentColor 20%,transparent);border-radius:7px}.s2g-comparison{width:100%;min-width:560px;border-collapse:collapse;table-layout:fixed}.s2g-comparison th,.s2g-comparison td{padding:7px 9px;vertical-align:top;text-align:left;border:1px solid color-mix(in srgb,currentColor 12%,transparent);overflow-wrap:anywhere}.s2g-comparison th{background:color-mix(in srgb,currentColor 6%,transparent)}.s2g-comparison .s2g-field{width:22%}
     .s2g-text-comparison td{padding:0}.s2g-text-line{display:flex;gap:9px;min-height:20px;white-space:pre-wrap;padding:2px 7px}.s2g-code-line{font:12px/1.6 ui-monospace,monospace}.s2g-line-number{flex:none;width:34px;text-align:right;user-select:none;opacity:.65}.s2g-line-content{min-width:0;overflow-wrap:anywhere}.s2g-line--before{background:color-mix(in srgb,#cc4747 18%,transparent)}.s2g-line--after{background:color-mix(in srgb,#15976b 18%,transparent)}
-    .s2g-value{margin:0}.s2g-value dt{font-weight:600;margin-top:5px}.s2g-value dd{margin:2px 0 7px 10px;white-space:pre-wrap;overflow-wrap:anywhere}.s2g-value-list{margin:0;padding-left:20px}.s2g-content-card{margin:8px 0;padding:10px;border:1px solid color-mix(in srgb,currentColor 20%,transparent);border-radius:7px}.s2g-content-card h6{font-size:13px;margin:0 0 7px}.s2g-progress{font:13px/1.5 system-ui;margin:10px 0}.s2g-progress ol{padding-left:22px}.s2g-progress li{padding:3px 0}.s2g-progress-state{font-size:11px;font-weight:600;margin-right:8px}.s2g-flow-strip{display:flex;flex-wrap:wrap;align-items:center;gap:10px;font:13px/1.5 system-ui;padding:8px 0}.s2g-flow-strip .s2g-actions{margin:0;margin-left:auto}.s2g-circuit{min-width:260px}.s2g-workflow-objective{white-space:normal}
+    .s2g-value{margin:0}.s2g-value dt{font-weight:600;margin-top:5px}.s2g-value dd{margin:2px 0 7px 10px;white-space:pre-wrap;overflow-wrap:anywhere}.s2g-value-list{margin:0;padding-left:20px}.s2g-content-card{margin:8px 0;padding:10px;border:1px solid color-mix(in srgb,currentColor 20%,transparent);border-radius:7px}.s2g-content-card h6{font-size:13px;margin:0 0 7px}.s2g-progress{font:13px/1.5 system-ui;margin:10px 0}.s2g-progress ol{padding-left:22px}.s2g-progress li{padding:3px 0}.s2g-progress-state{font-size:11px;font-weight:600;margin-right:8px}.s2g-flow-strip{display:flex;flex-wrap:wrap;align-items:center;gap:10px;font:13px/1.5 system-ui;padding:8px 0}.s2g-flow-strip .s2g-actions{margin:0;margin-left:auto}.s2g-workflow-objective{white-space:normal}
     html[data-spec2gds-ui] [data-chat-flow-kind="system-prompt"],html[data-spec2gds-ui] [data-chat-flow-kind="context"]{display:none}
     html[data-spec2gds-ui] [data-turn-tail] button[aria-haspopup="dialog"]{display:none}
     html[data-spec2gds-ui] button[aria-label$="of context used"]{display:none}
@@ -443,46 +454,66 @@ window.__ModuleLoader__.load({ id: "@spec2gds/harness-web", factory: (require) =
       h("h5", null, group.label), group.changes.map(change => h(Comparison, { key: change.id, change })))) : h("p", null, "No content changes reported."));
   }
 
-  function CircuitGraph({ document, diff, side, showComponents }) {
-    const doc = record(document), design = record(doc.design);
-    const instances = Array.isArray(design.instances) ? design.instances.map(record) : [];
-    const boundaryTerminals = Array.isArray(design.boundary_terminals) ? design.boundary_terminals.map(record) : [];
-    const components = Array.isArray(doc.components) ? doc.components.map(record) : [];
-    const nets = Array.isArray(design.nets) ? design.nets.map(record) : [];
-    const changed = new Set([...(diff.added || []), ...(diff.removed || []), ...(diff.changed || [])].map(item => `${record(item).kind}:${record(item).id}`));
-    const nodes = [
-      ...boundaryTerminals.map(item => ({ kind: "boundary_terminal", item, badge: "Port", fallback: "Port", height: 44 })),
-      ...instances.map(item => ({ kind: "instance", item, badge: "", fallback: "Instance", height: 36 })),
-      ...(showComponents ? components.map(item => ({ kind: "component", item, badge: "Component", fallback: "Component", height: 44 })) : []),
-    ];
-    const width = Math.max(420, nodes.length * 130), height = 170, step = 130;
-    const points = new Map(nodes.map((node, index) => [`${node.kind}:${node.item.id}`, { x: 20 + index * step, y: (node.badge ? 48 : 52) + (index % 2) * 55, height: node.height }]));
-    const lines = [];
-    for (const net of nets) {
-      const endpoints = Array.isArray(net.endpoints) ? net.endpoints.map(record) : [];
-      const keys = endpoints.map(item => item.kind === "instance" ? `instance:${item.instance_id}` : item.kind === "boundary" ? `boundary_terminal:${item.terminal_id}` : "");
-      for (let index = 1; index < keys.length; index++) {
-        const a = points.get(keys[index - 1]), b = points.get(keys[index]);
-        if (a && b) lines.push(h("line", { key: `${net.id}:${index}`, x1: a.x + 52, y1: a.y + a.height / 2, x2: b.x + 52, y2: b.y + b.height / 2, stroke: changed.has(`net:${net.id}`) ? "#d97706" : "#87928f", strokeWidth: 2 }));
-      }
-    }
-    return h("div", null, h("small", null, side), h("svg", { className: "s2g-circuit", role: "img", "aria-label": `${side} Circuit topology`, style: { minWidth: width }, viewBox: `0 0 ${width} ${height}` }, lines,
-      nodes.length ? nodes.map(({ kind, item, badge, fallback }) => {
-        const key = `${kind}:${item.id}`, point = points.get(key), highlighted = changed.has(key);
-        return h("g", { key }, h("rect", { x: point.x, y: point.y, width: 104, height: point.height, rx: 6, fill: highlighted ? "#fef3c7" : "#e8f2ef", stroke: highlighted ? "#d97706" : "#176b5b" }),
-          badge ? h("text", { x: point.x + 52, y: point.y + 15, textAnchor: "middle", fontSize: 9, fill: "#52615e" }, badge) : null,
-          h("text", { x: point.x + 52, y: point.y + (badge ? 31 : 22), textAnchor: "middle", fontSize: 11, fill: "#17211f" }, String(item.label || fallback)));
-      }) : h("text", { x: width / 2, y: height / 2 + 4, textAnchor: "middle", fontSize: 12, fill: "currentColor", opacity: 0.65 }, "No circuit elements")));
+  function circuitSnapshotStatus(snapshot) {
+    const design = snapshot?.design;
+    if (!Array.isArray(snapshot?.components) || !Array.isArray(design?.instances)
+      || !Array.isArray(design?.boundary_terminals) || !Array.isArray(design?.nets)) return "unavailable";
+    return design.instances.length || design.boundary_terminals.length || design.nets.length ? "pending" : "empty";
   }
 
   function CircuitDiff({ preview }) {
-    const value = record(preview), diff = record(value.diff);
-    const base = value.base_document, candidate = value.candidate || record(value.snapshot).document;
-    const hasTopology = doc => { const d = record(record(doc).design); return (Array.isArray(d.instances) && d.instances.length > 0) || (Array.isArray(d.boundary_terminals) && d.boundary_terminals.length > 0); };
-    // Keep component visibility consistent across Before and After panes.
-    const showComponents = [...(diff.added || []), ...(diff.removed || []), ...(diff.changed || [])].some(item => record(item).kind === "component") || (!hasTopology(base) && !hasTopology(candidate));
-    const counts = ["added", "removed", "changed", "connections_changed"].map(key => `${key.replaceAll("_", " ")}: ${Array.isArray(diff[key]) ? diff[key].length : 0}`).join(" · ");
-    return h("div", null, h("p", null, counts), base && candidate ? h("div", { className: "s2g-comparison-scroll", tabIndex: 0, role: "region", "aria-label": "Circuit topology comparison" }, h("div", { className: "s2g-diff", style: { minWidth: 840 } }, h(CircuitGraph, { document: base, diff, side: "Before", showComponents }), h(CircuitGraph, { document: candidate, diff, side: "After", showComponents }))) : null);
+    const value = record(preview);
+    const before = value.base_document;
+    const after = value.candidate ?? record(value.snapshot).document;
+    const diff = value.diff;
+    const [rendered, setRendered] = React.useState({});
+    const dialog = React.useRef(null);
+    const expand = React.useRef(null);
+    React.useEffect(() => {
+      let active = true;
+      const urls = [];
+      setRendered({});
+      for (const [side, snapshot] of [["before", before], ["after", after]]) {
+        if (circuitSnapshotStatus(snapshot) !== "pending") continue;
+        Promise.resolve().then(() => renderCircuitProposalSvg(snapshot, record(diff), side)).then(svg => {
+          if (!active) return;
+          const src = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
+          urls.push(src);
+          setRendered(current => ({ ...current, [side]: { src } }));
+        }).catch(() => {
+          if (active) setRendered(current => ({ ...current, [side]: { failed: true } }));
+        });
+      }
+      return () => {
+        active = false;
+        for (const url of urls) URL.revokeObjectURL(url);
+      };
+    }, [before, after, diff]);
+
+    const sides = [["before", "Before", before], ["after", "After", after]];
+    const images = sides.filter(([key]) => rendered[key]?.src);
+    function figure([key, label]) {
+      return h("figure", { key }, h("figcaption", null, label),
+        h("img", { className: "s2g-circuit-image", alt: `${label} Circuit schematic`, src: rendered[key].src }));
+    }
+    const labels = { added: "added", removed: "removed", changed: "changed", connections_changed: "connections changed" };
+    return h("section", { className: "s2g-circuit-review", "aria-label": "Circuit schematic comparison" },
+      h("div", { className: "s2g-circuit-header" },
+        h("ul", { "aria-label": "Circuit changes" }, Object.entries(labels).map(([key, label]) =>
+          h("li", { key, className: key === "connections_changed" ? undefined : `s2g-status-key s2g-status-key--${key}` },
+            `${Array.isArray(diff?.[key]) ? diff[key].length : 0} ${label}`))),
+        images.length ? h("button", { type: "button", ref: expand, onClick: () => dialog.current.showModal() }, "Expand schematic") : null),
+      sides.filter(([key]) => !rendered[key]?.src).map(([key, label, snapshot]) => {
+        const status = circuitSnapshotStatus(snapshot);
+        const message = status === "empty" ? "No circuit elements"
+          : status === "unavailable" || rendered[key]?.failed ? "Schematic unavailable" : "Preparing schematic…";
+        return h("p", { key, role: "status" }, h("strong", null, label), " · ", message);
+      }),
+      images.length ? h("div", { className: "s2g-diff" }, images.map(figure)) : null,
+      h("dialog", { ref: dialog, className: "s2g-circuit-dialog", "aria-label": "Expanded Circuit schematic",
+        onClose: () => expand.current?.focus() },
+        h("form", { method: "dialog" }, h("button", { type: "submit" }, "Close schematic")),
+        h("div", { className: "s2g-diff" }, images.map(figure))));
   }
 
   function StoredReviewCard({ reference, sessionId, callId }) {
@@ -503,7 +534,11 @@ window.__ModuleLoader__.load({ id: "@spec2gds/harness-web", factory: (require) =
           : await api(`/bindings/${encodeURIComponent(id)}/reviews`);
         const found = result.review || result.reviews?.find(item => item.callId === callId);
         if (!found) throw new Error("No stored review matches this tool call.");
-        if (active) { setReview(found); settled = ["applied", "discarded"].includes(found.state); }
+        if (active) {
+          setReview(previous => typeof found.version === "number" && previous?.proposalId === found.proposalId
+            && previous.version === found.version ? previous : found);
+          settled = ["applied", "discarded"].includes(found.state);
+        }
         } finally { loading = false; }
       };
       void load().catch(caught => { if (active) setError(caught.message); });
@@ -550,8 +585,8 @@ window.__ModuleLoader__.load({ id: "@spec2gds/harness-web", factory: (require) =
         h("strong", null, "Changes need attention"),
         h("p", null, presentation.errorMessage || readableError(record(review.error).details, "The proposal was not accepted.")),
         h("small", null, record(review.error).retryable ? "This may be retried after the underlying condition changes." : "No automatic retry will be attempted.")) : null,
+      review.domain === "circuit" ? h(CircuitDiff, { key: review.proposalId, preview: review.preview }) : null,
       h(ProposalComparison, { review, onRetry: busy ? undefined : refreshPreview }),
-      review.domain === "circuit" ? h(CircuitDiff, { preview: review.preview }) : null,
       actionable ? h("div", { className: "s2g-actions" }, h("button", { disabled: busy, onClick: () => act("discard") }, "Discard"), ["ready", "reconcile"].includes(review.state) ? h("button", { className: "primary", disabled: busy || sourceReadOnly, onClick: () => act(review.domain === "spec" ? "apply" : "send") }, review.state === "reconcile" ? "Reconcile" : review.domain === "spec" ? "Save to Spec" : "Send to Circuit Designer") : null) : null,
       error ? h("p", { className: "s2g-error" }, error) : null);
   }

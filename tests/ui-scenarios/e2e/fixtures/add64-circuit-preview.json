@@ -1,0 +1,433 @@
+{
+  "base_document": {
+    "protocol_version": "circuit-designer.v1",
+    "document_id": "spec_4583bc03ff43f1bfedcd5e61a71e8346_53420e15b2aa44708ea363db09522dc9_doc_add64_wrapper_a2bfb02b_design_add64_wrap_2e09227d3ef5437ba2f0910fb84c97d9_source_v2",
+    "label": "ui_l2_03.spec \u203a UI Add64 Wrapper \u203a add64 wrap",
+    "components": [
+      {
+        "id": "component_add32_c34913c12e72481885108b325e3ecb5c",
+        "label": "add32",
+        "origin": "provider",
+        "editable": false,
+        "terminals": [
+          {
+            "id": "a",
+            "label": "a",
+            "direction": "input",
+            "width": 32,
+            "category": "port"
+          },
+          {
+            "id": "b",
+            "label": "b",
+            "direction": "input",
+            "width": 32,
+            "category": "port"
+          },
+          {
+            "id": "cin",
+            "label": "cin",
+            "direction": "input",
+            "width": 1,
+            "category": "port"
+          },
+          {
+            "id": "sum",
+            "label": "sum",
+            "direction": "output",
+            "width": 32,
+            "category": "port"
+          },
+          {
+            "id": "cout",
+            "label": "cout",
+            "direction": "output",
+            "width": 1,
+            "category": "port"
+          }
+        ],
+        "parameters": [],
+        "appearance": {
+          "renderer_key": "generic",
+          "properties": {}
+        }
+      }
+    ],
+    "design": {
+      "id": "design_add64_wrap_2e09227d3ef5437ba2f0910fb84c97d9",
+      "label": "add64 wrap",
+      "boundary_terminals": [],
+      "instances": [],
+      "nets": []
+    },
+    "layout": {
+      "grid_size": 20,
+      "direction": "RIGHT",
+      "instance_geometry": {},
+      "terminal_placements": {},
+      "net_routes": {},
+      "label_geometry": {}
+    }
+  },
+  "candidate": {
+    "protocol_version": "circuit-designer.v1",
+    "document_id": "spec_4583bc03ff43f1bfedcd5e61a71e8346_53420e15b2aa44708ea363db09522dc9_doc_add64_wrapper_a2bfb02b_design_add64_wrap_2e09227d3ef5437ba2f0910fb84c97d9_source_v2",
+    "label": "ui_l2_03.spec \u203a UI Add64 Wrapper \u203a add64 wrap",
+    "components": [
+      {
+        "id": "component_add32_c34913c12e72481885108b325e3ecb5c",
+        "label": "add32",
+        "origin": "provider",
+        "editable": false,
+        "terminals": [
+          {
+            "id": "a",
+            "label": "a",
+            "direction": "input",
+            "width": 32,
+            "category": "port"
+          },
+          {
+            "id": "b",
+            "label": "b",
+            "direction": "input",
+            "width": 32,
+            "category": "port"
+          },
+          {
+            "id": "cin",
+            "label": "cin",
+            "direction": "input",
+            "width": 1,
+            "category": "port"
+          },
+          {
+            "id": "sum",
+            "label": "sum",
+            "direction": "output",
+            "width": 32,
+            "category": "port"
+          },
+          {
+            "id": "cout",
+            "label": "cout",
+            "direction": "output",
+            "width": 1,
+            "category": "port"
+          }
+        ],
+        "parameters": [],
+        "appearance": {
+          "renderer_key": "generic",
+          "properties": {}
+        }
+      }
+    ],
+    "design": {
+      "id": "design_add64_wrap_2e09227d3ef5437ba2f0910fb84c97d9",
+      "label": "add64 wrap",
+      "boundary_terminals": [
+        {
+          "id": "in_a",
+          "label": "in_a",
+          "direction": "input",
+          "width": 64,
+          "category": "port"
+        },
+        {
+          "id": "in_b",
+          "label": "in_b",
+          "direction": "input",
+          "width": 64,
+          "category": "port"
+        },
+        {
+          "id": "sum_out",
+          "label": "sum_out",
+          "direction": "output",
+          "width": 64,
+          "category": "port"
+        },
+        {
+          "id": "cin",
+          "label": "cin",
+          "direction": "input",
+          "width": 1,
+          "category": "port"
+        },
+        {
+          "id": "cout",
+          "label": "cout",
+          "direction": "output",
+          "width": 1,
+          "category": "port"
+        }
+      ],
+      "instances": [
+        {
+          "id": "inst_u_low",
+          "label": "u_low",
+          "component_id": "component_add32_c34913c12e72481885108b325e3ecb5c",
+          "parameter_values": {}
+        },
+        {
+          "id": "inst_u_high",
+          "label": "u_high",
+          "component_id": "component_add32_c34913c12e72481885108b325e3ecb5c",
+          "parameter_values": {}
+        }
+      ],
+      "nets": [
+        {
+          "id": "net_in_a_low",
+          "label": "in_a_low",
+          "endpoints": [
+            {
+              "kind": "boundary",
+              "terminal_id": "in_a",
+              "slice": {
+                "lsb": 0,
+                "width": 32
+              }
+            },
+            {
+              "kind": "instance",
+              "instance_id": "inst_u_low",
+              "terminal_id": "a"
+            }
+          ]
+        },
+        {
+          "id": "net_in_b_low",
+          "label": "in_b_low",
+          "endpoints": [
+            {
+              "kind": "boundary",
+              "terminal_id": "in_b",
+              "slice": {
+                "lsb": 0,
+                "width": 32
+              }
+            },
+            {
+              "kind": "instance",
+              "instance_id": "inst_u_low",
+              "terminal_id": "b"
+            }
+          ]
+        },
+        {
+          "id": "net_in_a_high",
+          "label": "in_a_high",
+          "endpoints": [
+            {
+              "kind": "boundary",
+              "terminal_id": "in_a",
+              "slice": {
+                "lsb": 32,
+                "width": 32
+              }
+            },
+            {
+              "kind": "instance",
+              "instance_id": "inst_u_high",
+              "terminal_id": "a"
+            }
+          ]
+        },
+        {
+          "id": "net_in_b_high",
+          "label": "in_b_high",
+          "endpoints": [
+            {
+              "kind": "boundary",
+              "terminal_id": "in_b",
+              "slice": {
+                "lsb": 32,
+                "width": 32
+              }
+            },
+            {
+              "kind": "instance",
+              "instance_id": "inst_u_high",
+              "terminal_id": "b"
+            }
+          ]
+        },
+        {
+          "id": "net_cin",
+          "label": "cin",
+          "endpoints": [
+            {
+              "kind": "boundary",
+              "terminal_id": "cin"
+            },
+            {
+              "kind": "instance",
+              "instance_id": "inst_u_low",
+              "terminal_id": "cin"
+            }
+          ]
+        },
+        {
+          "id": "net_carry_mid",
+          "label": "carry_mid",
+          "endpoints": [
+            {
+              "kind": "instance",
+              "instance_id": "inst_u_low",
+              "terminal_id": "cout"
+            },
+            {
+              "kind": "instance",
+              "instance_id": "inst_u_high",
+              "terminal_id": "cin"
+            }
+          ]
+        },
+        {
+          "id": "net_cout",
+          "label": "cout",
+          "endpoints": [
+            {
+              "kind": "instance",
+              "instance_id": "inst_u_high",
+              "terminal_id": "cout"
+            },
+            {
+              "kind": "boundary",
+              "terminal_id": "cout"
+            }
+          ]
+        },
+        {
+          "id": "net_sum_low",
+          "label": "sum_low",
+          "endpoints": [
+            {
+              "kind": "instance",
+              "instance_id": "inst_u_low",
+              "terminal_id": "sum"
+            },
+            {
+              "kind": "boundary",
+              "terminal_id": "sum_out",
+              "slice": {
+                "lsb": 0,
+                "width": 32
+              }
+            }
+          ]
+        },
+        {
+          "id": "net_sum_high",
+          "label": "sum_high",
+          "endpoints": [
+            {
+              "kind": "instance",
+              "instance_id": "inst_u_high",
+              "terminal_id": "sum"
+            },
+            {
+              "kind": "boundary",
+              "terminal_id": "sum_out",
+              "slice": {
+                "lsb": 32,
+                "width": 32
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "layout": {
+      "grid_size": 20,
+      "direction": "RIGHT",
+      "instance_geometry": {},
+      "terminal_placements": {},
+      "net_routes": {},
+      "label_geometry": {}
+    }
+  },
+  "diff": {
+    "added": [
+      {
+        "kind": "instance",
+        "id": "inst_u_low"
+      },
+      {
+        "kind": "instance",
+        "id": "inst_u_high"
+      },
+      {
+        "kind": "boundary_terminal",
+        "id": "in_a"
+      },
+      {
+        "kind": "boundary_terminal",
+        "id": "in_b"
+      },
+      {
+        "kind": "boundary_terminal",
+        "id": "sum_out"
+      },
+      {
+        "kind": "boundary_terminal",
+        "id": "cin"
+      },
+      {
+        "kind": "boundary_terminal",
+        "id": "cout"
+      },
+      {
+        "kind": "net",
+        "id": "net_in_a_low"
+      },
+      {
+        "kind": "net",
+        "id": "net_in_b_low"
+      },
+      {
+        "kind": "net",
+        "id": "net_in_a_high"
+      },
+      {
+        "kind": "net",
+        "id": "net_in_b_high"
+      },
+      {
+        "kind": "net",
+        "id": "net_cin"
+      },
+      {
+        "kind": "net",
+        "id": "net_carry_mid"
+      },
+      {
+        "kind": "net",
+        "id": "net_cout"
+      },
+      {
+        "kind": "net",
+        "id": "net_sum_low"
+      },
+      {
+        "kind": "net",
+        "id": "net_sum_high"
+      }
+    ],
+    "removed": [],
+    "changed": [],
+    "connections_changed": [
+      "net_in_a_low",
+      "net_in_b_low",
+      "net_in_a_high",
+      "net_in_b_high",
+      "net_cin",
+      "net_carry_mid",
+      "net_cout",
+      "net_sum_low",
+      "net_sum_high"
+    ]
+  }
+}

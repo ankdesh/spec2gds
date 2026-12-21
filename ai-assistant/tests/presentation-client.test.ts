@@ -7,7 +7,7 @@ function plugin() {
   let definition: any, tracker: any;
   const slots = new Map<string, any>();
   const React = { Fragment: 'fragment', createElement: (type: any, props: any, ...children: any[]) => ({ type, props: props || {}, children: children.flat(Infinity) }),
-    useState: (initial: any) => [typeof initial === 'function' ? initial() : initial, () => {}], useEffect() {} };
+    useState: (initial: any) => [typeof initial === 'function' ? initial() : initial, () => {}], useEffect() {}, useRef: () => ({ current: null }) };
   vm.runInNewContext(readFileSync(new URL('../client/index.js', import.meta.url), 'utf8'), {
     window: { __ModuleLoader__: { load(value: any) { definition = value; } } },
     document: { createElement: () => ({ dataset: {} }), head: { appendChild() {} }, documentElement: { dataset: {} } },
@@ -107,51 +107,21 @@ test('architecture information relocates distinct settings without a Configurati
   assert.equal(information.interfaces[0].ports[0].details.width, undefined);
 });
 
-test('circuit diff renders added components and an empty-state message when no instances exist', () => {
+test('circuit comparison distinguishes an empty Circuit from a missing snapshot', () => {
   const f = plugin();
   const tail = f.slots.get('conversation.chat.turnTail:spec2gds-proposal-review');
   const tree = f.render(tail.component({ matched: { review: {
     proposalId: 'proposal', state: 'ready', domain: 'circuit', artifact: { title: 'Add component' },
-    presentation: { previewAvailable: true, summary: 'Add asd.', groups: [] },
+    presentation: { previewAvailable: true, summary: 'Add a component.', groups: [] },
     preview: {
       base_document: { components: [], design: { instances: [], boundary_terminals: [], nets: [] } },
-      candidate: { components: [{ id: 'asd', label: 'asd', terminals: [] }], design: { instances: [], boundary_terminals: [], nets: [] } },
-      diff: { added: [{ kind: 'component', id: 'asd' }], removed: [], changed: [], connections_changed: [] },
+      diff: { added: [{ kind: 'component', id: 'adder' }], removed: [], changed: [], connections_changed: [] },
     },
   } } }));
-  const svgs = nodes(tree, node => node.type === 'svg');
-  assert.equal(svgs.length, 2);
-  assert.match(content(svgs[0]), /No circuit elements/);
-  assert.match(content(svgs[1]), /Componentasd/);
-  assert.equal(nodes(svgs[1], node => node.type === 'rect')[0].props.stroke, '#d97706');
-});
-
-test('circuit diff keeps component visibility consistent across panes and connects boundary ports', () => {
-  const f = plugin();
-  const tail = f.slots.get('conversation.chat.turnTail:spec2gds-proposal-review');
-  const tree = f.render(tail.component({ matched: { review: {
-    proposalId: 'proposal', state: 'ready', domain: 'circuit', artifact: { title: 'Add instance and port' },
-    presentation: { previewAvailable: true, summary: 'Wire port.', groups: [] },
-    preview: {
-      base_document: { components: [{ id: 'c1', label: 'Adder', terminals: [] }], design: { instances: [], boundary_terminals: [], nets: [] } },
-      candidate: {
-        components: [{ id: 'c1', label: 'Adder', terminals: [] }],
-        design: {
-          instances: [{ id: 'u1', label: 'U1' }],
-          boundary_terminals: [{ id: 'p1', label: 'Out' }],
-          nets: [{ id: 'n1', label: 'net', endpoints: [{ kind: 'boundary', terminal_id: 'p1' }, { kind: 'instance', instance_id: 'u1' }] }],
-        },
-      },
-      diff: { added: [{ kind: 'instance', id: 'u1' }, { kind: 'boundary_terminal', id: 'p1' }], removed: [], changed: [], connections_changed: ['n1'] },
-    },
-  } } }));
-  const svgs = nodes(tree, node => node.type === 'svg');
-  assert.equal(svgs.length, 2);
-  assert.match(content(svgs[0]), /No circuit elements/);
-  assert.match(content(svgs[1]), /PortOut/);
-  assert.match(content(svgs[1]), /U1/);
-  assert.doesNotMatch(content(svgs[1]), /ComponentAdder/);
-  assert.equal(nodes(svgs[1], node => node.type === 'line').length, 1);
+  assert.match(content(tree), /Before · No circuit elements/);
+  assert.match(content(tree), /After · Schematic unavailable/);
+  assert.match(content(tree), /1 added/);
+  assert.equal(nodes(tree, node => node.type === 'img').length, 0);
 });
 
 test('hero branding replaces DeepSeek mark/headline/title/favicon with spec2hw identity', () => {

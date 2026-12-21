@@ -67,7 +67,10 @@ for (const key of ["generic", "buffer", "not", "and", "nand", "or", "nor", "xor"
   defaultRendererRegistry.registerSvg(key, genericSvgRenderer);
 }
 
+export type SvgElementChange = "added" | "removed" | "changed";
+
 export interface SvgExportOptions {
+  elementChanges?: ReadonlyMap<string, SvgElementChange>;
   selection?: string[];
   padding?: number;
   showTimingOverlay?: boolean;
@@ -299,12 +302,18 @@ export function renderCircuitSvg(document: CircuitDocument, options: SvgExportOp
   const theme = options.theme ?? blueprintSlateTheme;
   const color = theme.colors;
   const components = new Map(document.components.map((component) => [component.id, component]));
-  const netMarkup = nets.map((net) => routeMarkup(document, terminalPoints, net.id)).join("");
+  const highlight = (key: string, markup: string): string => {
+    const change = options.elementChanges?.get(key);
+    return change ? `<g data-circuit-change="${change}">${markup}</g>` : markup;
+  };
+  const netMarkup = nets.map((net) =>
+    highlight(`net:${net.id}`, routeMarkup(document, terminalPoints, net.id)),
+  ).join("");
   const instanceMarkup = instances.flatMap((instance) => {
     const component = components.get(instance.component_id);
     const geometry = instanceGeometry[instance.id];
     if (!component || !geometry) return [];
-    return [`<g data-instance-id="${escapeXml(instance.id)}">${registry.svg(component.appearance.renderer_key)({ component, geometry, label: instance.label })}</g>`];
+    return [highlight(`instance:${instance.id}`, `<g data-instance-id="${escapeXml(instance.id)}">${registry.svg(component.appearance.renderer_key)({ component, geometry, label: instance.label })}</g>`)];
   }).join("");
   const boundaryMarkup = boundaries.map(terminal => `<g data-boundary-id="${escapeXml(terminal.id)}"/>`).join("");
   const frameMarkup = container ? [
@@ -384,7 +393,10 @@ export function renderCircuitSvg(document: CircuitDocument, options: SvgExportOp
         const collapsedCount = item.definition.struct_type && collapsedStructPorts.has(item.key)
           ? (allMembersByParent.get(item.key)?.length ?? 0)
           : undefined;
-        chunks.push(terminalMarkup(item, collapsedCount));
+        const markup = terminalMarkup(item, collapsedCount);
+        chunks.push(isBoundary
+          ? highlight(`boundary_terminal:${item.key.slice("boundary:".length)}`, markup)
+          : markup);
       }
     }
     return chunks.join("");
@@ -416,6 +428,13 @@ export function renderCircuitSvg(document: CircuitDocument, options: SvgExportOp
     `<svg xmlns="http://www.w3.org/2000/svg" width="${Math.ceil(width)}" height="${Math.ceil(height)}" viewBox="${minX} ${minY} ${width} ${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(document.label)}">`,
     `<defs><pattern id="canvas-grid" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="${color.grid}"/></pattern><filter id="component-shadow" x="-20%" y="-20%" width="140%" height="160%"><feDropShadow dx="0" dy="1" stdDeviation="1.5" flood-color="${color.chrome}" flood-opacity="0.08"/></filter></defs>`,
     `<style>.design-frame-border{fill:none;stroke:${color.border_strong};stroke-width:1.5}.design-frame-header{fill:${color.surface};stroke:${color.border_strong};stroke-width:1}.canvas-background{fill:${color.canvas}}.component{fill:${color.surface};stroke:${color.border_strong};stroke-width:1.5;filter:url(#component-shadow)}.component-eyebrow,.design-frame-description{fill:${color.text_muted};font:11px ui-monospace,SFMono-Regular,Consolas,monospace}.component-label{fill:${color.text};font:600 16px Inter,system-ui,sans-serif}.component-symbol{fill:${color.primary};font:12px ui-monospace,monospace}.net{fill:none;stroke:${color.net};stroke-width:1.8}.net--locked{stroke:${color.net};stroke-width:2;stroke-dasharray:7 3}.junction{fill:${color.net}}.port{fill:${color.primary};stroke:${color.surface};stroke-width:2}.port-label{fill:${color.text_muted};font:10px ui-monospace,monospace}.boundary-port-label{font-size:11px}.cycle-edge{stroke:${color.net};stroke-width:2;stroke-dasharray:8 7}.cycle-edge--locked{stroke:${color.net};stroke-width:2.5}.cycle-edge-label{fill:${color.net};font:600 10px Inter,system-ui,sans-serif}.stage-label{fill:${color.text_muted};font:600 10px Inter,system-ui,sans-serif}.latency-label rect{fill:${color.surface};stroke:${color.border_strong}}.latency-label text{fill:${color.text};font:600 10px Inter,system-ui,sans-serif}.latency-label--cdc rect,.latency-label--backward rect,.latency-label--unavailable rect{fill:${color.warning_surface};stroke:${color.warning}}.latency-label--cdc text,.latency-label--backward text,.latency-label--unavailable text{fill:${color.warning}}</style>`,
+    options.elementChanges?.size ? `<style>
+      [data-circuit-change="added"]{--change:#12815c}
+      [data-circuit-change="removed"]{--change:#cd4758}
+      [data-circuit-change="changed"]{--change:#b76b13}
+      [data-circuit-change] :is(.component,.net,.port){stroke:var(--change);stroke-width:2.8}
+      [data-circuit-change] :is(.junction,.port){fill:var(--change)}
+    </style>` : "",
     `<rect x="${minX}" y="${minY}" width="${width}" height="${height}" class="canvas-background"/>`,
     `<rect x="${minX}" y="${minY}" width="${width}" height="${height}" fill="url(#canvas-grid)"/>`,
     `${frameMarkup}<g class="cycle-edges">${cycleEdgeMarkup}</g><g class="nets">${netMarkup}</g><g class="instances">${instanceMarkup}${boundaryMarkup}</g><g class="ports">${portMarkup}</g><g class="latencies">${latencyMarkup}</g>`,
