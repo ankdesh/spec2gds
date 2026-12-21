@@ -111,10 +111,8 @@ def test_delete_component_removes_owned_internal_design_unless_externally_used(t
     saved = edit(created,
                  {"type": "add_component_port", "component": leaf["ref"], "port": wire},
                  {"type": "add_component_port", "component": parent["ref"], "port": wire},
-                 {"type": "upsert_entity_section", "parent": parent["ref"], "section_type": "sv",
-                  "payload": {"content": "// Reference implementation"}},
                  {"type": "create_internal_design", "component": parent["ref"], "design_id": "parent_impl",
-                  "name": "Parent internal Design", "sv_disposition": "retain_reference"},
+                  "name": "Parent internal Design"},
                  {"type": "create_internal_design", "component": outer["ref"], "design_id": "outer_impl",
                   "name": "Outer internal Design"})
     parent_impl = next(item["ref"] for item in saved["designs"] if item["ref"]["entity_id"] == "parent_impl")

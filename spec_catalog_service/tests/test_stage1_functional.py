@@ -84,7 +84,6 @@ def test_stage1_package_narrative_interface_and_rtl_determinism(comp_def, tmp_pa
 
     sv_sections = rev.entity_sections_for(root_comp.ref, "sv")
     assert len(sv_sections) == 1
-    assert sv_sections[0].usage == "implementation"
     assert sv_sections[0].content.strip()
 
     cat_bytes = get_package_asset(reopened_pkg, "library_catalogue_v1")

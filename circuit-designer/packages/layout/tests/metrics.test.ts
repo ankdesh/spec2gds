@@ -228,6 +228,6 @@ describe("pluggable layout registry, algorithms, and quality metrics", () => {
     });
     expect(candidate.x).toBeGreaterThanOrEqual(260);
     expect(Math.abs(candidate.y - 400)).toBeLessThanOrEqual(40);
-    expect(candidate.pinned).toBe(true);
+    expect(candidate.pinned).toBe(false);
   });
 });

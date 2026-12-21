@@ -338,13 +338,13 @@ def test_circuit_child_design_launch_uses_bound_revision_and_access(client, tmp_
 
     leaf_token = launches[leaf.json()["document_id"]][1]
     assert save(launches[read_only_leaf.json()["document_id"]][1], "readonly", "")["diagnostics"][0]["code"] == "source_read_only"
-    assert save(launches[child.json()["document_id"]][1], "design", "")["diagnostics"][0]["code"] == "systemverilog_unavailable"
+    assert save(launches[child.json()["document_id"]][1], "design", "")["diagnostics"][0]["code"] == "replacement_confirmation_required"
     composite = client.post("/circuit-designer/launch",
         params={"owner_document_key": snapshot["owner_document_key"]},
         json={"entity_kind": "component", "entity_id": "composite"})
     assert composite.is_success, composite.text
     composite_token = launches[composite.json()["document_id"]][1]
-    assert save(composite_token, "composite", "")["diagnostics"][0]["code"] == "systemverilog_unavailable"
+    assert save(composite_token, "composite", "")["diagnostics"][0]["code"] == "replacement_confirmation_required"
     assert save(leaf_token, "stale", "", "stale")["diagnostics"][0]["code"] == "source_revision_conflict"
     for index, text in enumerate(("module extra; endmodule", "`include \"elsewhere.sv\"", "é" * (128 * 1024 + 1))):
         assert save(leaf_token, f"invalid-{index}", text)["diagnostics"][0]["code"] == "source_sync_rejected"
@@ -431,5 +431,5 @@ def test_fsm_creation_saves_draft_ports_and_graph_atomically(client, tmp_path, m
         headers={"Authorization": f"Bearer {tokens[0]}"},
         json={"request_id": "fsm_sv", "base_source_revision_hash": revision.source_revision_hash, "content": ""})
     assert rejected.is_success, rejected.text
-    assert rejected.json()["diagnostics"][0]["code"] == "systemverilog_unavailable"
+    assert rejected.json()["diagnostics"][0]["code"] == "replacement_confirmation_required"
     assert path.read_bytes() == persisted

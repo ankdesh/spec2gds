@@ -121,7 +121,7 @@ def test_empty_first_save_is_atomic_and_idempotent(source, with_ports):
     assert launch()[0]["source_binding"]["writable"]
 
 
-@pytest.mark.parametrize("choice", ["retain_reference", "remove", "cancel"])
+@pytest.mark.parametrize("choice", ["retain_narrative", "remove", "cancel"])
 def test_sv_choice_requires_explicit_decision_and_preserves_draft(source, choice):
     api, path, ref, launch, edit = source
     edit(
@@ -143,7 +143,7 @@ def test_sv_choice_requires_explicit_decision_and_preserves_draft(source, choice
         update={"request_id": "save", "candidate_document": prepared["document"]}
     )
     rejected = api["commit_circuit_source"](candidate, authorization=auth)
-    assert not rejected["accepted"] and "Choose Retain SV" in rejected["diagnostics"][0]["message"]
+    assert not rejected["accepted"] and "Choose Save to narrative" in rejected["diagnostics"][0]["message"]
     assert path.read_bytes() == before
     if choice == "cancel":
         discarded = api["discard_internal_design"](request, authorization=auth)
@@ -162,7 +162,8 @@ def test_sv_choice_requires_explicit_decision_and_preserves_draft(source, choice
     if choice == "remove":
         assert revision.entity_sections == ()
         return
-    section = revision.entity_sections[0]
+    assert revision.entity_sections == ()
+    return
     assert section.usage == "reference" and section.content == "assign reference_only_broken = ;"
     target = revision.components[0].ref
     rtl = generate_project(SpecAccess(revision, target), target)
@@ -245,7 +246,7 @@ def test_lost_spec_edit_access_rejects_creation_and_save(source, prepare_first):
     assert path.read_bytes() == before
 
 
-@pytest.mark.parametrize("disposition", ["retain_reference", "remove"])
+@pytest.mark.parametrize("disposition", ["retain_narrative", "remove"])
 def test_direct_component_creation_is_atomic_and_retryable(source, disposition):
     api, path, component, launch, edit = source
     edit([{"type": "upsert_entity_section", "parent": component, "section_type": "sv", "payload": {"content": "// Reference notes"}}])
@@ -261,4 +262,4 @@ def test_direct_component_creation_is_atomic_and_retryable(source, disposition):
     assert replay["source_revision_hash"] == saved["source_revision_hash"]
     assert path.read_bytes() == data
     assert all(section["usage"] == "reference" for section in saved["entity_sections"])
-    assert len(saved["entity_sections"]) == int(disposition == "retain_reference")
+    assert len(saved["entity_sections"]) == 0

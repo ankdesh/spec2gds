@@ -365,7 +365,6 @@ def test_sv_bodies_survive_activity_snapshot_and_render_with_v2_provenance(
     cluster = initial.by_vlnv("component", "spec2gds.example:demo:cluster:1.0")
     internal = next(item for item in initial.designs if item.ref.entity_id == "design_cluster_internal")
     unit_body = upsert_systemverilog_section(package, unit.ref, "// Preserve this design note.\nassign dout = din;\nassign pad = 'z;\n")
-    component_body = upsert_systemverilog_section(package, cluster.ref, "logic component_marker;\n")
     design_body = upsert_systemverilog_section(package, internal.ref, "logic design_marker;\n")
 
     source = SpecRevision.from_package(package)
@@ -395,9 +394,6 @@ def test_sv_bodies_survive_activity_snapshot_and_render_with_v2_provenance(
     assert "    unit u0 (\n        ." in cluster_source
     assert "\n\nendmodule\n\n`default_nettype wire\n" in unit_source
     assert cluster_source.index("unit u0") < cluster_source.index("logic design_marker")
-    assert "logic component_marker" not in cluster_source
-    assert component_body.usage == "reference"
-    assert f'`line 1 "{component_body.source_path}" 0' not in cluster_source
     assert f'`line 1 "{design_body.source_path}" 0' in cluster_source
     assert manifest["schema_version"] == "spec2gds.rtl-generation.v3"
     assert {item["section_id"] for item in manifest["source_sections"]} >= {

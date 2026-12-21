@@ -11,14 +11,14 @@ describe("component placement and atomic add-and-place", () => {
       y: 240,
       width: 180,
       height: 100,
-      pinned: true,
+      pinned: false,
     });
   });
 
   test("picks non-overlapping coordinates when invoked without a pointer location", () => {
     const doc = createEmptyCircuitDocument("local_non_overlap");
     const first = computeNewInstanceGeometry(doc, undefined);
-    expect(first).toEqual({ x: 80, y: 80, width: 180, height: 100, pinned: true });
+    expect(first).toEqual({ x: 80, y: 80, width: 180, height: 100, pinned: false });
 
     doc.layout.instance_geometry.existing_a = first;
     const layoutStub = {
@@ -76,6 +76,6 @@ describe("component placement and atomic add-and-place", () => {
     const next = computeNewInstanceGeometry(doc, undefined, undefined, "neighbor-aware", ["anchor"]);
     expect(next.x).toBeGreaterThanOrEqual(260);
     expect(Math.abs(next.y - 320)).toBeLessThanOrEqual(40);
-    expect(next.pinned).toBe(true);
+    expect(next.pinned).toBe(false);
   });
 });

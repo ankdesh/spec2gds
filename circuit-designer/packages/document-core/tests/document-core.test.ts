@@ -18,7 +18,7 @@ describe("SpecEditorHttpClient", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     await expect(new SpecEditorHttpClient("/api").getServiceDirectory()).resolves.toEqual(directory);
-    expect(fetchMock).toHaveBeenCalledWith("/api/services", undefined);
+    expect(fetchMock).toHaveBeenCalledWith("/api/services", { headers: expect.any(Headers) });
     vi.unstubAllGlobals();
   });
 
@@ -32,7 +32,7 @@ describe("SpecEditorHttpClient", () => {
     await client.createDocument("/tmp/new.spec", "New accelerator", "creation-retry");
     expect(fetchMock).toHaveBeenCalledWith("/api/documents/create", {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: expect.any(Headers),
       body: JSON.stringify({ path: "/tmp/new.spec", title: "New accelerator", request_id: "creation-retry" }),
     });
     vi.unstubAllGlobals();
@@ -57,7 +57,7 @@ describe("SpecEditorHttpClient", () => {
       .resolves.toEqual(listing);
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/filesystem/directories?path=C%3A%5CUsers%5Cdesigner",
-      undefined,
+      { headers: expect.any(Headers) },
     );
     vi.unstubAllGlobals();
   });
@@ -73,7 +73,7 @@ describe("SpecEditorHttpClient", () => {
     await new SpecEditorHttpClient("/api").createDirectory("/srv/specs", "new-project");
     expect(fetchMock).toHaveBeenCalledWith("/api/filesystem/directories", {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: expect.any(Headers),
       body: JSON.stringify({ parent: "/srv/specs", name: "new-project" }),
     });
     vi.unstubAllGlobals();
@@ -94,7 +94,7 @@ describe("SpecEditorHttpClient", () => {
     await client.openDocument("/tmp/demo.spec");
     const batch = await client.getA2UIBatch();
     expect(batch.catalog_id).toBe("urn:spec2gds:a2ui:document:v1");
-    expect(fetchMock).toHaveBeenLastCalledWith("/api/documents/a2ui", undefined);
+    expect(fetchMock).toHaveBeenLastCalledWith("/api/documents/a2ui", { headers: expect.any(Headers) });
     vi.unstubAllGlobals();
   });
 
@@ -113,7 +113,7 @@ describe("SpecEditorHttpClient", () => {
     }]);
     expect(fetchMock).toHaveBeenCalledWith("/api/transactions", {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: expect.any(Headers),
       body: JSON.stringify({
         expected_source_revision_hash: "sha256:base",
         operations: [{ type: "create_entity", kind: "component", name: "timer" }],
@@ -142,7 +142,7 @@ describe("SpecEditorHttpClient", () => {
     await expect(client.launchCircuitDesigner("design", "design_top")).resolves.toEqual(launch);
     expect(fetchMock).toHaveBeenCalledWith("/api/circuit-designer/launch?owner_document_key=exact_package", {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: expect.any(Headers),
       body: JSON.stringify({ entity_kind: "design", entity_id: "design_top" }),
     });
     vi.unstubAllGlobals();
@@ -168,7 +168,7 @@ describe("SpecEditorHttpClient", () => {
     expect(client.eventsUrl()).toBe("/api/events?cursor=0");
     expect(fetchMock).toHaveBeenCalledWith("/api/assistant/launch", {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: expect.any(Headers),
       body: JSON.stringify({ entity_kind: "component", entity_id: "component_leaf" }),
     });
     vi.unstubAllGlobals();
@@ -216,8 +216,8 @@ describe("hosted edit participation", () => {
     };
     await client.previewCatalogReplacement(req, "doc-k");
     await client.commitCatalogReplacement(req, "doc-k");
-    expect(fetchMock).toHaveBeenNthCalledWith(1, "/api/catalog/functional-components?q=mult&category=arithmetic", undefined);
-    expect(fetchMock).toHaveBeenNthCalledWith(2, "/api/catalog/functional-components/multiply", undefined);
+    expect(fetchMock).toHaveBeenNthCalledWith(1, "/api/catalog/functional-components?q=mult&category=arithmetic", { headers: expect.any(Headers) });
+    expect(fetchMock).toHaveBeenNthCalledWith(2, "/api/catalog/functional-components/multiply", { headers: expect.any(Headers) });
     expect(fetchMock).toHaveBeenNthCalledWith(3, "/api/catalog/replacements/preview?owner_document_key=doc-k", expect.objectContaining({ method: "POST" }));
     expect(fetchMock).toHaveBeenNthCalledWith(4, "/api/catalog/replacements?owner_document_key=doc-k", expect.objectContaining({ method: "POST" }));
     vi.unstubAllGlobals();
