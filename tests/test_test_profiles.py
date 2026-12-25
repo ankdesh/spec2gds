@@ -200,12 +200,13 @@ def test_failed_build_blocks_consumers_but_runs_independent_checks(tmp_path):
     assert "This run is incomplete." in html
 
 
-def test_missing_live_key_continues_other_checks_and_returns_incomplete(tmp_path, monkeypatch):
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+@pytest.mark.parametrize("provider", ["amazon-bedrock", "openai"])
+def test_missing_live_credentials_continues_other_checks_and_returns_incomplete(tmp_path, provider):
+    environment = {"PATH": os.environ["PATH"], "ASSISTANT_MODEL_PROVIDER": provider}
     unavailable = command_suite("live", "raise SystemExit(0)", requirements=("live",))
     independent = command_suite("independent", "raise SystemExit(0)")
     report = {"profile": "fast"}
-    assert runner.execute([unavailable, independent], tmp_path, dict(os.environ), report) == 1
+    assert runner.execute([unavailable, independent], tmp_path, environment, report) == 1
     assert report["status"] == "incomplete"
     assert report["counts"] == {"passed": 1, "failed": 0, "unverified": 1}
     assert "no live inference" in report["suites"][0]["reason"]
@@ -317,7 +318,10 @@ def test_unavailable_ports_are_reported_without_stopping_non_browser_checks(tmp_
     environment = runner.isolated_environment(tmp_path)
     assert "Loopback denied" in environment["SPEC2GDS_TEST_PORT_ERROR"]
     assert Path(environment["SPEC2GDS_TEST_SERVICE_CONFIG"]).exists()
-    assert runner.prerequisite_errors(("live",), {"OPENAI_API_KEY": "configured"}) == []
+    assert runner.prerequisite_errors(("live",), {"AWS_PROFILE": "configured"}) == []
+    assert runner.prerequisite_errors(
+        ("live",), {"ASSISTANT_MODEL_PROVIDER": "openai", "OPENAI_API_KEY": "configured"}
+    ) == []
 
 
 def test_suite_inventory_commands_and_paths_are_valid():
@@ -358,7 +362,7 @@ def test_focused_live_uses_its_own_profile_and_credentials():
         assert not any(suite.id.startswith("focused-live-")
                        for suite in runner.select_suites(profile, runner.SCOPES))
     assert runner.prerequisite_errors(("bedrock",), {"AWS_DEFAULT_REGION": "test"})
-    assert runner.prerequisite_errors(("bedrock",), {"AWS_PROFILE": "test"})
+    assert not runner.prerequisite_errors(("bedrock",), {"AWS_PROFILE": "test"})
     assert not runner.prerequisite_errors(("bedrock",), {"AWS_REGION": "test", "AWS_PROFILE": "test"})
 
 
