@@ -242,6 +242,14 @@ A component with an internal design edits that internal design. A leaf
 component has no internal topology to edit, so Circuit Designer shows a
 read-only preview of the component and its physical ports.
 
+### Binding fields across a source change
+
+Launch and takeover report the enclosing Component, when one exists, and the
+available editing capabilities for the current projection. A Component can
+permit SystemVerilog editing while its Circuit preview is read-only. Resolve
+and save can refresh the binding as the source changes. Keep the permission,
+revision, and implementation checks for each route when sharing binding logic.
+
 ## Editing model
 
 Circuit Designer uses a private draft instead of changing the session after
