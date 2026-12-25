@@ -37,7 +37,7 @@ test("manifest.json schema, sample files, and track coverage are consistent", ()
   assert.equal(manifest.schema_version, SCHEMA_VERSION);
   assert.equal(manifest.preset, "focused");
   assert.equal(manifest.provider, "amazon-bedrock");
-  assert.equal(manifest.default_model, "global.amazon.ergo-1.0");
+  assert.equal(manifest.default_model, "us.anthropic.claude-sonnet-4-6");
 
   const contract = readFileSync(resolve(REPO_ROOT, "docs/ai-assistant.md"), "utf8");
   for (const item of manifest.cases) {

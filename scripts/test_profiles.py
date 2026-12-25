@@ -254,6 +254,7 @@ def tool_version(command: list[str], env: dict[str, str]) -> str:
 def prerequisite_errors(requirements: tuple[str, ...], env: dict[str, str]) -> list[str]:
     """Inspect availability, without installing packages or contacting a provider."""
     errors = []
+    live_provider = env.get("ASSISTANT_MODEL_PROVIDER") or "amazon-bedrock"
     paths = {"python": ".venv/bin/python", "circuit": "circuit-designer/node_modules",
              "assistant": "ai-assistant/node_modules", "scenarios": "tests/ui-scenarios/node_modules"}
     for requirement in requirements:
@@ -278,14 +279,15 @@ def prerequisite_errors(requirements: tuple[str, ...], env: dict[str, str]) -> l
             directory = Path(env["PLAYWRIGHT_BROWSERS_PATH"])
             if not directory.exists() or not list(directory.glob("chromium*")):
                 errors.append("Playwright Chromium is unavailable; run scripts/setup-all.sh.")
-        if requirement == "live" and not env.get("OPENAI_API_KEY", "").strip():
+        if requirement == "live" and live_provider not in {"amazon-bedrock", "openai"}:
+            errors.append("ASSISTANT_MODEL_PROVIDER must be amazon-bedrock or openai.")
+        if requirement == "live" and live_provider == "openai" and not env.get("OPENAI_API_KEY", "").strip():
             errors.append("OPENAI_API_KEY is unavailable; no live inference was performed.")
-        if requirement == "bedrock":
-            region = any(env.get(key, "").strip() for key in ("AWS_REGION", "AWS_DEFAULT_REGION"))
+        if requirement == "bedrock" or (requirement == "live" and live_provider == "amazon-bedrock"):
             credentials = any(env.get(key, "").strip() for key in ("AWS_BEARER_TOKEN_BEDROCK", "AWS_PROFILE"))
             credentials |= all(env.get(key, "").strip() for key in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"))
-            if not region or not credentials:
-                errors.append("Bedrock region or credentials are unavailable; no live inference was performed.")
+            if not credentials:
+                errors.append("Bedrock credentials are unavailable; no live inference was performed.")
         if requirement == "zstd" and not shutil.which("zstd", path=env.get("PATH")):
             errors.append("zstd is required to read focused turn evidence.")
         if requirement == "hardware":
@@ -765,7 +767,6 @@ def main(argv: list[str] | None = None) -> int:
     if args.coverage:
         env["SPEC2GDS_TEST_COVERAGE"] = "1"
     env.setdefault("OPENAI_MODEL", "gpt-4o-mini")
-    env.setdefault("OPENAI_BASE_URL", "https://api.openai.com/v1")
     endpoint = urlsplit(env.get("OPENAI_BASE_URL", "https://api.openai.com/v1"))
     host = endpoint.hostname or ""
     if ":" in host:
@@ -773,13 +774,18 @@ def main(argv: list[str] | None = None) -> int:
     if endpoint.port:
         host += f":{endpoint.port}"
     safe_endpoint = urlunsplit((endpoint.scheme, host, endpoint.path, "", ""))
+    live_provider = env.get("ASSISTANT_MODEL_PROVIDER") or "amazon-bedrock"
+    bedrock_region = env.get("AWS_REGION") or env.get("AWS_DEFAULT_REGION") or "us-east-1"
+    bedrock_model = env.get("BEDROCK_MODEL") or "us.anthropic.claude-sonnet-4-6"
+    live_model = ({"name": env["OPENAI_MODEL"], "endpoint": safe_endpoint}
+                  if live_provider == "openai" else {"name": bedrock_model, "region": bedrock_region})
     report = {"schema_version": "spec2gds.test-run.v1", "profile": profile,
               "scopes": sorted(scopes), "started_at": datetime.now(UTC).isoformat(),
               "source_revision": tool_version(["git", "rev-parse", "HEAD"], env),
               "source_dirty": bool(tool_version(["git", "status", "--porcelain"], env)),
               "versions": {name: tool_version([name, "--version"], env)
                            for name in ("python3", "node", "npm", "uv", "verilator")},
-              "model": {"name": env.get("OPENAI_MODEL", "gpt-4o-mini"), "endpoint": safe_endpoint,
+              "model": {"provider": live_provider, **live_model,
                         "smoke_step_limit": 6, "smoke_output_token_limit": 4096},
               "optional_toolchains": {name: "configured" if env.get(name) else "not configured; not claimed"
                                       for name in ("SYSTEMC_PREFIX", "CIRCT_PREFIX")},
@@ -795,15 +801,15 @@ def main(argv: list[str] | None = None) -> int:
               "coverage_gaps": ["automated visual baselines",
                                 "system-wide performance and accessibility thresholds"], "suites": []}
     if profile == "focused-live":
-        report["model"] = {"name": args.model or env.get("BEDROCK_MODEL") or "global.amazon.ergo-1.0",
-                           "provider": "amazon-bedrock", "region": env.get("AWS_REGION") or env.get("AWS_DEFAULT_REGION"),
+        report["model"] = {"name": args.model or bedrock_model,
+                           "provider": "amazon-bedrock", "region": bedrock_region,
                            "focused_step_limit": 3, "clarified_step_limit": 4}
     elif profile == "assistant-comprehensive":
-        model_default = "gpt-4o-mini" if args.provider == "openai" else "global.amazon.ergo-1.0"
+        model_default = "gpt-4o-mini" if args.provider == "openai" else "us.anthropic.claude-sonnet-4-6"
         model_env = env.get("OPENAI_MODEL") if args.provider == "openai" else env.get("BEDROCK_MODEL")
         report["model"] = {"name": args.model or model_env or model_default,
                            "provider": args.provider,
-                           "region": safe_endpoint if args.provider == "openai" else (env.get("AWS_REGION") or env.get("AWS_DEFAULT_REGION")),
+                           "region": safe_endpoint if args.provider == "openai" else bedrock_region,
                            "focused_step_limit": 3, "clarified_step_limit": 4}
     if profile == "fast":
         report["coverage_gaps"].append(

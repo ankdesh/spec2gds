@@ -5,7 +5,7 @@ import { join } from "node:path";
 export type ModelProvider = "amazon-bedrock" | "openai";
 
 export const DEFAULT_PROVIDER: ModelProvider = "amazon-bedrock";
-export const DEFAULT_BEDROCK_MODEL = "global.amazon.ergo-1.0";
+export const DEFAULT_BEDROCK_MODEL = "us.anthropic.claude-sonnet-4-6";
 export const DEFAULT_OPENAI_MODEL = "gpt-4o-mini";
 export const DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1";
 
@@ -21,16 +21,21 @@ export interface ProviderPatchOptions {
   readonly circuitAllowlist: string;
 }
 
+export function resolveLiveScenarioEnvironment(): ResolvedProviderEnvironment {
+  const provider = process.env.ASSISTANT_MODEL_PROVIDER || DEFAULT_PROVIDER;
+  if (provider !== "amazon-bedrock" && provider !== "openai") {
+    throw new Error("ASSISTANT_MODEL_PROVIDER must be amazon-bedrock or openai.");
+  }
+  return resolveProviderEnvironment(provider);
+}
+
 /** Validate provider selection and ambient credentials before starting services. */
 export function resolveProviderEnvironment(
   provider: ModelProvider = DEFAULT_PROVIDER,
   modelOverride?: string,
 ): ResolvedProviderEnvironment {
   if (provider === "amazon-bedrock") {
-    const region = process.env.AWS_REGION || process.env.AWS_DEFAULT_REGION || "";
-    if (!region) {
-      throw new Error("AWS_REGION or AWS_DEFAULT_REGION must be set for AWS Bedrock evaluation runs.");
-    }
+    const region = process.env.AWS_REGION || process.env.AWS_DEFAULT_REGION || "us-east-1";
     const hasAuth = Boolean(
       process.env.AWS_BEARER_TOKEN_BEDROCK ||
         process.env.AWS_PROFILE ||

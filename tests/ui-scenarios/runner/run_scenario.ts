@@ -1,4 +1,5 @@
 /** Isolated integration scenarios; run separately from non-UI acceptance. */
+import { DEFAULT_PROVIDER, resolveLiveScenarioEnvironment } from "../focused-lists/provider_patch.js";
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
@@ -42,7 +43,14 @@ if (scenario === "generalization" && !liveModel) throw new Error("Generalization
 const evalCases = JSON.parse(readFileSync(join(root, "tests/evaluation/rtl/cases.json"), "utf8")).cases;
 const evalCase = scenario === "generalization" ? evalCases.find((item: any) => item.id === option("--eval-case", "")) : null;
 if (scenario === "generalization" && !evalCase) throw new Error("Choose --eval-case from the portable evaluation manifest.");
-if (liveModel && !process.env.OPENAI_API_KEY) throw new Error("Live smoke requires OPENAI_API_KEY; deterministic runs do not.");
+const liveRoute = liveModel ? resolveLiveScenarioEnvironment() : undefined;
+const liveRuntime = liveRoute && {
+  provider: liveRoute.provider,
+  model: liveRoute.model,
+  ...(liveRoute.provider === "amazon-bedrock"
+    ? { region: liveRoute.locationLabel }
+    : { base_url: liveRoute.locationLabel }),
+};
 const runId = new Date().toISOString().replace(/[:.]/g, "-");
 const output = resolve(option("--output", join(root, "tests/ui-scenarios/results", `${scenario}-${runId}`)));
 mkdirSync(output, { recursive: true });
@@ -267,6 +275,8 @@ async function run(): Promise<void> {
     ASSISTANT_PROFILE: "spec2gds-web",
     SPEC2GDS_SESSION_COMPRESSION: "none", ASSISTANT_MAX_STEPS_PER_TURN: scenario === "smoke" ? "6" : process.env.ASSISTANT_MAX_STEPS_PER_TURN || (liveModel ? "12" : "5"),
     ASSISTANT_MAX_OUTPUT_TOKENS: scenario === "smoke" ? "4096" : process.env.ASSISTANT_MAX_OUTPUT_TOKENS || (liveModel ? "8192" : "1200"),
+    ASSISTANT_MODEL_PROVIDER: fixture ? "openai" : liveRoute?.provider || DEFAULT_PROVIDER,
+    ...(liveRuntime?.region ? { AWS_REGION: liveRuntime.region } : {}),
     ...(fixture ? { OPENAI_API_KEY: "local-fixture", OPENAI_BASE_URL: fixture.url, OPENAI_MODEL: "gpt-4o-mini", OPENAI_API: "openai-completions" } : {}) };
   const ownerArgs = ["run", "--no-sync", "spec2gds-spec-service", "--service-config", configPath, ...(approval === "review" ? ["--require-human-approval"] : [])];
   let ownerProcess = start("owner", "uv", ownerArgs, root, env);
@@ -382,7 +392,7 @@ async function run(): Promise<void> {
       }
       await openAssistant(conversation, assistant, ["automatic", "architecture", "generalization", "smoke"].includes(scenario));
       if (scenario === "smoke") {
-        records.push({ runtime: { model: env.OPENAI_MODEL || "gpt-4o-mini",
+        records.push({ runtime: { ...liveRuntime,
           output_token_limit: 4096, step_limit: 6, evidence: "live-model/real-services" } });
         await runSmoke({ caseId: smokeCase as SmokeCase, serviceUrl: owner, assistantUrl: assistant,
           packagePath, documentId, conversation, editor, records, json, openEditor, prompt, savedSnapshot });
@@ -438,7 +448,7 @@ async function run(): Promise<void> {
         return;
       }
       if (evalCase) {
-        records.push({ runtime: { model: env.OPENAI_MODEL || "gpt-4o-mini", base_url: env.OPENAI_BASE_URL || "https://api.openai.com/v1",
+        records.push({ runtime: { ...liveRuntime,
           output_token_limit: Number(env.ASSISTANT_MAX_OUTPUT_TOKENS), step_limit: Number(env.ASSISTANT_MAX_STEPS_PER_TURN) } });
         await prompt(conversation, evalCase.request);
         const architectureCard = conversation.locator('[data-s2g-architecture-review="pending"]').last();

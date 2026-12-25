@@ -91,7 +91,7 @@ regression check. Keep lint, RTL generation, and simulation evidence distinct.
 ### Execution Prerequisites
 - Python 3.12+ with root `uv` virtual environment.
 - Node.js 24.2+ (or 22.19+ for Assistant alone).
-- Configured `OPENAI_API_KEY` for Live model smoke and Full regression.
+- Configured AWS Bedrock credentials for Live model smoke and Full regression. These profiles default to Claude Sonnet 4.6 in `us-east-1`. To use OpenAI, set `ASSISTANT_MODEL_PROVIDER=openai` and configure `OPENAI_API_KEY`.
 - Playwright Chromium browser binaries for browser checks (`npx playwright install chromium`).
 - Verilator 5.x and GNU Make for RTL Activity verification.
 

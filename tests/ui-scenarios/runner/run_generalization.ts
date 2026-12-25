@@ -1,4 +1,5 @@
 /** Repeated live inference evaluation; never route requests to canned fixtures. */
+import { resolveLiveScenarioEnvironment } from "../focused-lists/provider_patch.js";
 import { selectedEvaluationCases } from "./generalization_state.js";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -12,9 +13,14 @@ const manifest=JSON.parse(readFileSync(join(root,"tests/evaluation/rtl/cases.jso
 const output=resolve(option("--output",join(root,"tests/ui-scenarios/results",`generalization-${Date.now()}`)));
 mkdirSync(output,{recursive:true});
 const runs: any[]=[];
-if (!process.env.OPENAI_API_KEY) {
-  writeFileSync(join(output,"summary.json"),JSON.stringify({status:"unverified",reason:"OPENAI_API_KEY unavailable; no live inference runs performed.",cases:manifest.cases.map((item:any)=>item.id)},null,2));
-  throw new Error("OPENAI_API_KEY is required for repeated live-model evaluation.");
+try {
+  resolveLiveScenarioEnvironment();
+} catch (error) {
+  const reason = error instanceof Error ? error.message : String(error);
+  writeFileSync(join(output, "summary.json"), JSON.stringify({
+    status: "unverified", reason, cases: manifest.cases.map((item: any) => item.id),
+  }, null, 2));
+  throw error;
 }
 const repeats=Number(option("--repeats",String(manifest.live_repeats)));
 if(!Number.isSafeInteger(repeats)||repeats<1) throw new Error("--repeats must be a positive integer.");
