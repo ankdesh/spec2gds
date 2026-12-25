@@ -137,7 +137,11 @@ def test_upload_list_details_download_lifecycle(client: TestClient) -> None:
     path = f"/api/spec-catalog/v1/components/{alias}"
     alias_component = client.get(path)
     assert alias_component.status_code == 200
-    assert alias_component.json() == {**comp_data, "key": alias}
-    assert client.get(f"{path}/versions/1.0.0").json() == ver_data
+    canonical_path = f"/api/spec-catalog/v1/components/{key}"
+    assert alias_component.json() == {**client.get(canonical_path).json(), "key": alias}
+    assert (
+        client.get(f"{path}/versions/1.0.0").json()
+        == client.get(f"{canonical_path}/versions/1.0.0").json()
+    )
     assert client.get(f"{path}/versions/1.0.0/evidence").json()["items"] == ev_items
     assert client.get("/api/spec-catalog/v1/components/missing").status_code == 404

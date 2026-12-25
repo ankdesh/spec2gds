@@ -241,8 +241,8 @@ test("Bedrock restores the supported flag for an otherwise complete Spec edit", 
     type: "object", additionalProperties: false, required: ["supported", "unsupported_reason", "operations"],
     properties: {
       supported: { type: "boolean" },
-      unsupported_reason: { type: ["string", "null"] },
-      operations: { type: "array", items: { type: "object", required: ["type"], properties: { type: { const: "set_entity_metadata" } } } },
+      unsupported_reason: { oneOf: [{ type: "string" }, { type: "null" }] },
+      operations: { type: "array", items: { type: "object", required: ["type"], properties: { type: { type: "string", const: "set_entity_metadata" } } } },
     },
   };
   const tool = { ...flow, parameters: { properties: { value: valueSchema } } };
