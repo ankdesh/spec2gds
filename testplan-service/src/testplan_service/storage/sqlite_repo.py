@@ -818,30 +818,32 @@ class SqlitePlanRepository:
                 ),
             )
 
+    @staticmethod
+    def _decode_profile(row: sqlite3.Row) -> EvaluationProfile:
+        descriptors = [RealizationDescriptor.model_validate(d) for d in json.loads(row["realization_descriptors_json"])]
+        return EvaluationProfile(
+            id=row["id"],
+            plan_id=row["plan_id"],
+            display_name=row["display_name"],
+            coverage_checkpoint_id=row["coverage_checkpoint_id"],
+            source_snapshot_id=row["source_snapshot_id"],
+            source_snapshot_hash=row["source_snapshot_hash"],
+            dut_source_hash=row["dut_source_hash"],
+            root_occurrence_id=row["root_occurrence_id"],
+            resolved_parameters=json.loads(row["resolved_parameters_json"]),
+            clock_reset_config=json.loads(row["clock_reset_config_json"]),
+            realization_descriptors=descriptors,
+            content_hash=row["content_hash"],
+            created_at=row["created_at"],
+        )
+
     def get_profile(self, plan_id: str, profile_id: str) -> EvaluationProfile | None:
         with self._lock, self._get_connection() as conn:
             row = conn.execute(
                 "SELECT * FROM profiles WHERE plan_id = ? AND id = ?",
                 (plan_id, profile_id),
             ).fetchone()
-            if not row:
-                return None
-            descriptors = [RealizationDescriptor.model_validate(d) for d in json.loads(row["realization_descriptors_json"])]
-            return EvaluationProfile(
-                id=row["id"],
-                plan_id=row["plan_id"],
-                display_name=row["display_name"],
-                coverage_checkpoint_id=row["coverage_checkpoint_id"],
-                source_snapshot_id=row["source_snapshot_id"],
-                source_snapshot_hash=row["source_snapshot_hash"],
-                dut_source_hash=row["dut_source_hash"],
-                root_occurrence_id=row["root_occurrence_id"],
-                resolved_parameters=json.loads(row["resolved_parameters_json"]),
-                clock_reset_config=json.loads(row["clock_reset_config_json"]),
-                realization_descriptors=descriptors,
-                content_hash=row["content_hash"],
-                created_at=row["created_at"],
-            )
+            return self._decode_profile(row) if row else None
 
     def list_profiles(self, plan_id: str) -> list[EvaluationProfile]:
         with self._lock, self._get_connection() as conn:
@@ -849,24 +851,7 @@ class SqlitePlanRepository:
                 "SELECT * FROM profiles WHERE plan_id = ? ORDER BY created_at ASC",
                 (plan_id,),
             ).fetchall()
-            return [
-                EvaluationProfile(
-                    id=r["id"],
-                    plan_id=r["plan_id"],
-                    display_name=r["display_name"],
-                    coverage_checkpoint_id=r["coverage_checkpoint_id"],
-                    source_snapshot_id=r["source_snapshot_id"],
-                    source_snapshot_hash=r["source_snapshot_hash"],
-                    dut_source_hash=r["dut_source_hash"],
-                    root_occurrence_id=r["root_occurrence_id"],
-                    resolved_parameters=json.loads(r["resolved_parameters_json"]),
-                    clock_reset_config=json.loads(r["clock_reset_config_json"]),
-                    realization_descriptors=[RealizationDescriptor.model_validate(d) for d in json.loads(r["realization_descriptors_json"])],
-                    content_hash=r["content_hash"],
-                    created_at=r["created_at"],
-                )
-                for r in rows
-            ]
+            return [self._decode_profile(row) for row in rows]
 
     # --- Layer 2: Campaigns ---
     def save_campaign(self, campaign: EvidenceCampaign) -> None:
