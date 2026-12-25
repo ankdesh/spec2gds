@@ -879,32 +879,34 @@ class SqlitePlanRepository:
                 ),
             )
 
+    @staticmethod
+    def _decode_campaign(row: sqlite3.Row) -> EvidenceCampaign:
+        disps_raw = json.loads(row["run_dispositions_json"])
+        run_dispositions = {k: RunDisposition.model_validate(v) for k, v in disps_raw.items()}
+        waivers = [IntentWaiver.model_validate(w) for w in json.loads(row["waivers_json"])]
+        return EvidenceCampaign(
+            id=row["id"],
+            plan_id=row["plan_id"],
+            title=row["title"],
+            coverage_checkpoint_id=row["coverage_checkpoint_id"],
+            required_profile_ids=json.loads(row["required_profile_ids_json"]),
+            included_run_ids=json.loads(row["included_run_ids_json"]),
+            run_dispositions=run_dispositions,
+            waivers=waivers,
+            purpose=CampaignPurpose(row["purpose"]),
+            state=CampaignState(row["state"]),
+            campaign_revision=row["campaign_revision"],
+            created_at=row["created_at"],
+            updated_at=row["updated_at"],
+        )
+
     def get_campaign(self, plan_id: str, campaign_id: str) -> EvidenceCampaign | None:
         with self._lock, self._get_connection() as conn:
             row = conn.execute(
                 "SELECT * FROM campaigns WHERE plan_id = ? AND id = ?",
                 (plan_id, campaign_id),
             ).fetchone()
-            if not row:
-                return None
-            disps_raw = json.loads(row["run_dispositions_json"])
-            run_dispositions = {k: RunDisposition.model_validate(v) for k, v in disps_raw.items()}
-            waivers = [IntentWaiver.model_validate(w) for w in json.loads(row["waivers_json"])]
-            return EvidenceCampaign(
-                id=row["id"],
-                plan_id=row["plan_id"],
-                title=row["title"],
-                coverage_checkpoint_id=row["coverage_checkpoint_id"],
-                required_profile_ids=json.loads(row["required_profile_ids_json"]),
-                included_run_ids=json.loads(row["included_run_ids_json"]),
-                run_dispositions=run_dispositions,
-                waivers=waivers,
-                purpose=CampaignPurpose(row["purpose"]),
-                state=CampaignState(row["state"]),
-                campaign_revision=row["campaign_revision"],
-                created_at=row["created_at"],
-                updated_at=row["updated_at"],
-            )
+            return self._decode_campaign(row) if row else None
 
     def list_campaigns(self, plan_id: str) -> list[EvidenceCampaign]:
         with self._lock, self._get_connection() as conn:
@@ -912,29 +914,7 @@ class SqlitePlanRepository:
                 "SELECT * FROM campaigns WHERE plan_id = ? ORDER BY created_at ASC",
                 (plan_id,),
             ).fetchall()
-            campaigns: list[EvidenceCampaign] = []
-            for r in rows:
-                disps_raw = json.loads(r["run_dispositions_json"])
-                run_dispositions = {k: RunDisposition.model_validate(v) for k, v in disps_raw.items()}
-                waivers = [IntentWaiver.model_validate(w) for w in json.loads(r["waivers_json"])]
-                campaigns.append(
-                    EvidenceCampaign(
-                        id=r["id"],
-                        plan_id=r["plan_id"],
-                        title=r["title"],
-                        coverage_checkpoint_id=r["coverage_checkpoint_id"],
-                        required_profile_ids=json.loads(r["required_profile_ids_json"]),
-                        included_run_ids=json.loads(r["included_run_ids_json"]),
-                        run_dispositions=run_dispositions,
-                        waivers=waivers,
-                        purpose=CampaignPurpose(r["purpose"]),
-                        state=CampaignState(r["state"]),
-                        campaign_revision=r["campaign_revision"],
-                        created_at=r["created_at"],
-                        updated_at=r["updated_at"],
-                    )
-                )
-            return campaigns
+            return [self._decode_campaign(row) for row in rows]
 
     def check_campaign_idempotency(self, campaign_id: str, request_id: str, payload_hash: str) -> dict[str, Any] | None:
         with self._lock, self._get_connection() as conn:
