@@ -81,6 +81,7 @@ from spec2gds.spec.spec_format.catalog_replacement import (
 )
 from spec2gds.spec.spec_format.circuit_adapter import (
     CircuitAdapterError,
+    CircuitProjection,
     CircuitDesignerConnectionError,
     compile_circuit_sync_operations,
     project_source_to_circuit,
@@ -1345,22 +1346,10 @@ def create_app(require_designer_approval: bool | None = None, *, require_human_a
                 if permitted
                 else {"mode": "read_only", "holder": access.holder(session.service_document_key)}
             )
-            has_fsm = "fsm" in projection.document
-            writable = (projection.editable_design_id is not None or has_fsm) and permitted
-            can_create = permitted and projection.source_entity_kind == "component" and projection.editable_design_id is None and not has_fsm
             container_meta = circuit_container_metadata(revision, projection)
-            owner_component_ref: EntityRef | None = (
-                EntityRef(document_id=revision.document_id, entity_kind="component", entity_id=projection.source_entity_id)
-                if projection.source_entity_kind == "component"
-                else EntityRef(document_id=revision.document_id, entity_kind="component", entity_id=container_meta["enclosing_component"]["entity_id"])
-                if "enclosing_component" in container_meta
-                else None
+            writable, can_create, has_sv, base_caps = circuit_binding_facts(
+                revision, projection, container_meta, permitted=permitted,
             )
-            has_sv = owner_component_ref is not None and bool(revision.entity_sections_for(owner_component_ref, "sv"))
-            base_caps = (list(_WRITABLE_DESIGN_CAPABILITIES)
-                if writable and not has_fsm else ["fsm"] if writable else ["create-internal-design", "create-fsm"] if can_create else [])
-            if owner_component_ref is not None and permitted and "edit-systemverilog" not in base_caps:
-                base_caps.append("edit-systemverilog")
             binding = {
                 "schema_version": 1,
                 "binding_id": binding_id,
@@ -1377,7 +1366,7 @@ def create_app(require_designer_approval: bool | None = None, *, require_human_a
                     "entity_kind": projection.source_entity_kind,
                 },
                 **({"editable_design_id": projection.editable_design_id} if projection.editable_design_id else {}),
-                **({"has_sv": has_sv} if owner_component_ref is not None else {}),
+                **({"has_sv": has_sv} if has_sv is not None else {}),
                 "base_source_revision_hash": revision.source_revision_hash,
                 "writable": writable,
                 "capabilities": base_caps,
@@ -1424,6 +1413,35 @@ def create_app(require_designer_approval: bool | None = None, *, require_human_a
             "source_binding": binding,
             **({"recovery": recovered} if recovered is not None else {}),
         }
+
+    def circuit_binding_facts(
+        revision: SpecRevision,
+        projection: CircuitProjection,
+        container_meta: dict[str, typing.Any],
+        *,
+        permitted: bool,
+    ) -> tuple[bool, bool, bool | None, list[str]]:
+        has_fsm = "fsm" in projection.document
+        writable = permitted and (projection.editable_design_id is not None or has_fsm)
+        can_create = permitted and (
+            projection.source_entity_kind == "component" and projection.editable_design_id is None and not has_fsm
+        )
+        component_id = (
+            projection.source_entity_id if projection.source_entity_kind == "component"
+            else container_meta.get("enclosing_component", {}).get("entity_id")
+        )
+        has_sv = None
+        if component_id is not None:
+            ref = EntityRef(document_id=revision.document_id, entity_kind="component", entity_id=component_id)
+            has_sv = bool(revision.entity_sections_for(ref, "sv"))
+
+        if writable:
+            capabilities = ["fsm"] if has_fsm else list(_WRITABLE_DESIGN_CAPABILITIES)
+        else:
+            capabilities = ["create-internal-design", "create-fsm"] if can_create else []
+        if component_id is not None and permitted and "edit-systemverilog" not in capabilities:
+            capabilities.append("edit-systemverilog")
+        return writable, can_create, has_sv, capabilities
 
     def fsm_binding_updates(projection, editable):
         if "fsm_interface" not in projection.document:
@@ -1633,27 +1651,10 @@ def create_app(require_designer_approval: bool | None = None, *, require_human_a
             )
             record["edit_access"] = grant
             projection = circuit_source_projection(record)
-            has_fsm = "fsm" in projection.document
-            writable = projection.editable_design_id is not None or has_fsm
-            can_create = projection.source_entity_kind == "component" and projection.editable_design_id is None and not has_fsm
             container_meta = circuit_container_metadata(session.revision, projection)
-            owner_component_ref: EntityRef | None = (
-                EntityRef(document_id=session.revision.document_id, entity_kind="component", entity_id=projection.source_entity_id)
-                if projection.source_entity_kind == "component"
-                else EntityRef(document_id=session.revision.document_id, entity_kind="component", entity_id=container_meta["enclosing_component"]["entity_id"])
-                if "enclosing_component" in container_meta
-                else None
+            writable, can_create, has_sv, takeover_caps = circuit_binding_facts(
+                session.revision, projection, container_meta, permitted=True,
             )
-            has_sv = owner_component_ref is not None and bool(session.revision.entity_sections_for(owner_component_ref, "sv"))
-            takeover_caps = (
-                list(_WRITABLE_DESIGN_CAPABILITIES)
-                if writable and not has_fsm
-                else ["fsm"] if writable
-                else ["create-internal-design", "create-fsm"] if can_create
-                else []
-            )
-            if owner_component_ref is not None and "edit-systemverilog" not in takeover_caps:
-                takeover_caps.append("edit-systemverilog")
             record["binding"].pop("enclosing_component", None)
             record["binding"].update(container_meta)
             record["binding"].update(
@@ -1662,7 +1663,7 @@ def create_app(require_designer_approval: bool | None = None, *, require_human_a
                 capabilities=takeover_caps,
                 base_source_revision_hash=session.revision.source_revision_hash,
             )
-            if owner_component_ref is not None:
+            if has_sv is not None:
                 record["binding"]["has_sv"] = has_sv
             if not projection.editable_design_id:
                 record["binding"].pop("editable_design_id", None)
