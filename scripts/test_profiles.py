@@ -43,6 +43,8 @@ PROFILES = (
     "regression",
     "custom",
 )
+DEFAULT_BEDROCK_MODEL = "us.anthropic.claude-sonnet-4-6"
+DEFAULT_OPENAI_MODEL = "gpt-4o-mini"
 SMOKE_CASES = ("description", "wire-range", "restricted-description")
 SCENARIOS = ("automatic", "restricted", "live", "binding", "repeated", "architecture")
 
@@ -766,7 +768,7 @@ def main(argv: list[str] | None = None) -> int:
         suite.id in {"spec-browser", "circuit-browser"} for suite in suites))
     if args.coverage:
         env["SPEC2GDS_TEST_COVERAGE"] = "1"
-    env.setdefault("OPENAI_MODEL", "gpt-4o-mini")
+    env.setdefault("OPENAI_MODEL", DEFAULT_OPENAI_MODEL)
     endpoint = urlsplit(env.get("OPENAI_BASE_URL", "https://api.openai.com/v1"))
     host = endpoint.hostname or ""
     if ":" in host:
@@ -777,7 +779,7 @@ def main(argv: list[str] | None = None) -> int:
     live_provider = env.get("ASSISTANT_MODEL_PROVIDER") or "amazon-bedrock"
     bedrock_region = env.get("BEDROCK_REGION") or "us-east-1"
     env["AWS_REGION"] = bedrock_region
-    bedrock_model = env.get("BEDROCK_MODEL") or "us.anthropic.claude-sonnet-4-6"
+    bedrock_model = env.get("BEDROCK_MODEL") or DEFAULT_BEDROCK_MODEL
     live_model = ({"name": env["OPENAI_MODEL"], "endpoint": safe_endpoint}
                   if live_provider == "openai" else {"name": bedrock_model, "region": bedrock_region})
     report = {"schema_version": "spec2gds.test-run.v1", "profile": profile,
@@ -806,9 +808,8 @@ def main(argv: list[str] | None = None) -> int:
                            "provider": "amazon-bedrock", "region": bedrock_region,
                            "focused_step_limit": 3, "clarified_step_limit": 4}
     elif profile == "assistant-comprehensive":
-        model_default = "gpt-4o-mini" if args.provider == "openai" else "us.anthropic.claude-sonnet-4-6"
-        model_env = env.get("OPENAI_MODEL") if args.provider == "openai" else env.get("BEDROCK_MODEL")
-        report["model"] = {"name": args.model or model_env or model_default,
+        model = (env["OPENAI_MODEL"] or DEFAULT_OPENAI_MODEL) if args.provider == "openai" else bedrock_model
+        report["model"] = {"name": args.model or model,
                            "provider": args.provider,
                            "region": safe_endpoint if args.provider == "openai" else bedrock_region,
                            "focused_step_limit": 3, "clarified_step_limit": 4}

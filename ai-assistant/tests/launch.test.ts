@@ -192,6 +192,10 @@ test("the default is Bedrock and the OpenAI route retains Luna capabilities", ()
     vm.runInNewContext(expression, { process: { env } }));
   assert.deepEqual(resolveSelection({ OPENAI_MODEL: "gpt-5.6-luna" }), ["amazon-bedrock", "us.anthropic.claude-sonnet-4-6"]);
   assert.deepEqual(resolveSelection({ BEDROCK_MODEL: "bedrock-model" }), ["amazon-bedrock", "bedrock-model"]);
+  assert.deepEqual(resolveSelection({ OPENAI_BASE_URL: "http://localhost:8010" }), ["openai", "gpt-4o-mini"]);
+  assert.deepEqual(resolveSelection({
+    ASSISTANT_MODEL_PROVIDER: "amazon-bedrock", OPENAI_BASE_URL: "http://localhost:8010",
+  }), ["amazon-bedrock", "us.anthropic.claude-sonnet-4-6"]);
   assert.deepEqual(resolveSelection({ ASSISTANT_MODEL_PROVIDER: "openai", OPENAI_MODEL: "gpt-5.6-luna" }), ["openai", "gpt-5.6-luna"]);
   const expression = patch.match(/^        models: !!js >-\n((?:          .+\n)+)/m)?.[1];
   assert.ok(expression);
