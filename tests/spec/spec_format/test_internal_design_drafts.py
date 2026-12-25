@@ -5,11 +5,8 @@ from unittest.mock import patch
 
 import pytest
 
-from spec2gds.spec.activities import SpecAccess
-from spec2gds.spec.activities.rtl.codegen import generate_project
-from spec2gds.spec.activities.systemc_rtl.codegen import prepare_project
 from spec2gds.spec.spec_format.ir import SpecRevision
-from spec2gds.spec.spec_format.sections import SECTION_INDEX_PATH
+from spec2gds.spec.spec_format.sections import REFERENCE_SV_SECTION_TITLE
 from spec2gds.spec.spec_format.testing import direct_api_endpoints
 from spec2gds.spec.spec_format.v1_api import (
     CircuitLaunchRequest,
@@ -159,39 +156,16 @@ def test_sv_choice_requires_explicit_decision_and_preserves_draft(source, choice
     assert saved["accepted"], saved
     revision = SpecRevision.load(path)
     assert revision.internal_design(revision.components[0])
-    if choice == "remove":
-        assert revision.entity_sections == ()
-        return
     assert revision.entity_sections == ()
-    return
-    assert section.usage == "reference" and section.content == "assign reference_only_broken = ;"
-    target = revision.components[0].ref
-    rtl = generate_project(SpecAccess(revision, target), target)
-    assert "reference_only_broken" not in "\n".join(value.decode() for value in rtl.files.values())
-    design_target = revision.internal_design(revision.components[0]).ref
-    systemc = prepare_project(SpecAccess(revision, design_target), design_target)
-    assert "reference_only_broken" not in "\n".join(
-        value.decode() for value in systemc.source_files.values()
-    )
-    edit(
-        [
-            {
-                "type": "upsert_entity_section",
-                "parent": ref,
-                "section_type": "sv",
-                "type_version": 1,
-                "payload": {"content": "logic still_reference;"},
-            },
-            {"type": "clear_internal_design", "component": ref},
+    archived = [block for block in revision.narrative.blocks if block.text == REFERENCE_SV_SECTION_TITLE]
+    if choice == "retain_narrative":
+        [section] = archived
+        assert section.entity_refs == [revision.components[0].ref]
+        assert [block.text for block in section.children] == [
+            "```systemverilog\nassign reference_only_broken = ;\n```"
         ]
-    )
-    reopened = SpecRevision.load(path)
-    assert reopened.entity_sections[0].usage == "reference"
-    assert b'"version": 2' in reopened.to_package().files[SECTION_INDEX_PATH]
-    from spec2gds.spec.spec_format.component_verification import verify_target
-
-    result = verify_target(reopened, target)
-    assert any(item["code"] == "IMPLEMENTATION_MISSING" for item in result["diagnostics"])
+    else:
+        assert archived == []
 
 
 def test_stale_source_and_competing_creation_leave_source_unchanged(source):
@@ -261,5 +235,4 @@ def test_direct_component_creation_is_atomic_and_retryable(source, disposition):
     replay = api["transaction"](request)["snapshot"]
     assert replay["source_revision_hash"] == saved["source_revision_hash"]
     assert path.read_bytes() == data
-    assert all(section["usage"] == "reference" for section in saved["entity_sections"])
     assert len(saved["entity_sections"]) == 0
