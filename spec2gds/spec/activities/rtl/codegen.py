@@ -928,14 +928,6 @@ def _render_module(module: _RtlModule, globals=()) -> str:
         for port in module.ports
         if module.leaf and not has_body and port.direction in {"in", "inout"}
     )
-    direction = {"in": "input", "out": "output", "inout": "inout"}
-    port_lines = tuple(
-        f"    {direction[port.direction]} {'wire ' if not has_body else ''}{member_type(port.members)} {port.name}"
-        if port.members else
-        f"    {direction[port.direction]} {'wire' if port.direction == 'inout' or not has_body else 'logic'}"
-        f"{f' {port.range_text}' if port.range_text else ''} {port.name}"
-        for port in module.ports
-    )
     net_lines = tuple(
         f"    wire {member_type(net.members)} {net.name};" if net.members else
         f"    wire{f' {net.range_text}' if net.range_text else ''} {net.name};"
@@ -950,18 +942,6 @@ def _render_module(module: _RtlModule, globals=()) -> str:
         for port in module.ports
         if module.leaf and not has_body and port.direction in {"out", "inout"}
     )
-    from dataclasses import asdict
-
-    from spec2gds.spec.spec_format.rtl_interface import parameter_declarations
-    header = f"module {module.name}{module_import(globals)}"
-    declarations = parameter_declarations([asdict(parameter) for parameter in module.parameters])
-    if declarations:
-        header += f" #(\n    {declarations}\n)"
-    module_declaration = header + ";"
-    if port_lines:
-        module_declaration = (
-            header + " (\n" + ",\n".join(port_lines) + "\n);"
-        )
     sections: list[str] = []
     if net_lines:
         sections.append("\n".join(net_lines))
@@ -988,9 +968,31 @@ def _render_module(module: _RtlModule, globals=()) -> str:
         )
     return _render_template(
         "module.sv.j2",
-        module_declaration=module_declaration,
+        module_declaration=_render_module_declaration(module, globals, has_body),
         sections=tuple(sections),
     )
+
+
+def _render_module_declaration(module: _RtlModule, globals, has_body: bool) -> str:
+    from dataclasses import asdict
+
+    from spec2gds.spec.spec_format.rtl_interface import parameter_declarations
+
+    direction = {"in": "input", "out": "output", "inout": "inout"}
+    port_lines = tuple(
+        f"    {direction[port.direction]} {'wire ' if not has_body else ''}{member_type(port.members)} {port.name}"
+        if port.members else
+        f"    {direction[port.direction]} {'wire' if port.direction == 'inout' or not has_body else 'logic'}"
+        f"{f' {port.range_text}' if port.range_text else ''} {port.name}"
+        for port in module.ports
+    )
+    header = f"module {module.name}{module_import(globals)}"
+    declarations = parameter_declarations([asdict(parameter) for parameter in module.parameters])
+    if declarations:
+        header += f" #(\n    {declarations}\n)"
+    if port_lines:
+        return header + " (\n" + ",\n".join(port_lines) + "\n);"
+    return header + ";"
 
 
 def _render_instance(instance: _RtlInstance) -> str:
