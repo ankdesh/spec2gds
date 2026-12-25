@@ -130,8 +130,3 @@ def generate_systemc_at_skeleton(context: ActivityContext) -> ActivityResult:
 def register_extensions(registry: SpecExtensionRegistry) -> None:
     """Register the deterministic SystemC AT generator."""
     registry.register_activity(generate_systemc_at_skeleton)
-
-
-def _path_segment(value: str) -> str:
-    """Use validated Spec identity as a safe workspace path segment."""
-    return value

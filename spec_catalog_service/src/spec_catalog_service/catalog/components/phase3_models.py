@@ -222,7 +222,6 @@ class MultiplierPipelineRef:
 
         if can_advance:
             # Advance pipeline
-            out_stage = self.pipeline[-1]
             for i in range(self.stages - 1, 0, -1):
                 self.pipeline[i] = self.pipeline[i - 1]
 
