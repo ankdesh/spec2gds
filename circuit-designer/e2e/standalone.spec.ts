@@ -134,7 +134,7 @@ test("prevents multiple drivers and out-of-bounds slices before submission witho
   await page.getByLabel("Net label", { exact: true }).fill("invalid_drivers");
   await page.getByLabel("From port", { exact: true }).selectOption("producer_0:data");
   await page.getByLabel("To port", { exact: true }).selectOption("producer_1:data");
-  await expect(page.getByRole("status", { name: "Connection guidance" })).toContainText(/source|driver|driving/i);
+  await expect(page.getByRole("status", { name: "Connection guidance" })).toContainText(/more than one driving port/i);
   await expect(page.getByRole("button", { name: "Connect", exact: true })).toBeDisabled();
   await expect(page.getByLabel("Net label", { exact: true })).toHaveValue("invalid_drivers");
   await page.getByLabel("To port", { exact: true }).selectOption("consumer_0:data");
@@ -502,6 +502,11 @@ test("supports keyboard navigation, nested submenus, dismissal, and focus restor
   await help.focus();
   await page.keyboard.press("Space");
   await expect(page.getByRole("menu", { name: "Help" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu", { name: "Help" })).toHaveCount(0);
+  await expect(help).toBeFocused();
+  await help.click();
+  await help.focus();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("menu", { name: "Help" })).toHaveCount(0);
   await expect(help).toBeFocused();
@@ -1155,4 +1160,21 @@ test("@component-topology Add new component creates, auto-places non-overlapping
   });
   expect(Math.abs(center.x - (targetPoint.x - viewportTransform.x) / viewportTransform.zoom)).toBeLessThanOrEqual(10.5);
   expect(Math.abs(center.y - (targetPoint.y - viewportTransform.y) / viewportTransform.zoom)).toBeLessThanOrEqual(10.5);
+});
+
+test("menu dismissal preserves focus moved to another menu", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("menuitem", { name: "Help", exact: true }).click();
+  const helpMenu = page.getByRole("menu", { name: "Help" });
+  await expect(helpMenu).toBeVisible();
+  await helpMenu.getByRole("menuitem").first().focus();
+  await page.evaluate(async () => {
+    document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    document.getElementById("circuit-tools-menu-trigger")?.focus();
+    await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+  });
+  await expect(helpMenu).toHaveCount(0);
+  await expect(page.getByRole("menuitem", { name: "Tools", exact: true })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("menu", { name: "Tools" })).toBeVisible();
 });

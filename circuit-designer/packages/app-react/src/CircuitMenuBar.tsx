@@ -121,6 +121,9 @@ export function CircuitMenuBar({ bindings, inspectorOpen, timingOverlayVisible, 
               event.preventDefault();
               const target = event.key === "Home" ? effectiveMenus[0] : effectiveMenus.at(-1);
               if (target) document.getElementById(`circuit-${target.id}-menu-trigger`)?.focus();
+            } else if (event.key === "Escape" && open) {
+              event.preventDefault();
+              close();
             }
           }}
           onPointerEnter={() => { if (openMenu) setOpen(menu.id); }}
@@ -138,8 +141,10 @@ export function CircuitMenuBar({ bindings, inspectorOpen, timingOverlayVisible, 
             else onAction(commandId as CircuitActionId);
           }}
           onDismiss={() => {
+            const dismissedFrom = document.activeElement;
             close();
             requestAnimationFrame(() => {
+              if (document.activeElement !== dismissedFrom && document.activeElement !== document.body) return;
               if (rootRef.current?.closest(".cd-app")?.querySelector("[role=dialog]")) return;
               const trigger = document.getElementById(`circuit-${menu.id}-menu-trigger`);
               if (trigger?.checkVisibility()) trigger.focus();

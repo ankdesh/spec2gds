@@ -637,7 +637,7 @@ async function mockEditorApi(page: Page, options: { topologyUnavailable?: boolea
         document_id: "circuit-test",
         entity_id: body.entity_id,
         entity_kind: body.entity_kind,
-        editor_url: "http://127.0.0.1:6012/?document_id=circuit-test",
+        editor_url: "about:blank#circuit-test",
         reused_session: false,
         omitted_bus_items: [],
         omitted_ports: [],
@@ -1065,9 +1065,12 @@ test("opens leaf and composite Components from the menu and leaf previews with t
     await trigger.focus();
     await page.keyboard.press("ArrowDown");
     const item = page.getByRole("menu", { name: "Circuit Designer", exact: true }).getByRole("menuitem", { name });
+    await expect(item).toBeEnabled();
     await item.focus();
+    await expect(item).toBeFocused();
     await page.keyboard.press("Enter");
     await expect.poll(() => state.circuits.at(-1)).toEqual({ entity_kind: "component", entity_id: id });
+    await expect(page.getByRole("status").filter({ hasText: /Opened .* in Circuit Designer/ })).toBeVisible();
   }
   const component = page.locator("#component-component_timer");
   await component.locator(":scope > .spec-section__header").getByRole("button", { name: /^Options for / }).click();

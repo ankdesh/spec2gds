@@ -21,6 +21,7 @@ from spec2gds.spec.spec_format.ir import (
     PortEndpointIR,
     SpecRevision,
 )
+from spec2gds.spec.spec_format.sections import upsert_systemverilog_section
 from spec2gds.spec.spec_format.testing import build_test_package
 from spec2gds.spec.spec_format.transactions import (
     AddComponentPort,
@@ -200,6 +201,31 @@ def test_a2ui_batch_is_adjacency_list_for_the_custom_catalog() -> None:
         and any(isinstance(child, dict) for child in component["children"])
         for component in components
     )
+
+
+@pytest.mark.parametrize("body, expected", [(None, "missing"), (" \n", "missing"), ("assign irq = 1'b0;\n", "sv")])
+def test_a2ui_preserves_component_implementation_kind(body, expected) -> None:
+    package = build_test_package()
+    revision = SpecRevision.from_package(package)
+    leaf = revision.by_vlnv("component", "spec2gds.example:demo:leaf:1.0")
+    sv = upsert_systemverilog_section(package, leaf.ref, body) if body is not None else None
+    projection = build_document_projection(SpecRevision.from_package(package))
+    components = build_a2ui_batch(projection).messages[1]["updateComponents"]["components"]
+    parents = {
+        node["section"]["entity_ref"]["entity_id"]: node
+        for node in components
+        if node["component"] == "SpecSection"
+        and (node["section"].get("entity_ref") or {}).get("entity_kind") == "component"
+    }
+
+    parent = parents[leaf.ref.entity_id]
+    assert parent["section"]["implementation_kind"] == expected
+    assert parent["section"]["content_sections"] == []
+    assert parents["component_subsystem"]["section"]["implementation_kind"] == "internal_design"
+    if sv is not None:
+        child = next(node for node in components if node.get("section", {}).get("section_id") == sv.section_id)
+        assert child["section"]["payload"]["content"] == body
+        assert child["id"] in parent["children"]
 
 
 def test_every_design_has_a_revision_derived_topology_before_its_tables() -> None:

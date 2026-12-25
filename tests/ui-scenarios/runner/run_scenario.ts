@@ -5,7 +5,7 @@ import { once } from "node:events";
 import { createWriteStream, existsSync, readdirSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, cpSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import type { Page, Request } from "@playwright/test";
@@ -422,6 +422,7 @@ async function run(): Promise<void> {
         assert.equal(created.document_id, documentId);
         assert.equal(created.name, "Architecture lifecycle");
         assert.ok(existsSync(packagePath));
+        assert.deepEqual(readdirSync(dirname(packagePath)).filter(name => name.endsWith(".spec")), [basename(packagePath)]);
         const snapshot = savedSnapshot(packagePath);
         const database = new DatabaseSync(join(isolated, "assistant-state/assistant.sqlite3"), { readOnly: true });
         try {
