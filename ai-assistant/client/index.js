@@ -379,6 +379,17 @@ window.__ModuleLoader__.load({ id: "@spec2gds/harness-web", factory: (require) =
     if (typeof message !== "string" || !message.trim() || /^\s*[\[{]/.test(message)) return fallback;
     return message.replace(/sha256:[\w.-]+/g, "the saved revision");
   }
+  function formatReviewField(value, field) {
+    if (/\b(width|range)\b/i.test(field)) {
+      if (/^\[?(\d+):(\d+)\]?$/.test(String(value))) return String(value).replace(/^\[|\]$/g, "");
+      if (typeof value === "number") return String(value) + (value === 1 ? " bit" : " bits");
+    }
+    if (/\bdirection$/i.test(field) && ["in", "out", "inout"].includes(value)) {
+      return ({ in: "Input", out: "Output", inout: "Input/output" })[value];
+    }
+    return undefined;
+  }
+
   function ValueTree({ value, field = "" }) {
     if (value === undefined) return h("span", null, "Unavailable");
     if (value === null) return h("span", null, "Not present");
@@ -388,12 +399,8 @@ window.__ModuleLoader__.load({ id: "@spec2gds/harness-web", factory: (require) =
       const entries = Object.entries(value).filter(([key]) => !hiddenDisplayKeys.has(key));
       return entries.length ? h("dl", { className: "s2g-value" }, entries.map(([key, item]) => h(React.Fragment, { key }, h("dt", null, label(key)), h("dd", null, h(ValueTree, { value: item, field: key }))))) : h("span", null, "None");
     }
-    if (/\b(width|range)\b/i.test(field)) {
-      const range = /^\[?(\d+):(\d+)\]?$/.exec(String(value));
-      if (range) { const width = Math.abs(Number(range[1]) - Number(range[2])) + 1; return h("span", null, String(value).replace(/^\[|\]$/g, "")); }
-      if (typeof value === "number") return h("span", null, `${value} ${value === 1 ? "bit" : "bits"}`);
-    }
-    if (/\bdirection$/i.test(field) && ["in", "out", "inout"].includes(value)) return h("span", null, ({ in: "Input", out: "Output", inout: "Input/output" })[value]);
+    const formatted = formatReviewField(value, field);
+    if (formatted !== undefined) return h("span", null, formatted);
     return h("span", { style: { whiteSpace: "pre-wrap" } }, String(value) || "Empty");
   }
 
