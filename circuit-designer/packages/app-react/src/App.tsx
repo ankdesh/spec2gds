@@ -96,7 +96,7 @@ import { CircuitMenuBar } from "./CircuitMenuBar";
 import { CircuitBoundaryPortDialog, CircuitConfirmationDialog, CircuitImplementationDialog, CircuitReplaceWithSvDialog, CircuitReturnToParentDialog, CircuitSvDispositionDialog, CircuitDialogs, FsmTransitionDialog, type CircuitDialogId } from "./CircuitDialogs";
 import { buildCreateAndPlaceOperations, computeNewInstanceGeometry } from "./component-placement";
 import { shouldRunDynamicAutoLayout } from "./layout-presets";
-import { decideReturnToParentAction, reloadParentSnapshot, type HierarchyParentEntry } from "./hierarchy-navigation";
+import { decideReturnToParentAction, loadLinkedChildSnapshot, reloadParentSnapshot, type HierarchyParentEntry } from "./hierarchy-navigation";
 import { CatalogProvenance } from "./CatalogProvenance";
 import { SourceCatalogImportDialog } from "./SourceCatalogImportDialog";
 import { CircuitContextMenu } from "./CircuitActionMenu";
@@ -2303,11 +2303,9 @@ export function App({
           }
         }
         const childId = await source.launchChildDesign(parent.documentId, instanceId);
-        if (childId === parent.documentId || parentsRef.current.some(item => item.documentId === childId)) {
-          throw new Error("This internal Design is already open in the current hierarchy.");
-        }
-        const [child, binding] = await Promise.all([backend.get(childId), source.load(childId)]);
-        if (!binding) throw new Error("The child Design is unavailable from the Spec.");
+        const { child, binding } = await loadLinkedChildSnapshot({
+          childId, parent, ancestors: parentsRef.current, backend, source,
+        });
         showHierarchyDocument(child.document, child, binding);
         if (destination === "topology") topology = { child, binding };
       } else {

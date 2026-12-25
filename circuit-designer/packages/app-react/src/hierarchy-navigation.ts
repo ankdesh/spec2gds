@@ -89,3 +89,24 @@ export async function reloadParentSnapshot(params: {
     }
   }
 }
+
+export async function loadLinkedChildSnapshot({
+  childId,
+  parent,
+  ancestors,
+  backend,
+  source,
+}: {
+  childId: string;
+  parent: HierarchyParentEntry;
+  ancestors: readonly HierarchyParentEntry[];
+  backend: Pick<CircuitDesignerBackend, "get">;
+  source: Pick<CircuitSourceAdapter, "load">;
+}): Promise<{ child: CircuitSnapshot; binding: CircuitSourceState }> {
+  if (childId === parent.documentId || ancestors.some(entry => entry.documentId === childId)) {
+    throw new Error("This internal Design is already open in the current hierarchy.");
+  }
+  const [child, binding] = await Promise.all([backend.get(childId), source.load(childId)]);
+  if (!binding) throw new Error("The child Design is unavailable from the Spec.");
+  return { child, binding };
+}
