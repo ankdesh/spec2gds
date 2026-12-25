@@ -1204,103 +1204,107 @@ async function loadCoverageMatrix() {
     const data = await res.json();
     state.coverageMatrix = data;
 
-    // Render Summary Bar
-    const baseline = data.baseline_summary || data.whole_baseline_summary || {};
-    const sat = baseline.satisfied_intents ?? baseline.satisfied ?? 0;
-    const fail = baseline.failed_intents ?? baseline.failed ?? 0;
-    const blk = baseline.blocked_intents ?? baseline.blocked ?? 0;
-    const opn = baseline.open_intents ?? baseline.open ?? 0;
-    const waiv = baseline.waived_intents ?? baseline.waived ?? 0;
-    const notEv = baseline.not_evaluated_intents ?? baseline.not_evaluated ?? 0;
-    const total = baseline.total_intents ?? (sat + fail + blk + opn + waiv + notEv);
-
-    document.getElementById("metricBaselineText").innerHTML = `
-      <span class="badge badge-satisfied">${sat} Satisfied</span>
-      <span class="badge badge-failed">${fail} Failed</span>
-      <span class="badge badge-blocked">${blk} Blocked</span>
-      <span class="badge badge-open">${opn} Open</span>
-      <span class="badge badge-waived">${waiv} Waived</span>
-      <span class="badge badge-not_evaluated">${notEv} Not evaluated</span>
-      <span style="color: var(--muted-text); margin-left: 4px;">(${total} total)</span>
-    `;
-
-    const totalBins = baseline.required_bins_total ?? data.total_unique_bins ?? 0;
-    const achBins = baseline.required_bins_satisfied ?? data.achieved_unique_bins ?? 0;
-    const binPct = totalBins > 0 ? ((achBins / totalBins) * 100).toFixed(1) : "0.0";
-    document.getElementById("metricBinsText").textContent = `${achBins} / ${totalBins} (${binPct}%)`;
-
-    // Render Matrix Table
-    const tbody = document.getElementById("matrixTableBody");
-    tbody.innerHTML = "";
-
-    const rows = data.rows || [];
-    if (rows.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="7" style="text-align: center; color: var(--muted-text); padding: 24px;">No coverage matrix rows matching filters.</td></tr>`;
-      return;
-    }
-
-    rows.forEach((row) => {
-      const tr = document.createElement("tr");
-      if (state.selectedItemId === row.intent_id) {
-        tr.classList.add("selected");
-      }
-
-      // Lookup intent metadata from state.intents
-      const it = (state.intents || []).find((i) => i.id === row.intent_id) || {};
-      const intentKey = row.intent_key || it.key || row.intent_id;
-      const intentTitle = row.intent_title || it.title || "";
-      const intentStatus = row.achievement_state || row.intent_status || "not_evaluated";
-
-      function renderFamilyCell(famData) {
-        if (!famData || famData === "—") return '<span class="matrix-cell-empty">—</span>';
-        if (typeof famData === "object") {
-          const st = famData.status || "not_evaluated";
-          return `<span class="badge badge-${st}">${famData.cell_text || st}</span>`;
-        }
-        const text = String(famData);
-        if (text.includes("Passed") || text.includes("1/1") || text === "hit" || text === "pass" || text === "satisfied") {
-          return `<span class="badge badge-satisfied">${text}</span>`;
-        } else if (text.includes("Fail") || text === "fail") {
-          return `<span class="badge badge-failed">${text}</span>`;
-        } else if (text.includes("Error") || text.includes("Block") || text === "error" || text === "blocked") {
-          return `<span class="badge badge-blocked">${text}</span>`;
-        } else if (text.includes("None planned")) {
-          return `<span class="badge badge-draft" style="opacity: 0.7;">None</span>`;
-        }
-        return `<span class="badge badge-not_evaluated">${text}</span>`;
-      }
-
-      const fam = row.family_cell_summaries || {};
-      const scenCell = fam.scenario ?? row.scenario;
-      const funcCell = fam.functional ?? row.functional;
-      const corrCell = fam.checking ?? row.correctness;
-      const propCell = fam.property ?? row.property;
-      const strucCell = fam.structural ?? row.structural;
-
-      tr.innerHTML = `
-        <td style="text-align: left;">
-          <strong style="color: var(--plan-accent); margin-right: 6px;">${intentKey}</strong>
-          <span>${intentTitle}</span>
-        </td>
-        <td>${renderFamilyCell(scenCell)}</td>
-        <td>${renderFamilyCell(funcCell)}</td>
-        <td>${renderFamilyCell(corrCell)}</td>
-        <td>${renderFamilyCell(propCell)}</td>
-        <td>${renderFamilyCell(strucCell)}</td>
-        <td>
-          <span class="badge badge-${intentStatus}">${intentStatus}</span>
-        </td>
-      `;
-
-      tr.addEventListener("click", () => {
-        selectItem(row.intent_id);
-      });
-
-      tbody.appendChild(tr);
-    });
+    renderCoverageMatrix(data);
   } catch (err) {
     console.error("Error loading coverage matrix:", err);
   }
+}
+
+function renderCoverageMatrix(data) {
+  // Render Summary Bar
+  const baseline = data.baseline_summary || data.whole_baseline_summary || {};
+  const sat = baseline.satisfied_intents ?? baseline.satisfied ?? 0;
+  const fail = baseline.failed_intents ?? baseline.failed ?? 0;
+  const blk = baseline.blocked_intents ?? baseline.blocked ?? 0;
+  const opn = baseline.open_intents ?? baseline.open ?? 0;
+  const waiv = baseline.waived_intents ?? baseline.waived ?? 0;
+  const notEv = baseline.not_evaluated_intents ?? baseline.not_evaluated ?? 0;
+  const total = baseline.total_intents ?? (sat + fail + blk + opn + waiv + notEv);
+
+  document.getElementById("metricBaselineText").innerHTML = `
+    <span class="badge badge-satisfied">${sat} Satisfied</span>
+    <span class="badge badge-failed">${fail} Failed</span>
+    <span class="badge badge-blocked">${blk} Blocked</span>
+    <span class="badge badge-open">${opn} Open</span>
+    <span class="badge badge-waived">${waiv} Waived</span>
+    <span class="badge badge-not_evaluated">${notEv} Not evaluated</span>
+    <span style="color: var(--muted-text); margin-left: 4px;">(${total} total)</span>
+  `;
+
+  const totalBins = baseline.required_bins_total ?? data.total_unique_bins ?? 0;
+  const achBins = baseline.required_bins_satisfied ?? data.achieved_unique_bins ?? 0;
+  const binPct = totalBins > 0 ? ((achBins / totalBins) * 100).toFixed(1) : "0.0";
+  document.getElementById("metricBinsText").textContent = `${achBins} / ${totalBins} (${binPct}%)`;
+
+  // Render Matrix Table
+  const tbody = document.getElementById("matrixTableBody");
+  tbody.innerHTML = "";
+
+  const rows = data.rows || [];
+  if (rows.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="7" style="text-align: center; color: var(--muted-text); padding: 24px;">No coverage matrix rows matching filters.</td></tr>`;
+    return;
+  }
+
+  rows.forEach((row) => {
+    const tr = document.createElement("tr");
+    if (state.selectedItemId === row.intent_id) {
+      tr.classList.add("selected");
+    }
+
+    // Lookup intent metadata from state.intents
+    const it = (state.intents || []).find((i) => i.id === row.intent_id) || {};
+    const intentKey = row.intent_key || it.key || row.intent_id;
+    const intentTitle = row.intent_title || it.title || "";
+    const intentStatus = row.achievement_state || row.intent_status || "not_evaluated";
+
+    function renderFamilyCell(famData) {
+      if (!famData || famData === "—") return '<span class="matrix-cell-empty">—</span>';
+      if (typeof famData === "object") {
+        const st = famData.status || "not_evaluated";
+        return `<span class="badge badge-${st}">${famData.cell_text || st}</span>`;
+      }
+      const text = String(famData);
+      if (text.includes("Passed") || text.includes("1/1") || text === "hit" || text === "pass" || text === "satisfied") {
+        return `<span class="badge badge-satisfied">${text}</span>`;
+      } else if (text.includes("Fail") || text === "fail") {
+        return `<span class="badge badge-failed">${text}</span>`;
+      } else if (text.includes("Error") || text.includes("Block") || text === "error" || text === "blocked") {
+        return `<span class="badge badge-blocked">${text}</span>`;
+      } else if (text.includes("None planned")) {
+        return `<span class="badge badge-draft" style="opacity: 0.7;">None</span>`;
+      }
+      return `<span class="badge badge-not_evaluated">${text}</span>`;
+    }
+
+    const fam = row.family_cell_summaries || {};
+    const scenCell = fam.scenario ?? row.scenario;
+    const funcCell = fam.functional ?? row.functional;
+    const corrCell = fam.checking ?? row.correctness;
+    const propCell = fam.property ?? row.property;
+    const strucCell = fam.structural ?? row.structural;
+
+    tr.innerHTML = `
+      <td style="text-align: left;">
+        <strong style="color: var(--plan-accent); margin-right: 6px;">${intentKey}</strong>
+        <span>${intentTitle}</span>
+      </td>
+      <td>${renderFamilyCell(scenCell)}</td>
+      <td>${renderFamilyCell(funcCell)}</td>
+      <td>${renderFamilyCell(corrCell)}</td>
+      <td>${renderFamilyCell(propCell)}</td>
+      <td>${renderFamilyCell(strucCell)}</td>
+      <td>
+        <span class="badge badge-${intentStatus}">${intentStatus}</span>
+      </td>
+    `;
+
+    tr.addEventListener("click", () => {
+      selectItem(row.intent_id);
+    });
+
+    tbody.appendChild(tr);
+  });
 }
 
 async function loadCoverageGaps() {
