@@ -948,6 +948,18 @@ def test_l2_20_public_api_projection_consistency_after_restart(storage_dir: Path
     app2 = create_app(storage_dir=storage_dir)
     client2 = TestClient(app2)
 
+    plan_path = f"{BASE_PATH}/plans/{plan_id}"
+    assert client2.get(f"{plan_path}/profiles").json() == [prof]
+    assert client2.get(f"{plan_path}/profiles/{prof['id']}").json() == prof
+
+    campaign = client2.get(f"{plan_path}/campaigns/{camp['id']}").json()
+    assert campaign["id"] == camp["id"]
+    assert client2.get(f"{plan_path}/campaigns").json() == [campaign]
+    runs = client2.get(f"{plan_path}/runs").json()
+    assert [run["external_run_id"] for run in runs] == ["run-restart-1"]
+    assert client2.get(f"{plan_path}/runs", params={"profile_id": prof["id"]}).json() == runs
+    assert client2.get(f"{plan_path}/runs", params={"profile_id": "missing"}).json() == []
+
     rpt2 = client2.get(f"{BASE_PATH}/plans/{plan_id}/evidence-reports/{rpt1['id']}").json()
     assert rpt2["id"] == rpt1["id"]
     assert rpt2["status"] == rpt1["status"]

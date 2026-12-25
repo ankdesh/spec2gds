@@ -1178,37 +1178,39 @@ class SqlitePlanRepository:
 
             return True
 
+    @staticmethod
+    def _decode_run(row: sqlite3.Row) -> EvidenceRun:
+        return EvidenceRun(
+            id=row["id"],
+            plan_id=row["plan_id"],
+            producer_id=row["producer_id"],
+            external_run_id=row["external_run_id"],
+            attempt_id=row["attempt_id"],
+            profile_id=row["profile_id"],
+            coverage_checkpoint_id=row["coverage_checkpoint_id"],
+            producer_manifest_digest=row["producer_manifest_digest"],
+            dut_source_hash=row["dut_source_hash"],
+            configuration_hash=row["configuration_hash"],
+            tool_name=row["tool_name"],
+            tool_version=row["tool_version"],
+            seed=row["seed"],
+            synthetic=bool(row["synthetic"]),
+            producer_kind=row["producer_kind"],
+            trust_label=row["trust_label"],
+            status=RunStatus(row["status"]),
+            raw_artifact_digests=json.loads(row["raw_artifact_digests_json"]),
+            parser_adapter_id=row["parser_adapter_id"],
+            validation_diagnostics=json.loads(row["validation_diagnostics_json"]),
+            start_time=row["start_time"],
+            end_time=row["end_time"],
+            imported_at=row["imported_at"],
+            payload_hash=row["payload_hash"],
+        )
+
     def get_run(self, plan_id: str, run_id: str) -> EvidenceRun | None:
         with self._lock, self._get_connection() as conn:
             row = conn.execute("SELECT * FROM evidence_runs WHERE plan_id = ? AND id = ?", (plan_id, run_id)).fetchone()
-            if not row:
-                return None
-            return EvidenceRun(
-                id=row["id"],
-                plan_id=row["plan_id"],
-                producer_id=row["producer_id"],
-                external_run_id=row["external_run_id"],
-                attempt_id=row["attempt_id"],
-                profile_id=row["profile_id"],
-                coverage_checkpoint_id=row["coverage_checkpoint_id"],
-                producer_manifest_digest=row["producer_manifest_digest"],
-                dut_source_hash=row["dut_source_hash"],
-                configuration_hash=row["configuration_hash"],
-                tool_name=row["tool_name"],
-                tool_version=row["tool_version"],
-                seed=row["seed"],
-                synthetic=bool(row["synthetic"]),
-                producer_kind=row["producer_kind"],
-                trust_label=row["trust_label"],
-                status=RunStatus(row["status"]),
-                raw_artifact_digests=json.loads(row["raw_artifact_digests_json"]),
-                parser_adapter_id=row["parser_adapter_id"],
-                validation_diagnostics=json.loads(row["validation_diagnostics_json"]),
-                start_time=row["start_time"],
-                end_time=row["end_time"],
-                imported_at=row["imported_at"],
-                payload_hash=row["payload_hash"],
-            )
+            return self._decode_run(row) if row else None
 
     def list_runs(self, plan_id: str, profile_id: str | None = None) -> list[EvidenceRun]:
         with self._lock, self._get_connection() as conn:
@@ -1219,35 +1221,7 @@ class SqlitePlanRepository:
                 params.append(profile_id)
             query += " ORDER BY imported_at ASC"
             rows = conn.execute(query, params).fetchall()
-            return [
-                EvidenceRun(
-                    id=r["id"],
-                    plan_id=r["plan_id"],
-                    producer_id=r["producer_id"],
-                    external_run_id=r["external_run_id"],
-                    attempt_id=r["attempt_id"],
-                    profile_id=r["profile_id"],
-                    coverage_checkpoint_id=r["coverage_checkpoint_id"],
-                    producer_manifest_digest=r["producer_manifest_digest"],
-                    dut_source_hash=r["dut_source_hash"],
-                    configuration_hash=r["configuration_hash"],
-                    tool_name=r["tool_name"],
-                    tool_version=r["tool_version"],
-                    seed=r["seed"],
-                    synthetic=bool(r["synthetic"]),
-                    producer_kind=r["producer_kind"],
-                    trust_label=r["trust_label"],
-                    status=RunStatus(r["status"]),
-                    raw_artifact_digests=json.loads(r["raw_artifact_digests_json"]),
-                    parser_adapter_id=r["parser_adapter_id"],
-                    validation_diagnostics=json.loads(r["validation_diagnostics_json"]),
-                    start_time=r["start_time"],
-                    end_time=r["end_time"],
-                    imported_at=r["imported_at"],
-                    payload_hash=r["payload_hash"],
-                )
-                for r in rows
-            ]
+            return [self._decode_run(row) for row in rows]
 
     def get_observations_for_run(self, run_id: str) -> list[EvidenceObservation]:
         with self._lock, self._get_connection() as conn:
