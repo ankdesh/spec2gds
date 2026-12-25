@@ -238,18 +238,20 @@ class CatalogueIndex:
         paginated_items = items[offset : offset + limit]
         return total, paginated_items
 
+    @staticmethod
+    def _find_component(conn: sqlite3.Connection, key: str) -> sqlite3.Row | None:
+        component = conn.execute("SELECT * FROM components WHERE identity_key = ?", (key,)).fetchone()
+        if component is not None:
+            return component
+        for component in conn.execute("SELECT * FROM components").fetchall():
+            if compute_identity_key("spec2gds", "library", component["id"]) == key:
+                return component
+        return None
+
     def get_component_by_key(self, key: str) -> dict[str, Any] | None:
         """Get component identity and list of all immutable versions."""
         conn = self._get_connection()
-        cur = conn.execute("SELECT * FROM components WHERE identity_key = ?", (key,))
-        comp = cur.fetchone()
-        if not comp:
-            # Also check if key matches compute_identity_key("spec2gds", "library", id)
-            cur = conn.execute("SELECT * FROM components")
-            for c in cur.fetchall():
-                if compute_identity_key("spec2gds", "library", c["id"]) == key:
-                    comp = c
-                    break
+        comp = self._find_component(conn, key)
 
         if not comp:
             conn.close()
@@ -279,14 +281,7 @@ class CatalogueIndex:
     def get_version_details(self, key: str, version: str) -> dict[str, Any] | None:
         """Get details for a specific component version including parsed metadata."""
         conn = self._get_connection()
-        cur = conn.execute("SELECT * FROM components WHERE identity_key = ?", (key,))
-        comp = cur.fetchone()
-        if not comp:
-            cur = conn.execute("SELECT * FROM components")
-            for c in cur.fetchall():
-                if compute_identity_key("spec2gds", "library", c["id"]) == key:
-                    comp = c
-                    break
+        comp = self._find_component(conn, key)
 
         if not comp:
             conn.close()
@@ -390,14 +385,7 @@ class CatalogueIndex:
     def list_evidence_submissions(self, key: str, version: str) -> list[dict[str, Any]] | None:
         """List evidence submissions for a component version."""
         conn = self._get_connection()
-        cur = conn.execute("SELECT * FROM components WHERE identity_key = ?", (key,))
-        comp = cur.fetchone()
-        if not comp:
-            cur = conn.execute("SELECT * FROM components")
-            for c in cur.fetchall():
-                if compute_identity_key("spec2gds", "library", c["id"]) == key:
-                    comp = c
-                    break
+        comp = self._find_component(conn, key)
 
         if not comp:
             conn.close()

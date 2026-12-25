@@ -14,6 +14,7 @@ from spec_catalog_service.catalog.schemas import (
     EvidenceRecordV1,
     serialize_canonical_evidence_bytes,
 )
+from spec_catalog_service.http.index import compute_identity_key
 from spec_catalog_service.http.service import create_app
 
 from spec2gds.spec.spec_format.ir import SpecRevision
@@ -131,3 +132,12 @@ def test_upload_list_details_download_lifecycle(client: TestClient) -> None:
     ev_items = res_ev_get.json()["items"]
     assert len(ev_items) == 1
     assert ev_items[0]["evidence_sha256"] == res_ev_post.json()["evidence_sha256"]
+
+    alias = compute_identity_key("spec2gds", "library", "mux")
+    path = f"/api/spec-catalog/v1/components/{alias}"
+    alias_component = client.get(path)
+    assert alias_component.status_code == 200
+    assert alias_component.json() == {**comp_data, "key": alias}
+    assert client.get(f"{path}/versions/1.0.0").json() == ver_data
+    assert client.get(f"{path}/versions/1.0.0/evidence").json()["items"] == ev_items
+    assert client.get("/api/spec-catalog/v1/components/missing").status_code == 404
