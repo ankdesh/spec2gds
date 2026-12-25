@@ -2,10 +2,6 @@
 
 import math
 
-import pytest
-
-pytest.importorskip("PIL")
-
 from scripts.video.assembler import (
     format_timestamp_srt,
     format_timestamp_vtt,

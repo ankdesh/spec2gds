@@ -86,6 +86,8 @@ variables. Snapshots resolve relative storage paths before they are saved.
 
 ---
 
+The AI Assistant uses the shared Web identity from the Harness. Open the advertised URL or launch the AI Assistant from Spec Editor or Circuit Designer. Browsers share access when they can reach the AI Assistant and pass its Host and Origin checks.
+
 ## 3. Unified Logging System
 
 All subsystems share one newline-delimited JSON log file configured in `config/services.json`.
