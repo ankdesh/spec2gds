@@ -809,36 +809,7 @@ def _apply_operation(package: SpecPackage, operation: EditOperation) -> EntityRe
     elif isinstance(operation, RemoveAsset):
         _remove_asset(package, operation.asset_id)
     elif isinstance(operation, UpsertSection):
-        definition = SECTION_TYPES.get(operation.section_type)
-        if definition is None or operation.type_version != definition.version:
-            raise ValueError(
-                f"Unsupported entity section type/version: {operation.section_type}@{operation.type_version}"
-            )
-        if operation.parent.entity_kind not in definition.entity_kinds:
-            raise ValueError(f"Section type {operation.section_type} cannot attach to {operation.parent.entity_kind}.")
-        payload = definition.payload_validator(operation.payload)
-        if operation.section_type == "sv":
-            upsert_systemverilog_section(package, operation.parent, typing.cast(str, payload), operation.section_id)
-        elif operation.section_type == "text":
-            root = _editable_entity_root(package, operation.parent)
-            set_entity_metadata(
-                root,
-                display_name=_text(root, "displayName") or None,
-                short_description=_text(root, "shortDescription") or None,
-                description=typing.cast(str, payload),
-            )
-            package.add_document(typing.cast(DocumentKind, operation.parent.entity_kind), _serialize(root))
-        elif operation.section_type == "ports":
-            root = _editable_component_root(package, operation.parent)
-            model = _child(root, "model")
-            ports = _child(model, "ports") if model is not None else None
-            if ports is not None and model is not None:
-                model.remove(ports)
-            for value in typing.cast(list[typing.Any], payload):
-                if not isinstance(value, dict):
-                    raise ValueError("Every ports payload item must be an object.")
-                upsert_component_port(root, value)
-            package.add_document("component", _serialize(root))
+        _upsert_section(package, operation)
     elif isinstance(operation, SetFsm):
         from .fsm import Fsm, retain_sv, write
         from .sections import load_entity_sections
@@ -874,6 +845,39 @@ def _apply_operation(package: SpecPackage, operation: EditOperation) -> EntityRe
     else:  # pragma: no cover - protects this dispatcher when the union grows.
         raise TypeError(f"Unsupported edit operation: {type(operation).__name__}")
     return None
+
+
+def _upsert_section(package: SpecPackage, operation: UpsertSection) -> None:
+    definition = SECTION_TYPES.get(operation.section_type)
+    if definition is None or operation.type_version != definition.version:
+        raise ValueError(
+            f"Unsupported entity section type/version: {operation.section_type}@{operation.type_version}"
+        )
+    if operation.parent.entity_kind not in definition.entity_kinds:
+        raise ValueError(f"Section type {operation.section_type} cannot attach to {operation.parent.entity_kind}.")
+    payload = definition.payload_validator(operation.payload)
+    if operation.section_type == "sv":
+        upsert_systemverilog_section(package, operation.parent, typing.cast(str, payload), operation.section_id)
+    elif operation.section_type == "text":
+        root = _editable_entity_root(package, operation.parent)
+        set_entity_metadata(
+            root,
+            display_name=_text(root, "displayName") or None,
+            short_description=_text(root, "shortDescription") or None,
+            description=typing.cast(str, payload),
+        )
+        package.add_document(typing.cast(DocumentKind, operation.parent.entity_kind), _serialize(root))
+    elif operation.section_type == "ports":
+        root = _editable_component_root(package, operation.parent)
+        model = _child(root, "model")
+        ports = _child(model, "ports") if model is not None else None
+        if ports is not None and model is not None:
+            model.remove(ports)
+        for value in typing.cast(list[typing.Any], payload):
+            if not isinstance(value, dict):
+                raise ValueError("Every ports payload item must be an object.")
+            upsert_component_port(root, value)
+        package.add_document("component", _serialize(root))
 
 
 def _port_input_mapping(value: ComponentPortInput) -> dict[str, typing.Any]:
