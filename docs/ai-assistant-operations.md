@@ -95,7 +95,7 @@ configuration and can run without a repository checkout. See the
 | `SPEC2GDS_CATALOG_ROOT` | Product `profile/catalog`, set by launch scripts. |
 | `ASSISTANT_MODEL_PROVIDER` | `amazon-bedrock` by default. Set to `openai` for OpenAI. When this variable is unset, `OPENAI_BASE_URL` selects the OpenAI route. |
 | `BEDROCK_MODEL` | Claude Sonnet 4.6 (`us.anthropic.claude-sonnet-4-6`). Set to the model or inference profile available to the configured AWS credentials. |
-| `AWS_REGION` | Bedrock region. Falls back to `AWS_DEFAULT_REGION`, then `us-east-1`. |
+| `BEDROCK_REGION` | Bedrock region. Defaults to `us-east-1`. |
 | `OPENAI_MODEL` | `gpt-4o-mini` when you select the OpenAI route. |
 | `OPENAI_API` | Optional protocol override: `openai-responses` or `openai-completions`. Luna defaults to Responses when selected with `OPENAI_MODEL`; other models retain Chat Completions. |
 | `OPENAI_BASE_URL` | `https://api.openai.com/v1`. |

@@ -21,10 +21,11 @@ mkdirSync(raw, { recursive: true });
 const manifestPath = join(output, 'captures.json');
 const manifest: any = existsSync(manifestPath) ? JSON.parse(readFileSync(manifestPath, 'utf8')) : { schema_version: 1, captures: [], runs: [] };
 const run: any = { attempt, started_at: new Date().toISOString(), groups, results: [], source_commit: spawnSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).stdout.trim() };
-const sourceInputs = spawnSync(join(root, '.venv/bin/python'), ['-c', 'import json; from scripts.capture_tutorials import source_digests; print(json.dumps(source_digests(),separators=(",",":")))'], { cwd: root, encoding: 'utf8' });
+const sourceInputs = spawnSync(join(root, '.venv/bin/python'), ['-c', 'import json; from scripts.capture_tutorials import capture_plan, source_digests; print(json.dumps([source_digests(), list(capture_plan())],separators=(",",":")))'], { cwd: root, encoding: 'utf8' });
 if (sourceInputs.status !== 0)
     throw new Error(sourceInputs.stderr);
-run.source_digests = JSON.parse(sourceInputs.stdout);
+const [sourceDigests, referencedCaptures] = JSON.parse(sourceInputs.stdout);
+run.source_digests = sourceDigests;
 run.source_tree_digest = createHash('sha256').update(JSON.stringify(run.source_digests)).digest('hex');
 run.editor_bundle_sha256 = createHash('sha256').update(readFileSync(join(root, 'spec2gds/spec/spec_format/editor_dist/assets/index.js'))).digest('hex');
 manifest.runs.push(run);
@@ -258,7 +259,7 @@ try {
         await expect.poll(async () => (await api('/executions')).executions.some((x: any) => x.activity_id === 'rtl.generate' && x.status === 'succeeded'), { timeout: 60000 }).toBe(true);
         const generated = (await api('/executions')).executions.find((x: any) => x.activity_id === 'rtl.generate' && x.status === 'succeeded');
         const project = resolve(generated.workspace_output_path);
-        expect(relative(state, project).startsWith('..')).toBe(false);
+        expect(relative(output, project).startsWith('..')).toBe(false);
         const projectManifest = JSON.parse(readFileSync(join(project, 'generation-manifest.json'), 'utf8'));
         expect(projectManifest.source_revision_hash).toBe((await snapshot()).source_revision_hash);
         const lint = spawnSync('make', ['lint'], { cwd: project, env, encoding: 'utf8', timeout: 90000 });
@@ -296,17 +297,26 @@ try {
     await group('catalog', async () => {
         await start('catalog', join(root, '.venv/bin/spec2gds-catalog-service'), ['--service-config', registry], root, `http://127.0.0.1:${ca}/api/spec-catalog/v1/health`);
         await open(page, 'catalog-reuse');
-        const browse = async () => { await options(page.locator('#components'), 'Import from catalog…'); const d = page.getByRole('dialog', { name: 'Component library', exact: true }); await d.getByLabel('Search Components').fill('barrel_shift'); await d.getByRole('button', { name: /barrel_shift/ }).click(); return d; };
+        const browse = async () => { await options(page.locator('#components'), 'Import from catalog…'); const d = page.getByRole('dialog', { name: 'Component library', exact: true }); await d.getByLabel('Search Components').fill('shift_comb'); await d.locator('.spec-catalog-result', { hasText: 'Shift' }).first().click(); return d; };
         let d = await browse();
+        await expect(d.getByRole('button', { name: 'Import into Spec', exact: true })).toBeEnabled();
         await capture(page, 'catalog-library', 'Spec Editor');
-        await d.getByRole('button', { name: 'Review import', exact: true }).click();
         await d.getByRole('button', { name: 'Import into Spec', exact: true }).click();
         await expect(d).not.toBeVisible();
+        // Change the local definition so a second import presents a naming conflict.
+        const importedId = (await snapshot()).components[0].ref.entity_id;
+        const imported = component(page, importedId);
+        const parameterOptions = imported.getByRole('button', { name: 'Options for parameter W', exact: true });
+        await imported.locator('.spec-hardware-controls > details').filter({ has: page.getByText('Parameters', { exact: true }) }).locator('summary').click();
+        await parameterOptions.click();
+        await page.getByRole('menu').getByRole('menuitem', { name: 'Edit', exact: true }).click();
+        await imported.getByLabel('Default expression', { exact: true }).fill('16');
+        await imported.getByRole('button', { name: 'Save parameter to Spec', exact: true }).click();
         d = await browse();
+        await d.getByRole('button', { name: 'Import into Spec', exact: true }).click();
+        await expect(d.getByRole('heading', { name: 'Import preview', exact: true })).toBeVisible();
         await d.getByLabel('Import as a renamed copy').check();
-        await d.getByRole('button', { name: 'Review import', exact: true }).click();
         await d.getByLabel(/Local name for/).first().fill('Local barrel shifter');
-        await d.getByRole('button', { name: 'Review import', exact: true }).click();
         await expect(d.getByRole('button', { name: 'Import into Spec', exact: true })).toBeEnabled();
         await capture(page, 'catalog-review', 'Spec Editor');
         await d.getByRole('button', { name: 'Import into Spec', exact: true }).click();
@@ -454,37 +464,39 @@ try {
         await capture(page, 'verification-artifacts', 'Verification Planner');
     });
     await group('assistant', async () => {
-        if (!process.env.OPENAI_API_KEY)
-            throw new Error('Live Assistant capture requires OPENAI_API_KEY.');
+        if (process.env.ASSISTANT_MODEL_PROVIDER === 'openai' && !process.env.OPENAI_API_KEY)
+            throw new Error('Live OpenAI Assistant capture requires OPENAI_API_KEY.');
         await start('assistant', process.execPath, ['scripts/dev.mjs', '--service-config', registry, '--no-open'], join(root, 'ai-assistant'), `${assistant}/readyz`);
-        await open(page, '04');
-        const source = await snapshot();
-        const q = new URLSearchParams({ service_base_url: spec, document_id: source.document_id, owner_document_key: source.owner_document_key, edit_context_id: source.edit_access.context_id });
-        const a = await context.newPage();
-        await a.goto(`${assistant}/launch/spec-document?${q}`);
-        await expect(a.locator('html')).toHaveAttribute('data-spec2gds-launch', 'ready', { timeout: 60000 });
-        const prompt = readFileSync(join(starts, 'register-prompt.txt'), 'utf8');
-        await a.locator('[data-composer-input][contenteditable="true"]').fill(prompt);
-        await a.getByRole('button', { name: 'Send message', exact: true }).click();
-        const review = a.locator('[data-s2g-architecture-review="pending"]').last();
-        await expect(review).toBeVisible({ timeout: 180000 });
-        const approve = review.getByRole('button', { name: 'Approve architecture', exact: true });
-        await expect(approve).toBeEnabled();
-        await approve.evaluate(element => element.scrollIntoView({ block: 'center' }));
-        await capture(a, 'assistant-architecture', 'AI Assistant');
-        await review.getByRole('button', { name: 'Approve architecture', exact: true }).click();
-        await expect.poll(async () => (await snapshot()).components.some((x: any) => x.display_name === 'Enabled 16-bit register'), { timeout: 180000 }).toBe(true);
-        const authored = await snapshot();
-        const register = authored.components.find((x: any) => x.display_name === 'Enabled 16-bit register');
-        const exampleRegister = JSON.parse(readFileSync(join(root, 'docs/tutorials/example.json'), 'utf8')).components.reg16;
-        expect(authored.components).toHaveLength(2);
-        expect(authored.components.find((x: any) => x.ref.entity_id === 'add16')).toEqual(source.components[0]);
-        expect(register.ports.map((x: any) => [x.name, x.direction, x.range || null])).toEqual(exampleRegister.ports.map((x: any[]) => x.slice(0, 3)));
-        const body = authored.entity_sections.find((x: any) => x.parent.entity_id === register.ref.entity_id && x.section_type === 'sv').content;
-        expect(body.replace(/\s+/g, '')).toBe(exampleRegister.systemverilog.replace(/\s+/g, ''));
-        await capture(a, 'assistant-saved', 'AI Assistant');
-        await a.close();
-        // Restricted content review requires a private restricted Spec process, not a mocked proposal.
+        if (['assistant-architecture', 'assistant-saved'].some(name => referencedCaptures.includes(name))) {
+            await open(page, '04');
+            const source = await snapshot();
+            const q = new URLSearchParams({ service_base_url: spec, document_id: source.document_id, owner_document_key: source.owner_document_key, edit_context_id: source.edit_access.context_id });
+            const a = await context.newPage();
+            await a.goto(`${assistant}/launch/spec-document?${q}`);
+            await expect(a.locator('html')).toHaveAttribute('data-spec2gds-launch', 'ready', { timeout: 60000 });
+            const prompt = readFileSync(join(starts, 'register-prompt.txt'), 'utf8');
+            await a.locator('[data-composer-input][contenteditable="true"]').fill(prompt);
+            await a.getByRole('button', { name: 'Send message', exact: true }).click();
+            const review = a.locator('[data-s2g-architecture-review="pending"]').last();
+            await expect(review).toBeVisible({ timeout: 180000 });
+            const approve = review.getByRole('button', { name: 'Approve architecture', exact: true });
+            await expect(approve).toBeEnabled();
+            await approve.evaluate(element => element.scrollIntoView({ block: 'center' }));
+            await capture(a, 'assistant-architecture', 'AI Assistant');
+            await review.getByRole('button', { name: 'Approve architecture', exact: true }).click();
+            await expect.poll(async () => (await snapshot()).components.some((x: any) => x.display_name === 'Enabled 16-bit register'), { timeout: 180000 }).toBe(true);
+            const authored = await snapshot();
+            const register = authored.components.find((x: any) => x.display_name === 'Enabled 16-bit register');
+            const exampleRegister = JSON.parse(readFileSync(join(root, 'docs/tutorials/example.json'), 'utf8')).components.reg16;
+            expect(authored.components).toHaveLength(2);
+            expect(authored.components.find((x: any) => x.ref.entity_id === 'add16')).toEqual(source.components[0]);
+            expect(register.ports.map((x: any) => [x.name, x.direction, x.range || null])).toEqual(exampleRegister.ports.map((x: any[]) => x.slice(0, 3)));
+            const body = authored.entity_sections.find((x: any) => x.parent.entity_id === register.ref.entity_id && x.section_type === 'sv').content;
+            expect(body.replace(/\s+/g, '')).toBe(exampleRegister.systemverilog.replace(/\s+/g, ''));
+            await capture(a, 'assistant-saved', 'AI Assistant');
+            await a.close();
+        }
+        // Restricted content review requires a private restricted Spec process.
         const original = children.find(x => x.spawnargs.includes(join(root, '.venv/bin/spec2gds-spec-service')))!;
         // Close the editor's event stream before waiting for Uvicorn shutdown.
         await page.goto('about:blank');

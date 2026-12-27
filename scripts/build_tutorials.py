@@ -73,144 +73,71 @@ nets = table(["Net name", "Driver", "Sink", "Bits"], EXAMPLE["design"]["nets"])
 from scripts.prepare_tutorials import register_prompt
 
 CORE = [
-    lesson("01-first-spec", "Create your first Spec", 5,
-           "Create a Spec and reopen the same saved file.", "01", "Spec Editor and a writable folder within Spec root. No model key or compiler is required.", [
-        action('Find the document controls', 'Open Spec Editor at the supplied URL. Locate File, Contents, Diagnostics, Activity, and AI Assistant. On a narrow screen, open Menu for the application menus.', 'The editor is visible. Opening a menu does not create a Spec.'),
-        action('Open New Spec', 'Select <strong>File → New Spec</strong>.', 'A creation dialog asks for a Spec name and destination.'),
-        action('Name the Spec', 'Enter <strong>My registered adder</strong> as the Spec name. Inspect the suggested filename.', 'The readable name and suggested .spec filename are shown separately.'),
-        action('Choose a fresh destination', 'Use <strong>Change location</strong> to select your tutorial run folder within Spec root, then select <strong>Use this folder</strong>. For an exact filename, expand <strong>More options</strong> and enter a fresh <code>my-adder.spec</code> path.', 'The destination is inside your run folder and does not replace a prepared start.'),
-        action('Create the file', 'Select <strong>Create Spec</strong>. Wait for the document cover.', 'The cover shows My registered adder. The Components and Designs groups are empty.'),
-        action('Check where it was saved', 'Hover over the active document name to inspect its path. Record that exact path. A Spec is the logical document; its .spec file is the saved archive.', 'You can identify the saved file on the service host, which may differ from your browser computer.'),
-        action('Use Contents', 'Select Overview, Components, and Designs in Contents. On a small screen, open Contents first.', 'The document moves to the selected heading; no hardware is added.'),
-        action('Reopen the saved file', 'Close this editor tab, open Spec Editor again, and select <strong>File → Open Spec</strong>. Browse to the recorded folder or use More options for the exact path.', 'The file picker lists the .spec file you created.'),
-        action('Confirm the saved identity', 'Select the file and <strong>Open Spec</strong>. Compare its name, path, and empty groups. Use each draft’s Save to Spec control for later changes; File has no separate Save command.', 'The same empty Spec returns from disk.'),
-    ], 'The reopened Spec has the same name and path. Its Components and Designs groups are empty.',
-           'Use <strong>Edit name</strong> on the cover to change the readable name. Save and reopen it. The path stays the same.',
-           'If New Spec reports an existing destination, choose a fresh filename. Use Open Spec to inspect an existing file. Do not delete or replace it.',
-           [("spec-new", "New Spec sets the filename and save location from one readable name."), ("spec-cover", "The saved document cover and Contents panel.")], "spec-editor.md"),
-    lesson("02-component-ports", "Define a Component and its ports", 7,
-           "Save a complete interface for a 16-bit adder.", "02", "Spec Editor. Continue with your empty Spec or open the prepared start.", [
-        action('Create the definition', 'Open <code>02-start.spec</code> or your empty Spec. In Components select <strong>Options → Add component…</strong>. Enter <strong>16-bit modulo adder</strong>, then select <strong>Create component</strong>.', 'One reusable Component definition appears. It is not yet an instance in a Design.'),
-        action('Save its explanation', 'On that Component select <strong>Options → Edit text…</strong>. Enter the explanation below and select <strong>Save to Spec</strong>. {{adder-description}}', 'The saved explanation describes unsigned addition and modulo wraparound.'),
-        action('Open a port draft', 'In the Ports heading, open <strong>Options → Add port</strong>. Component Options also offers Add wire port.', 'An inline draft shows Port ID, Direction, Range, and Description.'),
-        action('Enter the first input', 'Enter Port ID <code>a</code>, Direction <code>in</code>, Range <code>15-0</code>, and the first description in the table. {{ports:add16}}', 'All draft fields remain editable. The Range is intentionally invalid.'),
-        action('Check format validation', 'Select <strong>Save and add another</strong>. Read the Range error.', 'Range receives focus, the draft remains, and no port is saved. A range needs explicit left:right bounds.'),
-        action('Correct and save input a', 'Replace the Range with <code>15:0</code>. Select <strong>Save and add another</strong>.', 'Input a appears in the saved table. A fresh draft is ready for the next port.'),
-        action('Save input b', 'Enter <code>b</code>, Direction <code>in</code>, Range <code>15:0</code>, and its description. Select <strong>Save and add another</strong>.', 'The table contains inputs a and b. The new draft is empty.'),
-        action('Save output y', 'Enter <code>y</code>, Direction <code>out</code>, Range <code>15:0</code>, and its description. Select <strong>Save to Spec</strong>.', 'The draft closes. Exactly three 16-bit wire ports are saved.'),
-        action('Edit a saved row', 'In port a’s Options select <strong>Edit</strong>. Improve its description without changing its ID, direction, or range, then Save to Spec.', 'Only the intended description changes.'),
-        action('Try Duplicate safely', 'In port a’s Options select <strong>Duplicate</strong>. Inspect the suggested unused ID and copied fields, then select <strong>Cancel</strong>.', 'No fourth port is saved. Duplicate uses the same validation rules as Add and Edit.'),
-        action('Understand scalar ranges', 'A blank Range is a scalar. <code>0:0</code> is an indexed one-bit vector. <code>15:15</code> keeps explicit identical bounds. Optional outer brackets such as <code>[15:0]</code> are removed on save; standalone <code>15</code> or <code>WIDTH-1</code> is rejected.', 'You can choose a scalar or indexed vector deliberately. Format checks do not resolve parameter expressions.'),
-        action('Reopen and compare', 'Use File → Open Spec to reopen the same path. Compare all three saved rows and the explanation.', 'The interface persists. No clock, reset, or SystemVerilog was added yet.'),
-    ], 'There is one Component, exactly three 16-bit wire ports, and a saved explanation. No clock or reset was added.',
-           'Edit the description of port <code>a</code> to “First unsigned 16-bit operand.” Save it without changing its range.',
-           'If a port range is rejected, use explicit <code>15:0</code> bounds; optional outer brackets are accepted. A range of <code>0:0</code> is an indexed one-bit vector; a blank range is scalar.',
-           [("spec-ports", "The saved adder has inputs a and b and output y."), ("spec-port-draft", "An inline wire-port draft keeps its own Save to Spec control.")], "spec-editor.md"),
-    lesson("03-hardware-behavior", "Add hardware behavior", 6,
-           "Save adder logic and run an explicit lint check.", "03", "Spec Editor and Verilator 5.x on the service host. Use the saved three-port adder.", [
-        action('Find the leaf Component', 'Open <code>03-start.spec</code>. Locate the 16-bit modulo adder and inspect its three ports.', 'The interface is complete but the Component has no saved SystemVerilog body.'),
-        action('Add a behavior Section', 'Select <strong>Options → Add SystemVerilog section…</strong> on the adder.', 'An editor opens for a module body, not a complete module declaration.'),
-        action('Save the assignment', 'Paste the body below, then select <strong>Add section</strong>. Do not include module, endmodule, or port declarations. {{adder-sv}}', 'The saved SystemVerilog section shows assign y = a + b;.'),
-        action('Run an explicit check', 'Select the Component’s <strong>Options → Verify Component</strong>. Do not open the panel yet.', 'A short notification reports the result. Verification does not open the panel or insert a report into the document.'),
-        action('Inspect Diagnostics', 'Select the notification’s <strong>View details</strong>, or use the <strong>Diagnostics</strong> toolbar button if it has expired. Find the adder’s verification report.', 'With Verilator available and this source unchanged, the result is Lint passed. Unavailable tools are reported instead of a pass.'),
-        action('Inspect the checked source', 'Expand <strong>Technical details</strong> for the report. Compare the saved target, revision, tool, and resolved interface.', 'The report identifies the source it checked. A successful report does not add an attention count.'),
-        action('Return to the document', 'Close the side panel or press Escape. Inspect <strong>Interface preview (read-only)</strong> on the adder; use Options → Preview interface if needed.', 'The complete leaf diagram has three terminals. Small diagrams are not enlarged; the document remains visible.'),
-        action('Inspect at full size', 'Open the preview’s Options menu and select <strong>Expand</strong>. Inspect the diagram, then close the expanded view.', 'The preview shows the interface, not an inferred implementation of the assignment.'),
-        action('Download the diagram', 'In the preview’s Options menu, select <strong>Download SVG</strong>. Save it under your tutorial run directory and open it.', 'The downloaded SVG keeps the original diagram dimensions and geometry.'),
-        action('Confirm persistence and limits', 'Reopen the same Spec. Compare the saved body and run Verify again if the result is missing or stale.', 'The source persists. Lint checks consistency; functional simulation is still unverified.'),
-    ], 'The saved SystemVerilog section contains the assignment. The explicit check reports Lint passed for the current saved source. The preview has exactly three terminals.',
-           'Open Edit on the SystemVerilog section, add a source comment, and save. Check whether the verification becomes out of date, then run Verify Component again.',
-           'If the compiler is missing, the result is Not verified. Ask the environment maintainer to install Verilator. If lint fails, inspect its diagnostic and fix the saved SystemVerilog. A saved body can still contain a compiler error.',
-           [("spec-sv", "The saved SystemVerilog section contains a module body."), ("spec-verified", "Diagnostics identifies the checked target; Technical details contains the saved revision and resolved interface.")], "rtl-generation.md"),
-    lesson("04-assistant-register", "Create a Component with AI Assistant", 8,
-           "Review an architecture and inspect the register that the Assistant saves.", "04", "Spec Editor, AI Assistant, and configured model credentials. The prepared start already contains the completed adder.", [
-        action('Check the intended document', 'Open <code>04-start.spec</code>. Record its path and confirm that the adder is present.', 'This Spec will receive the register. It already contains the completed adder.'),
-        action('Launch a bound conversation', 'Select <strong>AI Assistant ↗</strong> in Spec Editor. Inspect the document context in the Assistant.', 'A separate conversation is bound to this exact Spec. Selecting another Spec later does not retarget it.'),
-        action('Read and send the request', 'Read the complete request below, copy it, and submit it in the Assistant. {{register-prompt}}', 'The request names five ports, reset behavior, enable behavior, and the required module body.'),
-        action('Wait for architecture review', 'Follow the flow progress until the architecture review appears.', 'A proposed architecture is ready for a designer decision. No saved register is implied yet.'),
-        action('Check the interface', 'Compare the proposed ports with the table below. Reject extra clocks, resets, or status ports. {{ports:reg16}}', 'The proposed interface has exactly clk, reset, enable, din, and dout with the listed directions and ranges.'),
-        action('Check the behavior', 'Confirm rising-edge clocking, synchronous active-high reset, reset priority, capture when enabled, and hold when disabled.', 'The architecture agrees with the requested hardware.'),
-        action('Make the architecture decision', 'Use <strong>Approve architecture</strong> only when the proposal agrees. Otherwise use Revise with specific feedback, or Cancel.', 'Approval authorizes this architecture; it does not itself save authored content.'),
-        action('Inspect execution and receipt', 'Wait for the confirmed service result. In automatic mode valid content saves after authoring. If a content proposal is pending, follow the restricted-review guide.', 'The result identifies a saved change, a pending decision, or a failure. Do not treat pending content as saved.'),
-        action('Compare saved content', 'Return to Spec Editor and inspect Enabled 16-bit register: explanation, ports, and SystemVerilog. {{register-sv}}', 'The saved register agrees with the requested reset, capture, and hold behavior. The adder is retained.'),
-        action('Verify and reopen', 'Run Verify Component if Verilator is available, inspect Diagnostics, then reopen the same Spec.', 'The register persists independently of the Assistant’s prose. Lint and functional verification remain distinct.'),
-    ], 'The same Spec contains the unchanged adder and the enabled register. The saved register implements reset, capture, and hold exactly as requested.',
-           'Ask the bound Assistant to explain why reset has priority over enable. Compare its explanation with the saved body.',
-           'If no model key is configured, stop this exercise and open <code>05-start.spec</code> to continue. The checkpoint supplies the register. If an operation is rejected, inspect the diagnostic and saved source before submitting a fresh request.',
-           [("assistant-architecture", "Review the enabled-register architecture before approving it."), ("spec-register", "Check the saved register interface and implementation in Spec Editor.")], "ai-assistant.md"),
-    lesson("05-compose-design", "Compose a Design from Components", 8,
-           "Create a containing Design with two reusable Component instances.", "05", "Spec Editor. The prepared start supplies the adder, register, and containing Component interface. It has no internal Design yet.", [
-        action('Inspect the prepared interface', 'Open <code>05-start.spec</code>. It supplies both leaf Components and the containing Registered 16-bit adder interface. If continuing your own Spec, create that containing Component first using this table and explanation. {{ports:registered_adder}} {{wrapper-description}}', 'The containing Component has six boundary ports and no SystemVerilog body or Internal Design.'),
-        action('Start internal Design creation', 'On the containing Component select <strong>Options → Create internal Design…</strong>. Enter <strong>Registered adder implementation</strong>.', 'The creation dialog is open. The saved Spec has not changed.'),
-        action('Review the interface', 'Read the dialog. The internal Design uses the containing Component’s ports and parameters.', 'No separate top-level Design or duplicated interface is needed.'),
-        action('Create and assign the implementation', 'Select <strong>Create internal Design</strong>. Creation and assignment save together.', 'The internal Design appears under its Component. It has no instances or connections and is not an entry Design. Any retained SV is reference text.'),
-        action('Add the adder instance', 'On the Design select <strong>Options → Add component instance…</strong>. Set Instance ID to <code>u_add</code> and choose the existing 16-bit modulo adder. Select <strong>Add instance</strong>.', 'One instance refers to the existing adder definition.'),
-        action('Add the register instance', 'Repeat for Instance ID <code>u_reg</code>, using Enabled 16-bit register.', 'Exactly two instances reuse the existing leaf definitions.'),
-        action('Read the instance table', 'Compare both instance IDs and Component references. Inspect the Design circuit preview.', 'The preview has two blocks and the containing boundary, without signal connections.'),
-        action('Open the Design projection', 'Use the Design’s <strong>Options → Open in Circuit Designer</strong>. Inspect the binding notice.', 'An editable source-bound Circuit opens. A leaf Component preview would be read-only.'),
-        action('Confirm the saved setup', 'Return to Spec Editor and reopen the same Spec.', 'The Internal Design assignment and both instances persist. The next exercise starts from this unconnected topology.'),
-    ], 'The containing Component has six boundary ports and one internal Design. That Design has exactly u_add and u_reg, with no connections yet.',
-           'Locate the adder definition and its u_add instance. Explain why an edit to the definition affects every instance that uses it.',
-           'If you opened a read-only leaf preview, return to Spec Editor and open the Design. If boundary ports cannot be edited after composition, use Circuit Designer’s boundary controls or return to the supplied start; do not edit archive files.',
-           [("spec-composition", "Hardware settings assign the containing Component’s internal Design."), ("spec-instances", "The Design lists two instances that reuse existing Component definitions.")], "spec-circuit-integration-architecture.md"),
-    lesson("06-connect-save", "Connect and save a circuit", 8,
-           "Save seven explicit wire connections back to the Spec.", "06", "Spec Editor, Circuit service, and Circuit Designer. The start has two instances, six boundary ports, and no nets.", [
-        action('Open the source-bound Design', 'Open <code>06-start.spec</code>, then its Design’s Options → Open in Circuit Designer. Inspect the source binding.', 'The Circuit has u_add, u_reg, and six boundary ports, with no nets.'),
-        action('Begin a private draft', 'Select <strong>Edit → Begin editing</strong>.', 'Save to Spec is available for the private draft. A visible draft is not saved source.'),
-        action('Arrange the blocks', 'Move u_add to the left of u_reg. Drag empty canvas to pan; use <strong>View → Fit circuit</strong> to see all terminals.', 'All terminals are readable. Moving a block changes placement, not its hardware interface.'),
-        action('Read the connection map', 'Use the following map. <code>top</code> means the containing boundary, not a third instance. {{nets}}', 'Every row has a driver, sink, name, and bit width.'),
-        action('Create the first input connection', 'Select <strong>Connect → New connection</strong>. Enter the first Net label, select the driver as Endpoint A and sink as Endpoint B, and set both LSB fields to zero and Width (0=full) to zero. Select <strong>Create net</strong>.', 'The first named input net joins the intended boundary port and adder port.'),
-        action('Complete the data path', 'Repeat the dialog for the other operand, the adder-to-register data net, and the output net, using the exact table names.', 'Both adder inputs are connected; u_add.y drives u_reg.din; u_reg.dout reaches the boundary.'),
-        action('Connect the control signals', 'Create the clock, reset, and enable connections from the remaining rows.', 'There are seven nets. The scalar controls and 16-bit data paths have compatible widths.'),
-        action('Inspect and route', 'Select each net to check endpoints. Drag route segments to improve readability. Direct terminal dragging can also connect ports; the dialog makes the required net names explicit.', 'Each net has one driver and one sink. Routing edits have not changed endpoints.'),
-        action('Save the draft', 'Select <strong>Save to Spec</strong> and wait for the saved-source confirmation.', 'The Circuit service confirms that the source Spec accepted this draft.'),
-        action('Check both applications', 'Return to Spec Editor, reopen the same Spec, and inspect the Design connection table and regenerated preview.', 'The saved source and Circuit agree on two instances, six boundary ports, and seven nets.'),
-    ], 'The Spec and Circuit agree: two instances, six boundary ports, and seven named nets. Each net has one driver and one sink. u_add.y feeds u_reg.din.',
-           'Begin another edit, move u_reg, then use <strong>File → Cancel changes</strong>. Confirm that the saved layout and connections return.',
-           'If Save fails, retain the draft and read the diagnostic. Check source freshness and signal widths. If another tab holds editing access, close or finish that edit before retrying. Do not assume that a visible draft is saved.',
-           [("circuit-edit", "An editable source-bound circuit has a private draft and Save to Spec control."), ("circuit-connected", "The completed datapath has seven direct wire connections.")], "circuit-designer.md"),
-    lesson("07-generate-rtl", "Generate an RTL project", 7,
-           "Obtain and lint RTL generated from the saved hierarchical Design.", "07", "Spec Editor, Verilator 5.x, GNU Make, and access to the Activity output directory. No model key is required.", [
-        action('Inspect saved generation inputs', 'Open <code>07-start.spec</code>. Confirm the containing Design, two leaf bodies, and seven nets. Finish or cancel any source edits you intend to include.', 'Generation will use saved source, not unsaved draft text.'),
-        action('Optionally verify first', 'Select the Design’s Options → Verify Design and inspect Diagnostics. Close the panel after inspection.', 'The report identifies the saved hierarchical target. A separate Verify is optional because generation checks it again.'),
-        action('Launch generation', 'Select the Design’s <strong>Options → Generate RTL</strong>.', 'The service verifies the saved target before starting the job. A failed or unavailable check prevents generation.'),
-        action('Open Activity manually', 'Use the <strong>Activity</strong> toolbar button, or the job notification’s <strong>View details</strong>.', 'The Activity tab opens beside the Spec. Starting the job did not open it automatically.'),
-        action('Inspect the job result', 'Find the generation job for this target and wait for its terminal status. Read its report and any error.', 'A successful result identifies the actual published output; a job launch alone is not completion.'),
-        action('Record provenance', 'Inspect Technical details for the saved target, source revision, output path, and file list.', 'You can tie the published project to this saved Spec revision.'),
-        action('Obtain the project', 'Use the available artifact download links and the reported complete project directory on the service host. Keep downloaded files under your tutorial run directory.', 'You have the complete project, not just a result notification or an unrelated sample.'),
-        action('Inspect the RTL', 'Open the generation manifest and module files. Find the containing structural module, adder assignment, and register body.', 'The hierarchy has two leaf implementations and the expected seven nets. Filenames come from the manifest.'),
-        action('Lint that project', 'On the machine holding the actual published project, change to its reported directory and run: {{make-lint}} Record the exit status and retain the log.', 'Exit zero establishes lint for that generated project. If files or tools are missing, record this check as incomplete.'),
-        action('Keep verification claims precise', 'Reopen the Spec and compare its target with the report.', 'The source remains saved. Successful generation and lint do not establish functional simulation.'),
-    ], 'The actual published project contains the expected hierarchy and seven nets. Its make lint command exits zero. Functional simulation remains unverified.',
-           'Use <strong>Options → Export target details (JSON)</strong> on the containing Component. Inspect the recorded revision and all reachable Sections. This diagnostic Activity does not verify RTL.',
-           'If verification fails or the required tool is unavailable, read the diagnostic and correct the saved source or environment. No generation job starts until verification passes. If no complete project or output path is available, record the gap and stop the lint exercise. A successful job alone does not prove that you obtained its files.',
-           [("spec-design-verified", "Verify Design checks the saved hierarchical source before generation."), ("spec-activity", "Activity results identify the saved target, report, and published artifacts.")], "rtl-generation.md"),
-    lesson("08-export-reopen", "Export and reopen your work", 6,
-           "Check portable Circuit and image exports against the saved circuit.", "08", "Spec Editor, Circuit Designer, and a browser download directory inside the tutorial TEMP_ folder.", [
-        action('Open the saved Circuit', 'Open <code>08-start.spec</code> and launch its Design in Circuit Designer. Finish or cancel any private draft.', 'The source-bound Circuit shows the completed seven-net graph.'),
-        action('Download portable JSON', 'Select <strong>File → Download → Download Circuit JSON</strong>. Save it under your run directory.', 'A .circuit.json file is downloaded; the source Spec is not replaced.'),
-        action('Export SVG', 'Select <strong>File → Download → Export SVG</strong>. Save and open the image.', 'The SVG has the expected labels and routes.'),
-        action('Export PNG', 'Use the same submenu for <strong>Export PNG</strong>. Save and open it.', 'The raster image matches the saved view and its visible timing-overlay setting.'),
-        action('Open a separate root tab', 'Open Circuit Designer at its root URL in a new tab. Select <strong>File → Open circuit</strong> and choose the downloaded JSON.', 'An independent Circuit copy opens, separate from the Spec projection.'),
-        action('Inspect its binding', 'Read the binding notice and File save controls before editing.', 'This independent copy saves by browser download; it does not write back to the original Spec.'),
-        action('Compare the graph', 'Compare instance names, ports, seven nets, and routes with the source-bound tab.', 'The portable graph matches. Image exports are views, not editable hardware source.'),
-        action('Confirm the original source', 'Reopen the original Spec in Spec Editor and compare its connections.', 'Export and independent opening have not changed the original Spec.'),
-    ], 'The portable copy has the same graph. SVG and PNG have readable labels and the expected layout. The original Spec retains its connections.',
-           'Move a block in the independent copy and save it. Confirm that its downloaded JSON changes while the original Spec does not.',
-           'If export is blocked by a draft, save or cancel that draft first. If your browser saves outside the repository, set its download location before repeating the export.',
-           [("circuit-download", "File → Download offers portable JSON and image exports."), ("circuit-connected", "Compare the saved canvas with each exported view.")], "circuit-designer.md"),
-    lesson("09-independent-change", "Make a change independently", 7,
-           "Recover from a rejected draft and confirm a durable change without a click-by-click solution.", "09", "Spec Editor and the completed registered-adder checkpoint. Circuit Designer is needed for the final comparison.", [
-        action('Choose the correct target', 'Open <code>09-start.spec</code>. Improve the adder input a description to <strong>First unsigned 16-bit operand.</strong> Find the correct saved row and edit control yourself.', 'The draft belongs to the adder input, not a register port or Design boundary.'),
-        action('Test a rejected draft', 'Before saving, enter invalid Range <code>15-0</code> and attempt to save. Read the error and inspect the saved row.', 'The invalid Range receives focus. Every draft field remains available; the saved Range is still 15:0.'),
-        action('Save only the intended change', 'Correct the Range to <code>15:0</code> and save, or cancel and create a fresh correct edit.', 'The description changes while ID, direction, and width stay the same.'),
-        action('Reopen independently', 'Close the view and reopen the same Spec from its exact path. Compare both leaf bodies, both instances, and all seven nets.', 'The description persists and the hardware structure is unchanged.'),
-        action('Compare the Circuit', 'Open the Design in Circuit Designer. Compare the source graph and record the final path and revision.', 'The saved Circuit still agrees with the Spec.'),
-        action('Explain the result', 'Write down which change was saved and which invalid draft was rejected. Explain draft, architecture approval, accepted content, and successful lint in your own words.', 'Your explanation distinguishes authoring, approval, saving, and verification.'),
-    ], 'The new description persists. All original IDs, widths, implementations, and seven connections remain intact. The invalid range never became saved source.',
-           'Explain to another designer the difference between a private draft, an accepted Spec change, an architecture approval, and a successful lint check.',
-           'If a different document opens, compare the exact path rather than only its readable name. If you see a stale-source warning, review the current saved source before resubmitting the draft.',
-           [("spec-invalid", "An invalid port range leaves the rejected draft available for correction."), ("spec-ports", "Compare the saved interface after reopening the same Spec.")], "spec-editor.md"),
+    lesson("01-first-spec", "Give your design a source", 0,
+           "Choose where your design decisions will be saved.", "01", "Spec Editor and a fresh folder inside Spec root.", [
+        action("Create the Spec", "Select <strong>File → New Spec</strong>. Name it My registered adder. Choose a fresh folder with <strong>Change location</strong>, then select <strong>Create Spec</strong>.", "The cover shows the new Spec."),
+        action("Identify the source", "Hover over the active document name and record the path to the .spec file on the service host.", "You can identify the saved file from its path."),
+        action("Reopen it", "Use <strong>File → Close Spec</strong>, then <strong>File → Open Spec</strong> to reopen that file.", "The name and path match. Components and Top-level Designs are empty."),
+    ], "The same saved Spec opens again.", "Point to the readable name and the saved path.",
+           "If the path already exists, choose a fresh name or folder.", [], "spec-editor.md"),
+    lesson("02-component-ports", "Choose the adder interface", 0,
+           "Which signals belong on a block that only adds?", "02", "Spec Editor and an empty Spec.", [
+        action("Define the arithmetic block", "Under Components, use <strong>Options → Add component…</strong> to add the 16-bit modulo adder. Save its Narrative. {{adder-description}}", "The contract states that the sum wraps at 16 bits."),
+        action("Declare the interface", "Use <strong>Options → Add port</strong> in Ports. Enter <code>15-0</code> as the first Range and try to save. Correct it to <code>15:0</code>, then add the remaining ports. {{ports:add16}}", "The invalid draft stays open. After correction the table shows two 16-bit inputs and one 16-bit output."),
+        action("Check the saved boundary", "Reopen the Spec and compare the three rows.", "The adder exposes the two operands and the sum."),
+    ], "All three ports have the intended directions and width.", "Why do clock and enable belong on the register?",
+           "Use explicit left:right bounds for a bus. Leave Range blank for a scalar.", [], "spec-editor.md"),
+    lesson("03-hardware-behavior", "Express the adder behavior", 0,
+           "What does a 16-bit sum do when the operands add to 65536?", "03", "Spec Editor. Verilator is needed for lint.", [
+        action("Save the behavior", "Use <strong>Options → Add SystemVerilog section…</strong> and add this body. The saved ports supply the declarations. {{adder-sv}}", "The Section shows the single assignment."),
+        action("Verify the saved Component", "Select <strong>Options → Verify Component</strong>. Open <strong>Diagnostics</strong> and inspect <strong>Technical details</strong> for the target, tool, and revision.", "The result identifies the saved source the compiler checked."),
+        action("Predict the output", "For inputs 65535 and 1, compare the sum with the output width.", "The expected output is zero. A functional test would check that prediction."),
+    ], "The body persists and the lint result identifies its revision.", "Explain how the output width determines wraparound.",
+           'If lint fails, use <a href="diagnostics.html">Diagnostics practice</a>. If Verilator is unavailable, record the check as incomplete.', [], "rtl-generation.md"),
+    lesson("04-assistant-register", "Review the register architecture", 0,
+           "Which behavior should the register prioritize at a rising clock edge?", "04",
+           'Optional. Use AI Assistant with configured model access, or continue with the register in <a href="05-compose-design.html">Lesson 05</a>.', [
+        action("Give the Assistant the contract", "Launch <strong>AI Assistant</strong> from the intended Spec. Check the binding and submit the prepared request. {{register-prompt}}", "The request specifies the interface, reset, capture, and hold."),
+        action("Review the architecture", "Compare the ports and predict the result when reset and enable are both high. Use <strong>Revise architecture</strong> if anything disagrees. Otherwise select <strong>Approve architecture</strong>.", "Reset clears the output at the rising edge even when enable is high."),
+        action("Check the outcome", 'Inspect the service result and reopen the Spec after a confirmed save. If content awaits a decision, use <a href="assistant-restricted.html">restricted proposal review</a>.', "The saved register matches the contract, or the review remains pending."),
+    ], "Check the five ports and confirm reset priority in the saved body.", "Explain the difference between approving the architecture and confirming a save.",
+           "Use the prepared Lesson 05 start if model access is unavailable.", [], "ai-assistant.md"),
+    lesson("05-compose-design", "Compose reusable blocks", 0,
+           "Choose which blocks to reuse and which ports to expose.", "05", "Spec Editor and Circuit Designer. The start supplies both leaf definitions and the containing Component.", [
+        action("Choose the boundary", "Inspect the six ports of Registered 16-bit adder. Select <strong>Options → Create internal Design…</strong> and name it Registered adder implementation.", "The Design inherits the containing Component interface."),
+        action("Reuse the leaf definitions", "Under Circuit topology, use <strong>Options → Add component instance…</strong>. Add <code>u_add</code> from the adder and <code>u_reg</code> from the register.", "The two Instance IDs refer to existing definitions."),
+        action("Open the topology", "Select <strong>Open in Circuit Designer</strong> and inspect the boundary and both blocks.", "The linked Circuit has two Instances and zero nets."),
+    ], "The boundary and both references persist in Spec Editor.", "Explain why editing one definition can affect several Instances.",
+           "Open the containing Component’s Circuit topology to see both blocks.", [], "spec-editor.md"),
+    lesson("06-connect-save", "Connect and save the datapath", 0,
+           "Which port drives the register input, and how many bits must it carry?", "06", "Spec Editor and Circuit Designer. The start has two Instances and no nets.", [
+        action("Identify the endpoints", "Open the linked topology and select <strong>Begin editing</strong>. In <strong>Panels → Ports</strong>, inspect the adder output and the register input.", "Both endpoints of the sum carry 16 bits."),
+        action("Connect the sum", "Select <strong>Connect ports</strong>. Connect <code>u_add.y</code> to <code>u_reg.din</code> at full width and label the net <code>sum</code>.", "The named net joins the expected driver and sink."),
+        action("Complete and save the topology", "Complete the other connections from the map. Select <strong>Save to Spec</strong> beside <strong>Cancel changes</strong>. {{nets}}", "The linked Spec receives seven named connections."),
+        action("Trace the saved path", "Reopen the Design from Spec Editor and inspect the sum net.", "The same driver, sink, and width are visible."),
+    ], "The Design retains all seven nets after reopening.", "Identify which paths carry data and which carry one-bit controls.",
+           "Read both endpoint names and widths if the connection is rejected. Choose a compatible endpoint.", [], "circuit-designer.md"),
+    lesson("07-generate-rtl", "Trace your architecture into RTL", 0,
+           "Where should the arithmetic, state, and sum connection appear in the project?", "07", "Spec Editor, Verilator, and GNU Make.", [
+        action("Generate from the saved Design", "Predict the two leaf modules and their connection. Select <strong>Options → Generate RTL</strong>, then open <strong>Activity</strong>.", "The completed job identifies the saved target and revision."),
+        action("Download the exact project", "Select <strong>Download RTL project</strong> on the successful job. Extract it and compare its generation manifest with the job.", "The leaf modules and structural module trace to that revision."),
+        action("Check the downloaded files", "From the extracted project directory run the following command. {{make-lint}}", "Record the lint exit status for the files you downloaded."),
+    ], "Point to the two leaf implementations and their sum connection in the structural RTL.", "Name one output observation that a functional test should check.",
+           "If the preflight check fails, correct the saved source using Diagnostics. A lint result checks the source. Functional behavior needs separate evidence.", [], "rtl-generation.md"),
+    lesson("08-export-reopen", "Share the Circuit and track its source", 0,
+           "Does your colleague need a picture for review or a separate file to edit?", "08", "Circuit Designer with the completed linked Circuit.", [
+        action("Choose the export", "In <strong>File → Download</strong>, export SVG for review and download Circuit JSON for an editable copy.", "You have a view and a portable Circuit file."),
+        action("Reopen the portable copy", "In a separate Circuit Designer tab, use <strong>File → Open circuit</strong> on that JSON. Check the binding and compare the seven nets.", "The graph matches and the independent save control downloads a file."),
+        action("Check the linked source", "Return to the original linked Circuit and inspect its binding.", "The linked Circuit still refers to the saved Spec."),
+    ], "The two graphs match before independent edits.", "Explain which copy you would edit to change the shared Spec.",
+           "Save or cancel the active draft before exporting if the controls are disabled.", [], "circuit-designer.md"),
+    lesson("09-independent-change", "Check a change on your own", 0,
+           "Change the explanation while preserving the hardware contract.", "09", "Spec Editor and a fresh completed practice copy.", [
+        action("Make a focused change", "Clarify one operand description. Preserve the port ID, direction, width, and connections. In a separate draft, show that an invalid range cannot be saved.", "The new description persists. The invalid range remains outside saved source."),
+        action("Explain the evidence", "Reopen the Spec. Compare the interface and connected net with the start. Describe one clocked behavior you would check in a test.", "You can show what changed and identify a functional observation."),
+    ], "The description is the only change to the saved design content.",
+           'Try the hold observation next in <a href="verification-plan.html">Verification Planner</a>.',
+           "Compare your result with a fresh prepared start if you are unsure which fields changed.", [], "spec-editor.md"),
 ]
 
 EXTRAS = [
@@ -221,17 +148,17 @@ EXTRAS = [
         action('Add the first containing instance', 'On Reuse practice use Options → Add component instance. Set Instance ID to <code>u_left</code> and select the existing Registered 16-bit adder definition. Add the instance.', 'u_left refers to the containing definition, not directly to either leaf.'),
         action('Add the second instance', 'Repeat for <code>u_right</code> using the same containing definition.', 'Two instances reuse one definition; neither creates a new copy of that definition.'),
         action('Open the parent Circuit', 'Open Reuse practice in Circuit Designer. Inspect both blocks. Finish or cancel any draft before entering a child Design.', 'The parent displays u_left and u_right.'),
-        action('Enter the implementation', 'Select u_left, then <strong>Components → Open selected child design</strong>.', 'The child contains u_add, u_reg, and the original seven internal nets.'),
-        action('Return and inspect reuse', 'Return through the parent navigation controls. Inspect u_right’s referenced definition.', 'Both parent instances use the same internal Design.'),
+        action('Enter the implementation', 'Double-click <code>u_left</code>. If the parent has a draft you intend to keep, select <strong>Save to Spec and open</strong>.', 'The child contains u_add, u_reg, and the original seven internal nets.'),
+        action('Return and inspect reuse', 'Select <strong>Back to parent</strong>. Inspect u_right’s referenced definition.', 'Both parent instances use the same internal Design.'),
         action('Confirm persistence and limits', 'Reopen the Spec and compare the two parent instances and the completed child. Leave this unconnected practice parent out of RTL generation.', 'Reuse practice persists, while the completed child retains its original connections.'),
     ], 'You can locate parent instances, one shared containing definition, its internal Design, and both leaf definitions.',
            'Change only one parent instance name. Confirm the other instance and shared definition keep their identities.',
-           'If Open selected child design is disabled, select a composite instance. A leaf Component has no internal Design to enter.',
+           'Choose an Instance whose Component has an internal Design. An implemented leaf can open its SystemVerilog section beside the parent.',
            [("spec-composition", "A containing Component points to its internal Design."), ("circuit-hierarchy", "Two parent instances can reuse one containing Component definition.")], "circuit-designer.md", "Circuit Designer"),
     lesson("circuit-timing", "Inspect stages and clock domains", 7,
            "Add a timing annotation and inspect its path analysis.", "complete", "Circuit Designer. Use a fresh completed checkpoint, separate from your final core result.", [
         action('Open an isolated draft', 'Open <code>circuit-timing-start.spec</code> and its internal Design in Circuit Designer. Select Edit → Begin editing.', 'The timing exercise cannot change your completed core file.'),
-        action('Leave space for a marker', 'Arrange u_add before u_reg. Keep empty space between the blocks and inspect the path u_add.y → u_reg.din.', 'The intended boundary does not divide a block or boundary terminal.'),
+        action('Leave space for a marker', 'Arrange u_add before u_reg. In Timing analysis, inspect u_add.y → u_reg.din before adding a cycle edge. Keep space between the blocks.', 'The same-domain path has no annotated count. The gap is clear for a marker.'),
         action('Add a cycle edge', 'Select <strong>Timing → Add cycle edge</strong> and place it in that empty space.', 'The marker crosses the intended data path.'),
         action('Inspect the reported path', 'Open <strong>Timing → Timing analysis</strong>. Compare the annotated cycle count and any feedback warning.', 'Each crossed cycle edge adds one annotated cycle on a same-domain path.'),
         action('Inspect the clock', 'Close Timing analysis. Select u_reg and open <strong>Timing → Clock settings</strong>. Inspect its default clk domain.', 'The annotation is visible separately from actual RTL clock wiring.'),
@@ -241,7 +168,7 @@ EXTRAS = [
     ], 'The marker and reported latency agree with the intended stage boundary. You can identify a clock-domain warning without treating it as a completed CDC verification.',
            'Toggle the timing overlay in View. Compare the canvas with an SVG export using that same visibility setting.',
            'If a marker placement is rejected, move it into empty space. If Selected object domain is absent, close the dialog, clear the selection, select one block, and reopen it. If the control remains unavailable, record that limit and leave domain assignment incomplete. Correct annotations that disagree with RTL; they do not change the implementation.',
-           [("circuit-timing", "Timing analysis reports paths and annotated cycle counts."), ("circuit-clocks", "Clock settings describe the domains used for timing annotations.")], "circuit-designer.md", "Circuit Designer"),
+           [("circuit-timing", "Compare this path before adding a marker. Its timing row reports no cycle edges."), ("circuit-clocks", "Clock settings describe the domains used for timing annotations.")], "circuit-designer.md", "Circuit Designer"),
     lesson("circuit-independent", "Work with an independent circuit", 6,
            "Save a portable circuit and set a personal shortcut.", "complete", "Circuit Designer and a downloaded portable Circuit from core tutorial 8.", [
         action('Start from a fresh saved Design', 'Open <code>circuit-independent-start.spec</code> and its Design in Circuit Designer. Finish or cancel any private draft.', 'This exercise has its own completed source-bound Circuit.'),
@@ -396,13 +323,13 @@ EXTRAS += [
            [("spec-activity", "Activity keeps published results beside the Spec document."), ("spec-download", "The target-details job provides a document-bound Download JSON link.")], "spec-editor.md", "Spec Editor"),
     lesson("catalog-reuse", "Reuse a Catalog Component", 12,
            "Import an exact release, resolve a local naming conflict, and distinguish published evidence from current verification.", "catalog-reuse",
-           "Spec Editor and a running Spec Catalog service with the published barrel_shift release. Use the empty Catalog practice start. No model is needed.", [
+           "Spec Editor and a running Spec Catalog service with the published Shift release. Use the empty Catalog practice start. No model is needed.", [
         action("Open the Component library", "Open <code>catalog-reuse-start.spec</code>. In Components select <strong>Options → Import from catalog…</strong>.", "The Component library dialog opens without changing the Spec."),
-        action("Search and inspect filters", "Search for <code>barrel_shift</code>. Expand Filters to inspect category, implementation, and recorded verification options; clear filters that hide the release.", "The matching published Component appears in the results."),
-        action("Inspect an exact release", "Select barrel_shift and inspect its version, interface, parameter defaults, usage, and published evidence. On a narrow screen use Back to results when needed.", "The chosen release is explicit. Published evidence describes that release, not your current Spec."),
-        action("Review the first import", "Select <strong>Review import</strong>. Read the proposed local changes, then select <strong>Import into Spec</strong>.", "An editable local Component definition is saved with its published defaults."),
+        action("Search and inspect filters", "Search for <code>shift_comb</code>. Expand Filters to inspect category, implementation, and recorded verification options; clear filters that hide the release.", "The matching published Component appears in the results."),
+        action("Inspect an exact release", "Select Shift and inspect its version, interface, parameter defaults, usage, and published evidence. On a narrow screen use Back to results when needed.", "The chosen release is explicit. Published evidence describes that release, not your current Spec."),
+        action("Review the first import", "Check the Functional Component, uArch Implementation, and Release, then select <strong>Import into Spec</strong>.", "An editable local Component definition is saved with its published defaults."),
         action("Inspect the local definition", "Close the dialog if needed. Inspect the imported ports, Parameters, and SystemVerilog in the document.", "The definition is self-contained. Import does not automatically create a Design instance."),
-        action("Try a second import", "Open the library again, select the same release, and choose <strong>Import as a renamed copy</strong>. Select Review import.", "The review requests a local name instead of overwriting the existing definition."),
+        action("Try a second import", "In the local Component, change parameter W to 16. Open the library again and select the same Release. Select <strong>Import into Spec</strong>, then choose <strong>Import as a renamed copy</strong> in the conflict preview.", "The review requests a local name instead of overwriting the existing definition."),
         action("Resolve and import the copy", "Set the requested local name to <strong>Local barrel shifter</strong>, review again, and select Import into Spec.", "Both definitions are retained, with separate local identities."),
         action("Inspect origin and evidence", "Open Diagnostics manually. Inspect Catalog origin and published evidence for the imported definitions.", "Origin and published evidence remain separate from verification of the current saved Spec."),
         action("Verify and reopen", "If Verilator is available, run Verify Component on the local definition and inspect its current report. Reopen the same Spec and compare both definitions and their origin records.", "Both imports persist. Any current verification identifies this local saved revision; unavailable tools do not become a pass."),
@@ -412,16 +339,39 @@ EXTRAS += [
            [("catalog-library", "Inspect a release’s interface, defaults, usage, and evidence before import."), ("catalog-review", "Review a renamed local copy before saving the import."), ("catalog-origin", "Diagnostics separates Catalog origin from verification of the local Spec.")], "spec-editor.md", "Spec Editor"),
 ]
 
+EXTRAS += [
+    lesson("structured-ports", "Choose a whole port or a member", 0,
+           "Choose whether a destination needs the entire packet or just the data.", "structured-ports",
+           "Spec Editor and Circuit Designer. Start with the empty practice Spec.", [
+        action("Define a shared contract", "In the Spec overview select <strong>Edit struct types and Spec parameters</strong>. Define <code>packet_t</code> with parameter <code>WIDTH</code> and member <code>data</code> at <code>WIDTH-1:0</code>. Add <code>BASE_WIDTH=16</code> as a Spec parameter and save.", "The type can be reused with an explicit width."),
+        action("Choose what each port carries", "Create a standalone Design. Use <strong>Edit Design interface…</strong> to add structured inputs <code>request</code> and <code>inspect</code> and structured output <code>forwarded</code>, all bound to <code>BASE_WIDTH</code>. Add wire output <code>data_out</code> with Range <code>15:0</code>.", "The structured data members resolve to 16 bits."),
+        action("Wire each intent", "Open Circuit Designer and begin editing. Connect whole <code>request</code> to whole <code>forwarded</code> and member <code>inspect.data</code> to <code>data_out</code>. Save to Spec and reopen.", "One net retains whole-port endpoints. The other retains the named member."),
+    ], "Trace both connections after reopening.", "Explain why the whole-packet path can carry future members.",
+           "If a connection is rejected, compare the declared types or the member and wire widths.", [], "rtl-generation.md", "Circuit Designer"),
+    lesson("component-fsm", "Choose what a controller remembers", 0,
+           "Use explicit states to express when a request gets a response.", "component-fsm",
+           "Spec Editor and Circuit Designer. Start with the empty practice Spec.", [
+        action("Set the boundary", "Create a Handshake control Component with scalar inputs <code>clk</code>, <code>rst_n</code>, and <code>req</code> and output <code>ack</code>. Open the Component in Circuit Designer and select <strong>Add FSM</strong>.", "The FSM draft uses the Component interface."),
+        action("Define reset and state", "Add <code>Wait</code> and <code>Done</code>. Set Wait as the reset state. In Settings choose clk and rst_n, synchronous active-low reset, and default ack=0.", "The controller starts in Wait after reset."),
+        action("Define the response", "Add Wait → Done guarded by req=1 with ack=1 on that transition. Add an unconditional Done → Wait. Save to Spec and reopen.", "The saved graph retains the guard, response, and reset settings."),
+    ], "Select the guarded transition and explain when acknowledgement is asserted.", "Predict the response while waiting with req=0.",
+           "If the save is blocked, inspect the reset state, distinct clock and reset inputs, and output defaults.", [], "circuit-designer.md", "Circuit Designer"),
+    lesson("shared-editing", "Hand off a saved design", 0,
+           "Give the next designer a clear starting revision.", "shared-editing",
+           "Use two separate browser contexts and only the prepared practice Spec.", [
+        action("Check access", "Open the same Spec path in both contexts. Read the access notice in the second context.", "The notice shows whether that context can edit."),
+        action("Hand off the source", "In the first context, finish the current edit and select <strong>Release editing</strong>. Select <strong>Resume editing</strong> in the second.", "The second context can now edit the saved Spec."),
+        action("Check the shared result", "Compare the title and saved topology. Make a small description change in the second context and reopen to verify it.", "The new edit persists on the same source path."),
+    ], "Identify which context can save and which revision the second designer started from.", "Explain when you would use a planned release.",
+           "If a Circuit save reports a stale source, preserve needed changes with Download draft before reopening the latest Spec.", [], "spec-editor.md", "Spec Editor"),
+]
+
 # Explicit screenshot placement follows the action it illustrates, not a fixed
 # image count or a fixed position in every lesson.
 PICTURE_ACTIONS = {
-    "01-first-spec": [4, 7], "02-component-ports": [8, 3],
-    "03-hardware-behavior": [3, 6], "04-assistant-register": [6, 9],
-    "05-compose-design": [4, 7], "06-connect-save": [2, 10],
-    "07-generate-rtl": [2, 6], "08-export-reopen": [2, 7],
-    "09-independent-change": [2, 4], "diagnostics": [4, 5, 6],
+    "diagnostics": [4, 5, 6],
     "activity": [3, 6], "catalog-reuse": [3, 7, 8],
-    "circuit-hierarchy": [1, 5], "circuit-timing": [4, 5],
+    "circuit-hierarchy": [1, 5], "circuit-timing": [2, 5],
     "circuit-independent": [2, 7], "assistant-restricted": [5, 6],
     "assistant-circuit": [5, 6], "verification-plan": [1, 9],
     "verification-coverage": [4, 8], "verification-implementation": [2, 6],
@@ -432,13 +382,14 @@ for item in CORE + EXTRAS:
     if item["start"] == "complete":
         item["start"] = item["slug"]
     item["pictures"] = [dict(after=after, name=name, caption=caption) for after, (name, caption)
-                        in zip(PICTURE_ACTIONS[item["slug"]], item["pictures"], strict=True)]
+                        in zip(PICTURE_ACTIONS.get(item["slug"], []), item["pictures"], strict=True)]
 
-CORE[1]["pictures"] += [dict(after=5, name="spec-range-error", caption="An invalid 15-0 Range keeps the full draft and focuses the error.")]
-CORE[0]["pictures"] += [dict(after=8, name="spec-open", caption="Open Spec browses saved files on the service host.")]
-CORE[8]["pictures"][1]["name"] = "spec-port-description"
 next(item for item in EXTRAS if item["slug"] == "assistant-circuit")["pictures"][1].update(name="circuit-edit-connected", caption="A source-bound private draft still requires Save to Spec.")
-CORE[2]["pictures"] += [dict(after=7, name="spec-preview", caption="The complete Component interface fits a compact preview without enlargement."), dict(after=8, name="spec-preview-expanded", caption="Expand provides a larger inspection view without changing saved geometry.")]
+
+# Preserve external links to the earlier, longer action lists.
+LEGACY_CORE_ACTION_COUNTS = dict(zip(
+    (lesson["slug"] for lesson in CORE), (9, 12, 10, 10, 9, 10, 10, 8, 6), strict=True
+))
 
 
 def sidebar(current):
@@ -481,7 +432,10 @@ def lesson_page(item, index):
             if picture["after"] == i:
                 body += photo(picture["name"], picture["caption"])
         body += '</li>'
-    body += '</ol></section>'
+    body += '</ol>'
+    for i in range(len(item["actions"]) + 1, LEGACY_CORE_ACTION_COUNTS.get(item["slug"], 0) + 1):
+        body += f'<span id="action-{i}"></span>'
+    body += '</section>'
     body += f'<section id="check" class="result"><span class="eyebrow">SAVED-STATE CHECK</span><h2>Check your result</h2><p>{item["check"]}</p></section><section id="practice"><h2>Try it yourself</h2><p>{item["practice"]}</p></section><section id="recovery"><h2>If it fails</h2><p>{item["failure"]}</p></section>'
     following = CORE[index + 1] if core and index + 1 < len(CORE) else None
     next_link = f'<a class="next-guide" href="{following["slug"]}.html"><span class="eyebrow">NEXT GUIDE</span><strong>{following["title"]} <span aria-hidden="true">→</span></strong></a>' if following else '<a class="next-guide" href="index.html#extensions"><span class="eyebrow">CONTINUE</span><strong>Explore another feature →</strong></a>'
@@ -493,9 +447,14 @@ def index_page():
     body = f'''<section class="course-hero"><p class="eyebrow">THE DESIGNER’S STARTING POINT</p><h1>From your first Spec<br>to a saved circuit.</h1><p class="lead">Build a small registered adder. Try the important controls and check each saved result.</p><div class="hero-meta"><span>9 core guides</span><span>{len(EXTRAS)} optional exercises</span><span>Read · Do · Check</span></div><a class="button" href="01-first-spec.html">Start with your first Spec <span aria-hidden="true">→</span></a><a class="hero-secondary" href="../video-tutorials/index.html">Watch Video Tutorials <span aria-hidden="true">↗</span></a><a class="hero-secondary" href="setup.html#checkpoints">Jump in with a prepared checkpoint</a></section>
 <div class="course-intro"><p>For designers who know basic digital hardware and are new to spec2hw. Start with the running environment supplied to you. No model key is needed for manual authoring; the Assistant lesson has a prepared fallback.</p><p>Use one example throughout: a 16-bit modulo adder, followed by an enabled register. Every guide has a fresh starting point and a visible result check.</p></div>
 <section id="core"><div class="section-heading"><div><p class="eyebrow">LEARN THE BASICS</p><h2>Your core path</h2></div><span>Read · Do · Check</span></div><ol class="lesson-list">'''
+    decision = '<section id="architecture"><h2>Decide what happens at the clock edge</h2><p>Reset and enable are both high. On the rising edge the output clears to zero. That priority belongs in the register. The adder computes the sum continuously.</p><p><code>a, b → 16-bit adder → enabled register → y</code></p><p>Define the contract in guides 01–04, compose the architecture in guides 05–06, and check the saved result in guides 07–09.</p></section>'
+    body = body.replace('<section id="core">', decision + '<section id="core">', 1)
     for i, item in enumerate(CORE, 1):
         body += f'<li><a href="{item["slug"]}.html"><span class="lesson-number">{i:02}</span><span><strong>{item["title"]}</strong><span class="lesson-summary">{item["goal"]}</span></span><span class="lesson-time">{len(item["actions"])} actions <span aria-hidden="true">↗</span></span></a></li>'
-    body += '</ol></section>' + note('Review edition', 'The guides are ready for learner review. A new designer must still check the first three guides, the full core path, and the independent challenge. Times are estimates. Optional tracks remain review material until the core path passes that review. See the <a href="validation.html">validation and review checklist</a>.')
+    body += '</ol>'
+    for i in range(len(item["actions"]) + 1, LEGACY_CORE_ACTION_COUNTS.get(item["slug"], 0) + 1):
+        body += f'<span id="action-{i}"></span>'
+    body += '</section>'  + note('Review edition', 'The guides are ready for learner review. A new designer must still check the first three guides, the full core path, and the independent challenge. Optional tracks remain review material until the core path passes that review. See the <a href="validation.html">validation and review checklist</a>.')
     body += '<section id="extensions"><p class="eyebrow">CHOOSE WHAT YOU NEED NEXT</p><h2>Explore more features</h2><p>Try a focused operation with its own prepared start. Follow each guide’s prerequisites. Optional compiler exercises remain incomplete when their tools are unavailable.</p><div class="extension-grid">'
     for track in dict.fromkeys(x["track"] for x in EXTRAS):
         body += f'<div class="extension-group"><h3>{track}</h3><ul>'

@@ -17,7 +17,8 @@ STARTS = {"01": 0, "02": 0, "03": 1, "04": 2, "05": 3, "06": 4,
           "07": 5, "08": 5, "09": 5, "complete": 5,
           "diagnostics": 2, "activity": 5, "catalog-reuse": 0,
           "circuit-hierarchy": 5, "circuit-timing": 5, "circuit-independent": 5,
-          "assistant-restricted": 5, "assistant-circuit": 5, "systemc-cycle": 5}
+          "assistant-restricted": 5, "assistant-circuit": 5, "systemc-cycle": 5,
+          "structured-ports": 0, "component-fsm": 0, "shared-editing": 5}
 
 
 def request(client, method, path, **kwargs):

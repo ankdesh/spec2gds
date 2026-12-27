@@ -9,415 +9,118 @@
     "ai-assistant/profile/catalog/event-systems/prompts/reviewer.md": "e0180a5da7721cc4890970f00eca994b411d15759d727794edc9f35ed090aa84",
     "ai-assistant/profile/catalog/event-systems/spec-goal.yaml": "7d132d5b574cfe77965c647771df3e87b9a347bbc3774fe02b7b5e914165d608",
     "ai-assistant/profile/catalog/event-systems/spec-orchestrated.yaml": "d5b77b7165aab62efa3ee9f096865e45f0f74591f924c953aa196ba3762ab925",
-    "ai-assistant/profile/catalog/flows/add_component.yaml": "1011cdc751b78bc4109170850e6721d5b41c18fe4bbcdd86f302858d6cb0a78e",
-    "ai-assistant/profile/catalog/flows/architecture.yaml": "e3c0507e737c4a2978b78301e75337716ebec99d29544b611a8b5426537c475c",
-    "ai-assistant/profile/catalog/flows/component_content.yaml": "c25fcb61e961cc02ddaf19a81351b60be5613351d350446793dd1ef923c09590",
+    "ai-assistant/profile/catalog/flows/add_component.yaml": "4a5ed94c9b0b9837680af1e75f1499f0cf9ad84c57b15d6c3776f0b93a0c1797",
+    "ai-assistant/profile/catalog/flows/architecture.yaml": "8019a594900a11e0cce21bfdecd1f7e80bb9b3289c41423601815877bf06a84e",
+    "ai-assistant/profile/catalog/flows/component_content.yaml": "762e63a64e8136c2029dae2714128eb1788958600e7c0d9c7388414727bba0a7",
     "ai-assistant/profile/catalog/flows/create_empty_spec.yaml": "88236d48deb47e552654e3c36b4ef0c89aa497140d7080e08711ba1ca92a952e",
-    "ai-assistant/profile/catalog/flows/create_spec_with_component.yaml": "7ecaffe21170318ef4d753d5bff62ca09425259bd0ee1b4c0203b0c4109a059a",
-    "ai-assistant/profile/catalog/flows/edit_spec.yaml": "5fd1777cc701bdefb952a537ad35ce01bb6050757d6e09f72ef63d5beeca6d73",
-    "ai-assistant/profile/catalog/flows/prompts/architecture.md": "5626f5a64cae4da86b1e869d99ea37c5b25822043c15f9456d5e6fd82f775caa",
-    "ai-assistant/profile/catalog/flows/prompts/component.md": "59b003fad6449add3aa11ad5847ff3b9ee51af403a1de0d796defcaa1b0cb187",
-    "ai-assistant/profile/catalog/flows/prompts/edit.md": "3f7e7fa489e7edd8861e7c0ebef5954aeaa85362e06b43e74aea8cdb14eb2fcb",
-    "ai-assistant/profile/catalog/instructions.json": "0c4bf7418d32e61d7108aed92c2ad84b1ad9c16a5ecf1d193e82b2237c08e2c4",
-    "ai-assistant/profile/catalog/prompts/circuit.yaml": "1c7187adf21c9d05de8fd6299700b81b69fa979c7b3dcca4c9ad3978c67c2cbb",
-    "ai-assistant/profile/catalog/prompts/spec.yaml": "b2f21cd795e0ffc473c34a7290ead27f336814819c9ba265cf5a550c6f8d1559",
-    "ai-assistant/profile/catalog/release.json": "90b593e5d6a3029204d990004f58661548b0846e39e28aa73a1b49eb1a09d6d5",
+    "ai-assistant/profile/catalog/flows/create_spec_with_component.yaml": "78237a681ea5dd1d259d0baebe93c57f09cf6c590520b0f6f170974b88bdac3a",
+    "ai-assistant/profile/catalog/flows/edit_spec.yaml": "94ae558922a30269f0baea921060ab64b26582b1b4a9c9f6b4a0f096f10d3197",
+    "ai-assistant/profile/catalog/flows/prompts/architecture.md": "f203a0b2e85e559cedad56d30f289e96f0e4fa0aab55de4fe60e9c686042bc68",
+    "ai-assistant/profile/catalog/flows/prompts/component.md": "41322659406ccf9d0da1b04be4d6114bb8c005895c5defc93826b78b33f49c65",
+    "ai-assistant/profile/catalog/flows/prompts/edit.md": "af7b9c0955f9fa61fd4b54d4329647d0ae94d1c5db735ba0046a6ea9d8351879",
+    "ai-assistant/profile/catalog/instructions.json": "d4a8be0245909558ffd347761173e4b6738d80c727dfa72fd65e20348bdbb606",
+    "ai-assistant/profile/catalog/prompts/circuit.yaml": "4448f2ca7769cb6cf328b3b0c708397e2df36b672976c34b42fbdb06a162d468",
+    "ai-assistant/profile/catalog/prompts/spec.yaml": "9eaa63a65a7bc63daaff8698fa9d71998e4434b86f5d2666e3e7c320862fea60",
+    "ai-assistant/profile/catalog/release.json": "d3ce1240d247721fdad43bda089387c25f537ec630ec97209402c5e4d121ab16",
     "ai-assistant/profile/catalog/tools/get_bound_context.json": "7ee4fc75602b13d45ee62af4ca51d961b2a321bc326aa74e5f376d1db582d8cf",
     "ai-assistant/profile/catalog/tools/prepare_circuit_proposal.json": "6035877c64d39c92560bb9b4071f2321458669db608b1628b6960f7b68e3a6f2",
-    "ai-assistant/profile/cordis.patch.yml": "69b16d9e51b951daba248f85606a97d85d669ceb25c62666a2b0ef9e22d3c937",
-    "ai-assistant/profile/presets/focused/agent.cordis.yml": "84d2cf5c0ca3b9b4a0c565f1f74b783d07cbae5734b8029a5a3cce9246eba8d4",
-    "ai-assistant/profile/presets/focused/preset.yml": "ccf11c8407ff54fd709fa1372a4381e3c140efd4d0eae8dfae0bc0ccff5b877b",
-    "ai-assistant/profile/presets/goal/agent.cordis.yml": "66778a50087ed6dcafa5b0b7b0fe564d9502797f4f32408fb12ae20f1aaff4c5",
-    "ai-assistant/profile/presets/goal/preset.yml": "f32df3ab3b00f6263e4017feb2d941987e342dcdd741145eac0da992ed2445ce",
-    "ai-assistant/profile/presets/orchestrated/agent.cordis.yml": "8ad45f516a7cc354127ea7192aea9200e8b96ea3c62986e16171290a10a80281",
-    "ai-assistant/profile/presets/orchestrated/preset.yml": "d282b361113bf15f376380248afdad7664769bbcc153669d3d11d055f97ce1f6",
-    "circuit-designer/apps/editor/src/App.tsx": "ebe9cda6a36f46af52090095bbfe432af3cb9ea467e8baca50aac92e303846a7",
-    "circuit-designer/apps/editor/src/CatalogDialog.tsx": "14237faedcc459d07a04943f7e6865b800ab25d9a1fcccc26e580f3451376710",
-    "circuit-designer/apps/editor/src/DiagnosticsPanel.tsx": "4c2fad532e12bd7f13248b6577ee7eb14382e41af044ca8823e18e20a7af0360",
-    "circuit-designer/apps/editor/src/EditorMenuBar.tsx": "a6fa13d82ee30f1b3867f007d5f6333d85b41b901f5df4dbeb603acd58eb8531",
+    "ai-assistant/profile/cordis.patch.yml": "43314355d9e0d73273b54af0e5c0bc8ce99b26b010fee9b89de43fb7380c73c9",
+    "circuit-designer/apps/editor/src/App.tsx": "1686809c51e9a45820b9b0fd53d968e4bd3a0316d6f6043aef4a705f447b8c71",
+    "circuit-designer/apps/editor/src/CatalogDialog.tsx": "3e8ba9e825cae2245cd24cb5050469ec1038e4bc27ffa336074748c871ac6f16",
+    "circuit-designer/apps/editor/src/DiagnosticsPanel.tsx": "a21d8629fdc0198309d599326c935f03251f7c456933b2745429999d462dee52",
+    "circuit-designer/apps/editor/src/EditorMenuBar.tsx": "a40f4b491a0169bf9eb6bb4e3972cf1bc87054714f8965022c535a1de425eb7d",
+    "circuit-designer/apps/editor/src/InstanceImplementationDialog.tsx": "84e30e5e5140b03c094bc3318c2bf55d8b79a8d466f4ee94dc7831c67381e6cc",
     "circuit-designer/apps/editor/src/NotificationToast.tsx": "40dfeb3c1b2b45b836ffd4aeb0b035bb28e061cb7f1f631ba1ea6d867af4881a",
     "circuit-designer/apps/editor/src/PreferencesDialog.tsx": "61f1c70884f1260361069e633ea2ce6df8f3b74771018601e37c0e42b046c565",
     "circuit-designer/apps/editor/src/UtilitySidebar.tsx": "b5fae1919e7463a13a5402a2a3ffa4301c768726bf4f3739c250b59011659be3",
-    "circuit-designer/apps/editor/src/catalog.css": "57aa0c485a692b12eb7d0a83becc0ec7c76eba8a10f6bc5b8bfb52e966a410b6",
+    "circuit-designer/apps/editor/src/catalog.css": "0817377dcec918a3a4dacca409193dda13e7361a7d3736fd60efe8f8d963021c",
     "circuit-designer/apps/editor/src/diagnostics.ts": "e3a5e406b35e557906fa90728f591b0e9b9feb7386eb15331400aede9bd7aedd",
     "circuit-designer/apps/editor/src/main.tsx": "a4ada0588d72f73c25e9da86cbae2a6e728be7f299661c013bfc613cc64ef173",
     "circuit-designer/apps/editor/src/preferences.ts": "0b05f6f31767f98e0203eaa87c6e75ca4122d3f4b78fdc4f9fcf82d1e583677d",
     "circuit-designer/apps/editor/src/revision-guards.ts": "889cf4a69893d02019feb619abda205dcf7f0e3fd48ef392d5e7a0d1b1c8922a",
-    "circuit-designer/apps/editor/src/styles.css": "c1be2468ec814582c0bd61c686524b140108de813e0847bd596404596426a51d",
+    "circuit-designer/apps/editor/src/styles.css": "53429ef22e3bda0555fc16d32bc0c267f0cb6fd9cddaa7033045982dd1a777a1",
     "circuit-designer/apps/editor/src/vite-env.d.ts": "65996936fbb042915f7b74a200fcdde7e410f32a669b1ab9597cfaa4b0faddb5",
-    "circuit-designer/packages/app-react/src/ActionSettingsPage.tsx": "73c7ebdc1d7220129089a84b9415c55621018b20851b52683a13216d32117ea5",
-    "circuit-designer/packages/app-react/src/App.tsx": "58bd52232c285c5408a3432e422e8faac9cc707cd2a8d54527047c35d22f1d23",
+    "circuit-designer/packages/app-react/src/ActionSettingsPage.tsx": "115983a37789bcee5fb04e00f5883b3fa63de0366251f0530f298d5c805321d4",
+    "circuit-designer/packages/app-react/src/App.tsx": "912100ebc68d14db906d87fcb8ee65e0d646a97de7f48803a0e3f4d3f1307c02",
+    "circuit-designer/packages/app-react/src/CatalogProvenance.tsx": "5dc3e47893c4713a6ca822b57d3ce538048dccc6b76a354740344918d5a8e932",
     "circuit-designer/packages/app-react/src/CircuitActionMenu.tsx": "fdadae5681c024ac31f66cf13dfe9fc43eabc277161e11b4deba66b1bcd5200b",
-    "circuit-designer/packages/app-react/src/CircuitDialogs.tsx": "90b9ec065be8f07273b69eb4bfa804280265c9efcd1bf149ca5625cfce5bc4c6",
-    "circuit-designer/packages/app-react/src/CircuitMenuBar.tsx": "ab19a92e2f5f29213bf70897dc3570af15c6e31ab22252867fa052e4cad5b5d1",
-    "circuit-designer/packages/app-react/src/action-bindings.test.ts": "7270b909a96a0a5f680c7bd156174a92b903b763b42cfb492a022ff3a461363c",
-    "circuit-designer/packages/app-react/src/action-bindings.ts": "03dfedf2c40a59166c5b776979f9a3f2e8d693e64f3eb2deb7476dcb2d6b64e6",
-    "circuit-designer/packages/app-react/src/adapters.ts": "8baba21204a8f9091fc286f04123e424d471973f150a9a21f90c6271ac0df516",
-    "circuit-designer/packages/app-react/src/app-state.test.ts": "b25e13f371294ef4b4e704c89d2a6b73a05ff1249921ed7b2e339253a95b7b08",
-    "circuit-designer/packages/app-react/src/boundary-port-input.test.ts": "f900aa6cbfa77d004ff3fc50277723d7ca6738cc8fe8e375a2d593fe3f3600ce",
-    "circuit-designer/packages/app-react/src/boundary-port-input.ts": "e259ef8bd43b5ccbde44aaaac0f72070d06d528daaffb3762cb88aed61d94fdd",
+    "circuit-designer/packages/app-react/src/CircuitDialogs.tsx": "61a92904ceeb8c2037e10d57e0375d47fbd06d5d19a0265419f7a26ad579e510",
+    "circuit-designer/packages/app-react/src/CircuitMenuBar.tsx": "5847c632a3d79619e6e7fec1b84e215500d232ce7a9af22af974970ee9da1f8e",
+    "circuit-designer/packages/app-react/src/CircuitPortEditor.tsx": "2c3cb01e646ac0e0f2cb84db8625ac0b0bb118f1bb1f8fa9615e01940d924596",
+    "circuit-designer/packages/app-react/src/CircuitPortsPanel.tsx": "7e5dbcd97dd1777e23a822a0134795532afc86f0e40b8cf125d46c5617e59617",
+    "circuit-designer/packages/app-react/src/CircuitSidebar.tsx": "396d2c8670e9e5a695c12ec490283a0c1ac157c81e893290ecd15cf183faaa0d",
+    "circuit-designer/packages/app-react/src/CircuitSystemVerilogPanel.tsx": "793cadfa9bfb953aa5563ba07f0713f7638246312c91ba4ca25ff537924a1248",
+    "circuit-designer/packages/app-react/src/MarkdownText.tsx": "ac5bae633fab1773187b5c2ba34abcbbb541c7f1b1458ba93e1ec36c5cc2ce24",
+    "circuit-designer/packages/app-react/src/SourceCatalogImportDialog.tsx": "3337e9e2d67b0e952a5aac791660f2096ea28140386750520cd2baa62b6b71f5",
+    "circuit-designer/packages/app-react/src/TimingPanel.tsx": "34fa3d946a3db2d118cf428f1b007b2ac5b028107c2c1f6e00ecb0ee29f59a1d",
+    "circuit-designer/packages/app-react/src/action-bindings.test.ts": "4ce7c5279efdabe52c06383cacff1989601ad227da27c56e01264b9f04b9f214",
+    "circuit-designer/packages/app-react/src/action-bindings.ts": "4109f7c44921d10734de1f8eead6feff64e8954147da8e6f766f0f81d93e47ff",
+    "circuit-designer/packages/app-react/src/adapters.ts": "777f2d1039cf91e0e90eceff13f0bd7222187a14c2e2b279c3e001f481259913",
+    "circuit-designer/packages/app-react/src/app-state.test.ts": "d3b3fb00c26247323ad69dc661512aa402229e0fba5df5447f7eca23151ea8af",
+    "circuit-designer/packages/app-react/src/boundary-port-input.test.ts": "168ad4f0c2fdde3dd1a247e05b9ede97fbdf666ae65a8978d4eff633e2e8d9bd",
+    "circuit-designer/packages/app-react/src/boundary-port-input.ts": "2ef4621eb74baecc87ed4ae0124416f61345989fb1a8bfd3ed341a17d9d8a223",
     "circuit-designer/packages/app-react/src/browser-id.test.ts": "efb97d3da62653f0a54da407bb2fe592af8a66ecf26dcbb9af221892fdec02ce",
     "circuit-designer/packages/app-react/src/browser-id.ts": "8b6e8a866d4a7930e964d8d162560344a48a3762ad067da5b500c7a338e3b27d",
     "circuit-designer/packages/app-react/src/circuit-files.test.ts": "da54d969ac161486c874f621c8182423e7221c959fb3473459da8fe8e1ec0a65",
     "circuit-designer/packages/app-react/src/circuit-files.ts": "2c274e958e98b16a8f60f02e97d890c60d0715b449e1d14f83a62da4debd52cf",
-    "circuit-designer/packages/app-react/src/connection-input.test.ts": "3787d36bb01d829e9d1d4522b7beebc4e988943fa1ebb88b9632dea937492676",
-    "circuit-designer/packages/app-react/src/connection-input.ts": "a7fd55054fa053c30cbb12cb65e860329c76533d633baa3312c67e27ac469888",
-    "circuit-designer/packages/app-react/src/context-actions.test.ts": "0fd4bce2215053192f75f20fcb69e6bfbb9686d247c28cd6943ec0a619e9702a",
-    "circuit-designer/packages/app-react/src/context-actions.ts": "2964ad7921eb04075f0f6c9b5c2b3751dcf22893c444ac720aabb86a5652cd98",
-    "circuit-designer/packages/app-react/src/index.tsx": "b857651c52e60bc1ef7c5eed4a40689d98ae2cfc1c26744a8054816833ba9bba",
+    "circuit-designer/packages/app-react/src/component-placement.test.ts": "df60bebb50fcb84da7f2932e8e95347e4d08f62ac5f413bd341646e2eca2d524",
+    "circuit-designer/packages/app-react/src/component-placement.ts": "506c796e122acf42ef15a6c79841c54eb65761e7acbbcb5b4cdfaf5e895b6c15",
+    "circuit-designer/packages/app-react/src/connection-input.test.ts": "7f5a02b6b2300d6e5f5b603a65d4dad2c1ded3eb39e055b3417c33028170cdef",
+    "circuit-designer/packages/app-react/src/connection-input.ts": "97b1531ad9f706f2241ed9f9f127e82636524d7a71b21f159f1a0a1fd13cbc1f",
+    "circuit-designer/packages/app-react/src/context-actions.test.ts": "48b454528ef4a75c703e8703519931dde4764f1fefcfd8f8aa71e099983fb83a",
+    "circuit-designer/packages/app-react/src/context-actions.ts": "cc3367cff4f954275edca851197bb1534609ecc6e1cbc718da9978dfa93d1418",
+    "circuit-designer/packages/app-react/src/fsm-commands.ts": "fb6eecf841392a08a90e6052597ff3be060cac72037d56f9a36fe77eeed5a252",
+    "circuit-designer/packages/app-react/src/hierarchy-navigation.test.ts": "4e23b4ebb59a05be5bc324d72f7b6455ec86e156c13aa715e919166802cfe9bb",
+    "circuit-designer/packages/app-react/src/hierarchy-navigation.ts": "aad83beb518da1215ddc0e9c876084fa79f566ca22ff9ae79c44a0a6ac7ad1c3",
+    "circuit-designer/packages/app-react/src/index.tsx": "28e4badbf6e280f5b139d9bbbbf6c477a27356043c075b20c103ceb8f4d1b302",
     "circuit-designer/packages/app-react/src/launch-state.ts": "d3b4520abcc21723057cc5143c7755a2e262b73abc4ae493b7c7adcdc1458b33",
+    "circuit-designer/packages/app-react/src/layout-presets.test.ts": "ec6e238e4f77cfbc12cb74781a3e3e6f4ac8f9ab186cfa8d6bbbf7f01210c75c",
+    "circuit-designer/packages/app-react/src/layout-presets.ts": "dbe5fb84e7c3323fe9b2ad9807e9f53cb92272ef00edfd65762ea3d5d08ad22a",
     "circuit-designer/packages/app-react/src/layout-state.ts": "bc691d8ee72b2a2247847b68f1cf76b91507e1da12d51cc732bc2b8e4cd416be",
-    "circuit-designer/packages/app-react/src/styles.css": "8e37ab84feab53bacae6803ba46b4d5cfed6bb282ef364c405f0c5842b6063c1",
-    "circuit-designer/packages/document-a2ui-react/src/DesignTopologyLiveView.tsx": "8d36e658515c9ce815cd52fd41f8b4208302b60764f284f8b73e4ec97091a773",
-    "circuit-designer/packages/document-a2ui-react/src/HardwareInterfaceControls.tsx": "9cbb47d46ca436e7d823b8bb22ec244908fd260bd6243e5f5d3bf91da40c6f54",
-    "circuit-designer/packages/document-a2ui-react/src/OptionsMenu.tsx": "bf21e395f672e12c0d531b33977044ae2443a3a0053d6cbfb47a4c9e0ecc7177",
-    "circuit-designer/packages/document-a2ui-react/src/index.tsx": "8dcc387462532eadf6da62955a36b8ae6947ca2e305a59d19fb857c1a3dea0e7",
+    "circuit-designer/packages/app-react/src/styles.css": "3ce7f930bcfdbfdddd1d818267df711a3efa967fe05e5681d1e96f3bd26aeff4",
+    "circuit-designer/packages/app-react/src/timing-presentation.test.ts": "770cdb7ac88fbe41004a6ba223a2c73262b71fd8e01dbf58c430cea870f63577",
+    "circuit-designer/packages/app-react/src/timing-presentation.ts": "6351bbeab8bcb6079b8d557a44801fc479f15be420780165373030f3f72e18af",
+    "circuit-designer/packages/document-a2ui-react/src/DesignTopologyLiveView.tsx": "d0189c00eff23309df29c3bda968959fc68d49901d177eb902bf260a880fa273",
+    "circuit-designer/packages/document-a2ui-react/src/HardwareInterfaceControls.tsx": "96bb8611054daf89cdb05d447102712a45c464b2a92a157f2fbb813f02ab8246",
+    "circuit-designer/packages/document-a2ui-react/src/OptionsMenu.tsx": "9c6a77b8b7df821392988022d8ba7a46b911a0c5a716d73609ec9547155dc67b",
+    "circuit-designer/packages/document-a2ui-react/src/index.tsx": "0c8ac968779d2dc831bf17218d4a07d806fecfeb0dfa2851bb52412f2d4b9556",
+    "circuit-designer/packages/document-a2ui-react/src/markdown.tsx": "ab837fa66fb92614373673e572269c21dbe77bef8cec358875f68aee42ccd619",
+    "circuit-designer/packages/document-a2ui-react/src/narrative-markdown.ts": "f066022e6d2f1cf854457e61ca63a06ea821fb43fbf91565a0bde5da984552ef",
     "circuit-designer/packages/document-a2ui-react/src/port-input.ts": "66b12eccdc38038d949047f2385cc27e9ac282b53a8f22284e1e238fa9386edd",
     "circuit-designer/packages/document-a2ui-react/src/section-registry.ts": "fef6973909b7240e1791d9db624973f7569628658456dcfb405ebd1776b06373",
-    "circuit-designer/packages/document-a2ui-react/src/styles.css": "41fd58213d438ae717bf37b5a70c01503991991e6daae1309b72f62ae2fcf92f",
+    "circuit-designer/packages/document-a2ui-react/src/styles.css": "37cf4fe8fc49fd87354f711a1b7a84d82f46298b7d9070788589764ad0eb2ade",
     "circuit-designer/packages/document-a2ui-react/src/text-editing.ts": "6e724f6b79eae3eef30bd5b0d04b20ba070fb238b00a430f9428649039ff5fd0",
     "circuit-designer/packages/document-a2ui-react/src/topology-live-view.ts": "3da923536a3c2fda16cc4dc05b6741dea143055fc62daff8a85fe1aa613448ce",
-    "circuit-designer/packages/react/src/index.tsx": "766253eb5f7cc21aeb19e5eefa5aa2e4e1e8ca876a60eb58eee95262b4e2078f",
-    "circuit-designer/packages/react/src/styles.css": "f22fc780d243c704e7755f4d32cbcbf62d507515fdde70b5812dc14923df7247",
+    "circuit-designer/packages/react/src/CircuitFrame.tsx": "373cb0654f30c16140e3ddd11d913134dd2ca3f07cad48775ce1e2dc4c0cff76",
+    "circuit-designer/packages/react/src/FsmEditor.tsx": "5b8305bd36d82fe76ed99e9faf48b4a4f02ca82459086d4a33e8eafd26cf3df4",
+    "circuit-designer/packages/react/src/canvas-navigation.ts": "d6b5b0c6403bd728ec1b6a9fa932d54c361958f14ea60beeb84df1a8da514a06",
+    "circuit-designer/packages/react/src/canvas-wheel.ts": "346d9384b519d888cdb0686e19e236828ce670be5ecd40b9217bffdd9d653fa2",
+    "circuit-designer/packages/react/src/index.tsx": "98193496bb749a1de5f7c3aa71b6736958946d176087f607530ae5a570fdd6f4",
+    "circuit-designer/packages/react/src/styles.css": "6229a0b2ce4625be080aee803e93cfe7bf4530d084655cafb69cf525a85be644",
     "testplan-service/src/testplan_service/ui/static/app.js": "db43074208a7cf6b4cd0fa1a7a1abae33a086a6307e62dd9a69d3c26117ac6e3",
     "testplan-service/src/testplan_service/ui/static/index.html": "f41a12b0a92553004d23cad9084cffa2a13c9c38b1c796e7de00533ae1c3e3d7",
     "testplan-service/src/testplan_service/ui/static/styles.css": "308ba6e312350aa38647f2da0bf944e835c4ceed4605b3d90a22cf6eefa313fd"
   },
   "captures": [
     {
-      "name": "spec-new",
-      "file": "spec-new.jpg",
-      "app": "Spec Editor",
-      "attempt": "take-1794930053021",
-      "viewport": {
-        "width": 1440,
-        "height": 900
-      },
-      "theme": "obsidian",
-      "captured_at": "2026-11-17T15:41:02.863Z",
-      "source_commit": "8d41a1fb0a2f02ee67f12e087b6a406c0de6edc2",
-      "source_tree_digest": "18ad68f294a7ec3e962a55429b5568b0d0965300e973a07875167b3bfe8940a9",
-      "editor_bundle_sha256": "bc59b6f6ea48e1458ab372ff47d34693d3e1860f14e65d46299dc568fd0bbb5b",
-      "sha256": "d14bc9ad8efd462a8db73169986c93eb1bff65454bd0dd777983ab46b58378f8",
-      "model_provenance": null,
-      "uses": [
-        {
-          "lesson": "01-first-spec",
-          "action": 4,
-          "caption": "New Spec sets the filename and save location from one readable name."
-        }
-      ]
-    },
-    {
-      "name": "spec-cover",
-      "file": "spec-cover.jpg",
-      "app": "Spec Editor",
-      "attempt": "take-1794930053021",
-      "viewport": {
-        "width": 1440,
-        "height": 900
-      },
-      "theme": "obsidian",
-      "captured_at": "2026-11-17T15:41:04.078Z",
-      "source_commit": "8d41a1fb0a2f02ee67f12e087b6a406c0de6edc2",
-      "source_tree_digest": "18ad68f294a7ec3e962a55429b5568b0d0965300e973a07875167b3bfe8940a9",
-      "editor_bundle_sha256": "bc59b6f6ea48e1458ab372ff47d34693d3e1860f14e65d46299dc568fd0bbb5b",
-      "document_id": "spec_cfd299bbe89546e0ba12017fb1dfbb67",
-      "source_revision": "sha256:f3b1d10b6e3ccb095d8723fc678e8291d6a7ea787cba4e7a57b457f702fda07b",
-      "sha256": "ec7937e78e761b5096f35a33bb13d67b1a7a6444c7c6e490c952f38de84828bb",
-      "model_provenance": null,
-      "uses": [
-        {
-          "lesson": "01-first-spec",
-          "action": 7,
-          "caption": "The saved document cover and Contents panel."
-        }
-      ]
-    },
-    {
-      "name": "spec-open",
-      "file": "spec-open.jpg",
-      "app": "Spec Editor",
-      "attempt": "take-1794930053021",
-      "viewport": {
-        "width": 1440,
-        "height": 900
-      },
-      "theme": "obsidian",
-      "captured_at": "2026-11-17T15:41:05.223Z",
-      "source_commit": "8d41a1fb0a2f02ee67f12e087b6a406c0de6edc2",
-      "source_tree_digest": "18ad68f294a7ec3e962a55429b5568b0d0965300e973a07875167b3bfe8940a9",
-      "editor_bundle_sha256": "bc59b6f6ea48e1458ab372ff47d34693d3e1860f14e65d46299dc568fd0bbb5b",
-      "document_id": "spec_cfd299bbe89546e0ba12017fb1dfbb67",
-      "source_revision": "sha256:f3b1d10b6e3ccb095d8723fc678e8291d6a7ea787cba4e7a57b457f702fda07b",
-      "sha256": "36b37fbf46986ab7c7ca41fcf2293fc8808201679e2af4eab48467f27923979a",
-      "model_provenance": null,
-      "uses": [
-        {
-          "lesson": "01-first-spec",
-          "action": 8,
-          "caption": "Open Spec browses saved files on the service host."
-        }
-      ]
-    },
-    {
-      "name": "spec-ports",
-      "file": "spec-ports.jpg",
-      "app": "Spec Editor",
-      "attempt": "take-1794930053021",
-      "viewport": {
-        "width": 1440,
-        "height": 900
-      },
-      "theme": "obsidian",
-      "captured_at": "2026-11-17T15:41:17.638Z",
-      "source_commit": "8d41a1fb0a2f02ee67f12e087b6a406c0de6edc2",
-      "source_tree_digest": "18ad68f294a7ec3e962a55429b5568b0d0965300e973a07875167b3bfe8940a9",
-      "editor_bundle_sha256": "bc59b6f6ea48e1458ab372ff47d34693d3e1860f14e65d46299dc568fd0bbb5b",
-      "document_id": "tutorial_02_start",
-      "source_revision": "sha256:c95e22f52c522e324ac6dcf18e0939a9b746f4b73d5ac35254b85d75c3171d1c",
-      "sha256": "7041002badc80d3d4051bd0676766d84fcf9e901e506d7b694db4c5e3b3d9f14",
-      "model_provenance": null,
-      "uses": [
-        {
-          "lesson": "02-component-ports",
-          "action": 8,
-          "caption": "The saved adder has inputs a and b and output y."
-        }
-      ]
-    },
-    {
-      "name": "spec-port-draft",
-      "file": "spec-port-draft.jpg",
-      "app": "Spec Editor",
-      "attempt": "take-1794930053021",
-      "viewport": {
-        "width": 1440,
-        "height": 900
-      },
-      "theme": "obsidian",
-      "captured_at": "2026-11-17T15:41:11.491Z",
-      "source_commit": "8d41a1fb0a2f02ee67f12e087b6a406c0de6edc2",
-      "source_tree_digest": "18ad68f294a7ec3e962a55429b5568b0d0965300e973a07875167b3bfe8940a9",
-      "editor_bundle_sha256": "bc59b6f6ea48e1458ab372ff47d34693d3e1860f14e65d46299dc568fd0bbb5b",
-      "document_id": "tutorial_02_start",
-      "source_revision": "sha256:71dcc68d910de63f961a32788ae733296c8cc3ef0ce9b1b922b9582466013f64",
-      "sha256": "71c3d2277062b47b4f04cfb90e269155ef6ffddbaaf9cdd5cb19e660f9446e4c",
-      "model_provenance": null,
-      "uses": [
-        {
-          "lesson": "02-component-ports",
-          "action": 3,
-          "caption": "An inline wire-port draft keeps its own Save to Spec control."
-        }
-      ]
-    },
-    {
-      "name": "spec-range-error",
-      "file": "spec-range-error.jpg",
-      "app": "Spec Editor",
-      "attempt": "take-1794930053021",
-      "viewport": {
-        "width": 1440,
-        "height": 900
-      },
-      "theme": "obsidian",
-      "captured_at": "2026-11-17T15:41:12.257Z",
-      "source_commit": "8d41a1fb0a2f02ee67f12e087b6a406c0de6edc2",
-      "source_tree_digest": "18ad68f294a7ec3e962a55429b5568b0d0965300e973a07875167b3bfe8940a9",
-      "editor_bundle_sha256": "bc59b6f6ea48e1458ab372ff47d34693d3e1860f14e65d46299dc568fd0bbb5b",
-      "document_id": "tutorial_02_start",
-      "source_revision": "sha256:71dcc68d910de63f961a32788ae733296c8cc3ef0ce9b1b922b9582466013f64",
-      "sha256": "a5f1f9b170a0abde0513ef5f8633d95254a64aee8734aac5175d7d50379aa619",
-      "model_provenance": null,
-      "uses": [
-        {
-          "lesson": "02-component-ports",
-          "action": 5,
-          "caption": "An invalid 15-0 Range keeps the full draft and focuses the error."
-        }
-      ]
-    },
-    {
-      "name": "spec-sv",
-      "file": "spec-sv.jpg",
-      "app": "Spec Editor",
-      "attempt": "take-1794930053021",
-      "viewport": {
-        "width": 1440,
-        "height": 900
-      },
-      "theme": "obsidian",
-      "captured_at": "2026-11-17T15:41:30.037Z",
-      "source_commit": "8d41a1fb0a2f02ee67f12e087b6a406c0de6edc2",
-      "source_tree_digest": "18ad68f294a7ec3e962a55429b5568b0d0965300e973a07875167b3bfe8940a9",
-      "editor_bundle_sha256": "bc59b6f6ea48e1458ab372ff47d34693d3e1860f14e65d46299dc568fd0bbb5b",
-      "document_id": "tutorial_diagnostics_start",
-      "source_revision": "sha256:42ca8c28e1aa27a3e2e4df8bff6e072b37c2325a5610fd7b08b612c36269d006",
-      "sha256": "a1855a4541c5cf2156e2149b3794b6d344b1e857dfdd821b3fa29fb9a03aa571",
-      "model_provenance": null,
-      "uses": [
-        {
-          "lesson": "03-hardware-behavior",
-          "action": 3,
-          "caption": "The saved SystemVerilog section contains a module body."
-        }
-      ]
-    },
-    {
-      "name": "spec-verified",
-      "file": "spec-verified.jpg",
-      "app": "Spec Editor",
-      "attempt": "take-1794930053021",
-      "viewport": {
-        "width": 1440,
-        "height": 900
-      },
-      "theme": "obsidian",
-      "captured_at": "2026-11-17T15:41:33.517Z",
-      "source_commit": "8d41a1fb0a2f02ee67f12e087b6a406c0de6edc2",
-      "source_tree_digest": "18ad68f294a7ec3e962a55429b5568b0d0965300e973a07875167b3bfe8940a9",
-      "editor_bundle_sha256": "bc59b6f6ea48e1458ab372ff47d34693d3e1860f14e65d46299dc568fd0bbb5b",
-      "document_id": "tutorial_diagnostics_start",
-      "source_revision": "sha256:42ca8c28e1aa27a3e2e4df8bff6e072b37c2325a5610fd7b08b612c36269d006",
-      "sha256": "941e5bb4c7172eb5fa2755c16481af50d6817feb49635abbdbeeda813dc5dafb",
-      "model_provenance": null,
-      "uses": [
-        {
-          "lesson": "03-hardware-behavior",
-          "action": 6,
-          "caption": "Diagnostics identifies the checked target; Technical details contains the saved revision and resolved interface."
-        }
-      ]
-    },
-    {
-      "name": "spec-preview",
-      "file": "spec-preview.jpg",
-      "app": "Spec Editor",
-      "attempt": "take-1794930053021",
-      "viewport": {
-        "width": 1440,
-        "height": 900
-      },
-      "theme": "obsidian",
-      "captured_at": "2026-11-17T15:41:34.230Z",
-      "source_commit": "8d41a1fb0a2f02ee67f12e087b6a406c0de6edc2",
-      "source_tree_digest": "18ad68f294a7ec3e962a55429b5568b0d0965300e973a07875167b3bfe8940a9",
-      "editor_bundle_sha256": "bc59b6f6ea48e1458ab372ff47d34693d3e1860f14e65d46299dc568fd0bbb5b",
-      "document_id": "tutorial_diagnostics_start",
-      "source_revision": "sha256:42ca8c28e1aa27a3e2e4df8bff6e072b37c2325a5610fd7b08b612c36269d006",
-      "sha256": "3f88d284696dfe967d744a58169302e609e839a013e0791792d73c9d92e94d76",
-      "model_provenance": null,
-      "uses": [
-        {
-          "lesson": "03-hardware-behavior",
-          "action": 7,
-          "caption": "The complete Component interface fits a compact preview without enlargement."
-        }
-      ]
-    },
-    {
-      "name": "spec-preview-expanded",
-      "file": "spec-preview-expanded.jpg",
-      "app": "Spec Editor",
-      "attempt": "take-1794930053021",
-      "viewport": {
-        "width": 1440,
-        "height": 900
-      },
-      "theme": "obsidian",
-      "captured_at": "2026-11-17T15:41:35.120Z",
-      "source_commit": "8d41a1fb0a2f02ee67f12e087b6a406c0de6edc2",
-      "source_tree_digest": "18ad68f294a7ec3e962a55429b5568b0d0965300e973a07875167b3bfe8940a9",
-      "editor_bundle_sha256": "bc59b6f6ea48e1458ab372ff47d34693d3e1860f14e65d46299dc568fd0bbb5b",
-      "document_id": "tutorial_diagnostics_start",
-      "source_revision": "sha256:42ca8c28e1aa27a3e2e4df8bff6e072b37c2325a5610fd7b08b612c36269d006",
-      "sha256": "e3a0efed180114ef9cee6fd7388172671c36651059fa8b5c6d4dbaff3521e6ba",
-      "model_provenance": null,
-      "uses": [
-        {
-          "lesson": "03-hardware-behavior",
-          "action": 8,
-          "caption": "Expand provides a larger inspection view without changing saved geometry."
-        }
-      ]
-    },
-    {
-      "name": "assistant-architecture",
-      "file": "assistant-architecture.jpg",
-      "app": "AI Assistant",
-      "attempt": "take-1794930053021",
-      "viewport": {
-        "width": 1440,
-        "height": 900
-      },
-      "theme": null,
-      "captured_at": "2026-11-17T15:44:05.571Z",
-      "source_commit": "8d41a1fb0a2f02ee67f12e087b6a406c0de6edc2",
-      "source_tree_digest": "18ad68f294a7ec3e962a55429b5568b0d0965300e973a07875167b3bfe8940a9",
-      "editor_bundle_sha256": "bc59b6f6ea48e1458ab372ff47d34693d3e1860f14e65d46299dc568fd0bbb5b",
-      "document_id": "tutorial_04_start",
-      "source_revision": "sha256:6f1e9f673b18bf7d573185becb0a0be20370bd3efcad81ad18071ee0c3921a6c",
-      "sha256": "c02c974c710266538fce32ec4875f2026d7b30e5abad181e7b41c8ae2c063dd5",
-      "model_provenance": "live",
-      "uses": [
-        {
-          "lesson": "04-assistant-register",
-          "action": 6,
-          "caption": "Review the enabled-register architecture before approving it."
-        }
-      ]
-    },
-    {
-      "name": "spec-register",
-      "file": "spec-register.jpg",
-      "app": "Spec Editor",
-      "attempt": "take-1794930053021",
-      "viewport": {
-        "width": 1440,
-        "height": 900
-      },
-      "theme": "obsidian",
-      "captured_at": "2026-11-17T15:41:55.835Z",
-      "source_commit": "8d41a1fb0a2f02ee67f12e087b6a406c0de6edc2",
-      "source_tree_digest": "18ad68f294a7ec3e962a55429b5568b0d0965300e973a07875167b3bfe8940a9",
-      "editor_bundle_sha256": "bc59b6f6ea48e1458ab372ff47d34693d3e1860f14e65d46299dc568fd0bbb5b",
-      "document_id": "tutorial_complete_start",
-      "source_revision": "sha256:3f8db5c0bc5898e370600da913e934f89eb1844c393a0a94b3d1d34a9ab96c21",
-      "sha256": "67a1d73442636888e2ea0d4a79f49632c65264688b7d1cf223eff48464059112",
-      "model_provenance": null,
-      "uses": [
-        {
-          "lesson": "04-assistant-register",
-          "action": 9,
-          "caption": "Check the saved register interface and implementation in Spec Editor."
-        }
-      ]
-    },
-    {
       "name": "spec-composition",
       "file": "spec-composition.jpg",
       "app": "Spec Editor",
-      "attempt": "take-1794930053021",
+      "attempt": "take-1798204240198",
       "viewport": {
         "width": 1440,
         "height": 900
       },
       "theme": "obsidian",
-      "captured_at": "2026-11-17T15:41:52.533Z",
-      "source_commit": "8d41a1fb0a2f02ee67f12e087b6a406c0de6edc2",
-      "source_tree_digest": "18ad68f294a7ec3e962a55429b5568b0d0965300e973a07875167b3bfe8940a9",
-      "editor_bundle_sha256": "bc59b6f6ea48e1458ab372ff47d34693d3e1860f14e65d46299dc568fd0bbb5b",
+      "captured_at": "2026-12-25T13:11:12.435Z",
+      "source_commit": "a206dcb27426f799972b616d583f60aa405a976d",
+      "source_tree_digest": "3cd1201236343689ce16799551485b28d650c848d990bbd40b6ae66aa6a2b5e5",
+      "editor_bundle_sha256": "a068f87fd9a200662cf350e61d137851419cf252f151c9f6b494c4d05ad158a4",
       "document_id": "tutorial_05_start",
-      "source_revision": "sha256:a9eddd1d772741a9f995c7093616232188f5fe54d387bf9dd126651ad4ff881d",
-      "sha256": "433e771aab9bc22c25e46a51baacc4a4f4714366f2bc2fa731fccdb3508a2ab8",
+      "source_revision": "sha256:0da07f6b7f35c9dff15ebf9b40dde59aff768587122658b19253adf8ee9eac75",
+      "sha256": "98a0323fce7c64b7e6131b1cede202d04b95c2f6e4941318b039fff79e1019ea",
       "model_provenance": null,
       "uses": [
-        {
-          "lesson": "05-compose-design",
-          "action": 4,
-          "caption": "Hardware settings assign the containing Component\u2019s internal Design."
-        },
         {
           "lesson": "circuit-hierarchy",
           "action": 1,
@@ -426,250 +129,22 @@
       ]
     },
     {
-      "name": "spec-instances",
-      "file": "spec-instances.jpg",
-      "app": "Spec Editor",
-      "attempt": "take-1794930053021",
-      "viewport": {
-        "width": 1440,
-        "height": 900
-      },
-      "theme": "obsidian",
-      "captured_at": "2026-11-17T15:41:52.939Z",
-      "source_commit": "8d41a1fb0a2f02ee67f12e087b6a406c0de6edc2",
-      "source_tree_digest": "18ad68f294a7ec3e962a55429b5568b0d0965300e973a07875167b3bfe8940a9",
-      "editor_bundle_sha256": "bc59b6f6ea48e1458ab372ff47d34693d3e1860f14e65d46299dc568fd0bbb5b",
-      "document_id": "tutorial_05_start",
-      "source_revision": "sha256:a9eddd1d772741a9f995c7093616232188f5fe54d387bf9dd126651ad4ff881d",
-      "sha256": "b73f833c02481004ce6acae39023b23f488917afcad372e083c2a3be4f90f8ea",
-      "model_provenance": null,
-      "uses": [
-        {
-          "lesson": "05-compose-design",
-          "action": 7,
-          "caption": "The Design lists two instances that reuse existing Component definitions."
-        },
-        {
-          "lesson": "systemc-cycle",
-          "action": 1,
-          "caption": "The source Design supplies explicit hierarchy and wire topology."
-        }
-      ]
-    },
-    {
-      "name": "circuit-edit",
-      "file": "circuit-edit.jpg",
-      "app": "Circuit Designer",
-      "attempt": "take-1794930053021",
-      "viewport": {
-        "width": 1440,
-        "height": 900
-      },
-      "theme": "obsidian",
-      "captured_at": "2026-11-17T15:42:54.051Z",
-      "source_commit": "8d41a1fb0a2f02ee67f12e087b6a406c0de6edc2",
-      "source_tree_digest": "18ad68f294a7ec3e962a55429b5568b0d0965300e973a07875167b3bfe8940a9",
-      "editor_bundle_sha256": "bc59b6f6ea48e1458ab372ff47d34693d3e1860f14e65d46299dc568fd0bbb5b",
-      "document_id": "tutorial_06_start",
-      "source_revision": "sha256:6d94303cde417a5fe7fa65bbf1dab5ca779415468339e5ba0de985905941eaed",
-      "sha256": "af6b56b6251aec45c2d2991de1966db511bdb4def991617de698f5bc221f3f97",
-      "model_provenance": null,
-      "uses": [
-        {
-          "lesson": "06-connect-save",
-          "action": 2,
-          "caption": "An editable source-bound circuit has a private draft and Save to Spec control."
-        }
-      ]
-    },
-    {
-      "name": "circuit-connected",
-      "file": "circuit-connected.jpg",
-      "app": "Circuit Designer",
-      "attempt": "take-1794930053021",
-      "viewport": {
-        "width": 1440,
-        "height": 900
-      },
-      "theme": "obsidian",
-      "captured_at": "2026-11-17T15:43:03.382Z",
-      "source_commit": "8d41a1fb0a2f02ee67f12e087b6a406c0de6edc2",
-      "source_tree_digest": "18ad68f294a7ec3e962a55429b5568b0d0965300e973a07875167b3bfe8940a9",
-      "editor_bundle_sha256": "bc59b6f6ea48e1458ab372ff47d34693d3e1860f14e65d46299dc568fd0bbb5b",
-      "document_id": "tutorial_06_start",
-      "source_revision": "sha256:38a6ba4abe4ae5bb173815ac1a2d414624f8d073df3ccce9f0dfaa47f801207f",
-      "sha256": "1ae9303a86648204c5c8f278c716017489320a235f9b41f8db5eefb3d034190a",
-      "model_provenance": null,
-      "uses": [
-        {
-          "lesson": "06-connect-save",
-          "action": 10,
-          "caption": "The completed datapath has seven direct wire connections."
-        },
-        {
-          "lesson": "08-export-reopen",
-          "action": 7,
-          "caption": "Compare the saved canvas with each exported view."
-        }
-      ]
-    },
-    {
-      "name": "spec-design-verified",
-      "file": "spec-design-verified.jpg",
-      "app": "Spec Editor",
-      "attempt": "take-1794930053021",
-      "viewport": {
-        "width": 1440,
-        "height": 900
-      },
-      "theme": "obsidian",
-      "captured_at": "2026-11-17T15:41:59.064Z",
-      "source_commit": "8d41a1fb0a2f02ee67f12e087b6a406c0de6edc2",
-      "source_tree_digest": "18ad68f294a7ec3e962a55429b5568b0d0965300e973a07875167b3bfe8940a9",
-      "editor_bundle_sha256": "bc59b6f6ea48e1458ab372ff47d34693d3e1860f14e65d46299dc568fd0bbb5b",
-      "document_id": "tutorial_complete_start",
-      "source_revision": "sha256:3f8db5c0bc5898e370600da913e934f89eb1844c393a0a94b3d1d34a9ab96c21",
-      "sha256": "8ff02b1862f23df8cd701c1a6f70102d3e6efdd252e3f8c27ac574cf5ce06950",
-      "model_provenance": null,
-      "uses": [
-        {
-          "lesson": "07-generate-rtl",
-          "action": 2,
-          "caption": "Verify Design checks the saved hierarchical source before generation."
-        }
-      ]
-    },
-    {
-      "name": "spec-activity",
-      "file": "spec-activity.jpg",
-      "app": "Spec Editor",
-      "attempt": "take-1794930053021",
-      "viewport": {
-        "width": 1440,
-        "height": 900
-      },
-      "theme": "obsidian",
-      "captured_at": "2026-11-17T15:42:03.149Z",
-      "source_commit": "8d41a1fb0a2f02ee67f12e087b6a406c0de6edc2",
-      "source_tree_digest": "18ad68f294a7ec3e962a55429b5568b0d0965300e973a07875167b3bfe8940a9",
-      "editor_bundle_sha256": "bc59b6f6ea48e1458ab372ff47d34693d3e1860f14e65d46299dc568fd0bbb5b",
-      "document_id": "tutorial_complete_start",
-      "source_revision": "sha256:3f8db5c0bc5898e370600da913e934f89eb1844c393a0a94b3d1d34a9ab96c21",
-      "sha256": "947995b0d2a9d77ee0d4d38827c4d051bda1add2487a6989833b5b1bd6ed0848",
-      "model_provenance": null,
-      "uses": [
-        {
-          "lesson": "07-generate-rtl",
-          "action": 6,
-          "caption": "Activity results identify the saved target, report, and published artifacts."
-        },
-        {
-          "lesson": "activity",
-          "action": 3,
-          "caption": "Activity keeps published results beside the Spec document."
-        }
-      ]
-    },
-    {
-      "name": "circuit-download",
-      "file": "circuit-download.jpg",
-      "app": "Circuit Designer",
-      "attempt": "take-1794930053021",
-      "viewport": {
-        "width": 1440,
-        "height": 900
-      },
-      "theme": "obsidian",
-      "captured_at": "2026-11-17T15:43:03.994Z",
-      "source_commit": "8d41a1fb0a2f02ee67f12e087b6a406c0de6edc2",
-      "source_tree_digest": "18ad68f294a7ec3e962a55429b5568b0d0965300e973a07875167b3bfe8940a9",
-      "editor_bundle_sha256": "bc59b6f6ea48e1458ab372ff47d34693d3e1860f14e65d46299dc568fd0bbb5b",
-      "document_id": "tutorial_06_start",
-      "source_revision": "sha256:38a6ba4abe4ae5bb173815ac1a2d414624f8d073df3ccce9f0dfaa47f801207f",
-      "sha256": "02926a21f91c95714f02f6ce6f9d4d30c0c59702989a5910be5faa8253f85ec0",
-      "model_provenance": null,
-      "uses": [
-        {
-          "lesson": "08-export-reopen",
-          "action": 2,
-          "caption": "File \u2192 Download offers portable JSON and image exports."
-        },
-        {
-          "lesson": "circuit-independent",
-          "action": 2,
-          "caption": "Download the portable Circuit before opening an independent copy."
-        }
-      ]
-    },
-    {
-      "name": "spec-invalid",
-      "file": "spec-invalid.jpg",
-      "app": "Spec Editor",
-      "attempt": "take-1794930053021",
-      "viewport": {
-        "width": 1440,
-        "height": 900
-      },
-      "theme": "obsidian",
-      "captured_at": "2026-11-17T15:41:22.637Z",
-      "source_commit": "8d41a1fb0a2f02ee67f12e087b6a406c0de6edc2",
-      "source_tree_digest": "18ad68f294a7ec3e962a55429b5568b0d0965300e973a07875167b3bfe8940a9",
-      "editor_bundle_sha256": "bc59b6f6ea48e1458ab372ff47d34693d3e1860f14e65d46299dc568fd0bbb5b",
-      "document_id": "tutorial_09_start",
-      "source_revision": "sha256:bb1397c7c53561b74d7e98c6e868fbdd120216ade324da23771bbb6bbac0827c",
-      "sha256": "f5ff828bd42e2a1c742ced590c50a65c803d3f430dfc7c03ba14ecbdcf6ea38e",
-      "model_provenance": null,
-      "uses": [
-        {
-          "lesson": "09-independent-change",
-          "action": 2,
-          "caption": "An invalid port range leaves the rejected draft available for correction."
-        }
-      ]
-    },
-    {
-      "name": "spec-port-description",
-      "file": "spec-port-description.jpg",
-      "app": "Spec Editor",
-      "attempt": "take-1794930053021",
-      "viewport": {
-        "width": 1440,
-        "height": 900
-      },
-      "theme": "obsidian",
-      "captured_at": "2026-11-17T15:41:24.884Z",
-      "source_commit": "8d41a1fb0a2f02ee67f12e087b6a406c0de6edc2",
-      "source_tree_digest": "18ad68f294a7ec3e962a55429b5568b0d0965300e973a07875167b3bfe8940a9",
-      "editor_bundle_sha256": "bc59b6f6ea48e1458ab372ff47d34693d3e1860f14e65d46299dc568fd0bbb5b",
-      "document_id": "tutorial_09_start",
-      "source_revision": "sha256:b19b0346bdaebbecd6c1c007dad63401ffd382c9cb4c5ce56ed4680e71160c7e",
-      "sha256": "79685159f094c4390f36d1179bcd12fc947dde710b3f6d884ae0b5cc9cadf207",
-      "model_provenance": null,
-      "uses": [
-        {
-          "lesson": "09-independent-change",
-          "action": 4,
-          "caption": "Compare the saved interface after reopening the same Spec."
-        }
-      ]
-    },
-    {
       "name": "circuit-hierarchy",
       "file": "circuit-hierarchy.jpg",
       "app": "Circuit Designer",
-      "attempt": "take-1794930053021",
+      "attempt": "take-1798204240198",
       "viewport": {
         "width": 1440,
         "height": 900
       },
       "theme": "obsidian",
-      "captured_at": "2026-11-17T15:43:12.631Z",
-      "source_commit": "8d41a1fb0a2f02ee67f12e087b6a406c0de6edc2",
-      "source_tree_digest": "18ad68f294a7ec3e962a55429b5568b0d0965300e973a07875167b3bfe8940a9",
-      "editor_bundle_sha256": "bc59b6f6ea48e1458ab372ff47d34693d3e1860f14e65d46299dc568fd0bbb5b",
+      "captured_at": "2026-12-25T13:12:18.205Z",
+      "source_commit": "a206dcb27426f799972b616d583f60aa405a976d",
+      "source_tree_digest": "3cd1201236343689ce16799551485b28d650c848d990bbd40b6ae66aa6a2b5e5",
+      "editor_bundle_sha256": "a068f87fd9a200662cf350e61d137851419cf252f151c9f6b494c4d05ad158a4",
       "document_id": "tutorial_circuit_hierarchy_start",
       "source_revision": "sha256:1510ca6c5aee2296ed8cb5e3e8e588ec419f5737b972c423eee2b108a3619cbc",
-      "sha256": "1b8ffa4526ac3041ec7fb575b637fc6f11dc210f57be3634a79f8244eff4504f",
+      "sha256": "2eb8236ad65f4a46f584233b2846b7614b6cf0d585a71f5f8807c86c1682a73b",
       "model_provenance": null,
       "uses": [
         {
@@ -683,25 +158,25 @@
       "name": "circuit-timing",
       "file": "circuit-timing.jpg",
       "app": "Circuit Designer",
-      "attempt": "take-1794930053021",
+      "attempt": "take-1798204240198",
       "viewport": {
         "width": 1440,
         "height": 900
       },
       "theme": "obsidian",
-      "captured_at": "2026-11-17T15:43:05.842Z",
-      "source_commit": "8d41a1fb0a2f02ee67f12e087b6a406c0de6edc2",
-      "source_tree_digest": "18ad68f294a7ec3e962a55429b5568b0d0965300e973a07875167b3bfe8940a9",
-      "editor_bundle_sha256": "bc59b6f6ea48e1458ab372ff47d34693d3e1860f14e65d46299dc568fd0bbb5b",
+      "captured_at": "2026-12-25T13:12:14.363Z",
+      "source_commit": "a206dcb27426f799972b616d583f60aa405a976d",
+      "source_tree_digest": "3cd1201236343689ce16799551485b28d650c848d990bbd40b6ae66aa6a2b5e5",
+      "editor_bundle_sha256": "a068f87fd9a200662cf350e61d137851419cf252f151c9f6b494c4d05ad158a4",
       "document_id": "tutorial_06_start",
-      "source_revision": "sha256:38a6ba4abe4ae5bb173815ac1a2d414624f8d073df3ccce9f0dfaa47f801207f",
-      "sha256": "7ef26157318c5f16eef3e1c1c0cfd0e65966f6c1055ebc51f4433b930e195a19",
+      "source_revision": "sha256:28c7c7998ea934560f01d5ab08dfa6a4e23e64cab1460ed2b4d51a9c19f20df0",
+      "sha256": "0a07a36ce9927c989d61ccbf0161456b08009faa2e919ca285304d0bde664239",
       "model_provenance": null,
       "uses": [
         {
           "lesson": "circuit-timing",
-          "action": 4,
-          "caption": "Timing analysis reports paths and annotated cycle counts."
+          "action": 2,
+          "caption": "Compare this path before adding a marker. Its timing row reports no cycle edges."
         }
       ]
     },
@@ -709,19 +184,19 @@
       "name": "circuit-clocks",
       "file": "circuit-clocks.jpg",
       "app": "Circuit Designer",
-      "attempt": "take-1794930053021",
+      "attempt": "take-1798204240198",
       "viewport": {
         "width": 1440,
         "height": 900
       },
       "theme": "obsidian",
-      "captured_at": "2026-11-17T15:43:05.327Z",
-      "source_commit": "8d41a1fb0a2f02ee67f12e087b6a406c0de6edc2",
-      "source_tree_digest": "18ad68f294a7ec3e962a55429b5568b0d0965300e973a07875167b3bfe8940a9",
-      "editor_bundle_sha256": "bc59b6f6ea48e1458ab372ff47d34693d3e1860f14e65d46299dc568fd0bbb5b",
+      "captured_at": "2026-12-25T13:12:14.012Z",
+      "source_commit": "a206dcb27426f799972b616d583f60aa405a976d",
+      "source_tree_digest": "3cd1201236343689ce16799551485b28d650c848d990bbd40b6ae66aa6a2b5e5",
+      "editor_bundle_sha256": "a068f87fd9a200662cf350e61d137851419cf252f151c9f6b494c4d05ad158a4",
       "document_id": "tutorial_06_start",
-      "source_revision": "sha256:38a6ba4abe4ae5bb173815ac1a2d414624f8d073df3ccce9f0dfaa47f801207f",
-      "sha256": "9bba04b4fabb8b7efb78846f925c19c1cae468f68a16fad9a7ee266e44833fd4",
+      "source_revision": "sha256:28c7c7998ea934560f01d5ab08dfa6a4e23e64cab1460ed2b4d51a9c19f20df0",
+      "sha256": "015e9d640fe2ff950c555c264ec310a3974b46fcfe97b90a8d6c0bf362246430",
       "model_provenance": null,
       "uses": [
         {
@@ -732,22 +207,48 @@
       ]
     },
     {
-      "name": "circuit-preferences",
-      "file": "circuit-preferences.jpg",
+      "name": "circuit-download",
+      "file": "circuit-download.jpg",
       "app": "Circuit Designer",
-      "attempt": "take-1794930053021",
+      "attempt": "take-1798204240198",
       "viewport": {
         "width": 1440,
         "height": 900
       },
       "theme": "obsidian",
-      "captured_at": "2026-11-17T15:43:06.949Z",
-      "source_commit": "8d41a1fb0a2f02ee67f12e087b6a406c0de6edc2",
-      "source_tree_digest": "18ad68f294a7ec3e962a55429b5568b0d0965300e973a07875167b3bfe8940a9",
-      "editor_bundle_sha256": "bc59b6f6ea48e1458ab372ff47d34693d3e1860f14e65d46299dc568fd0bbb5b",
+      "captured_at": "2026-12-25T13:12:12.937Z",
+      "source_commit": "a206dcb27426f799972b616d583f60aa405a976d",
+      "source_tree_digest": "3cd1201236343689ce16799551485b28d650c848d990bbd40b6ae66aa6a2b5e5",
+      "editor_bundle_sha256": "a068f87fd9a200662cf350e61d137851419cf252f151c9f6b494c4d05ad158a4",
       "document_id": "tutorial_06_start",
-      "source_revision": "sha256:38a6ba4abe4ae5bb173815ac1a2d414624f8d073df3ccce9f0dfaa47f801207f",
-      "sha256": "7747a25494c02b8f47e32256350121b884dd0c114018fc234cbb8e36d2deed30",
+      "source_revision": "sha256:28c7c7998ea934560f01d5ab08dfa6a4e23e64cab1460ed2b4d51a9c19f20df0",
+      "sha256": "3de9942dbdc21b5fffe1b50b64110768c96ea4eaeae017ea60e3b80bb5bc0bf2",
+      "model_provenance": null,
+      "uses": [
+        {
+          "lesson": "circuit-independent",
+          "action": 2,
+          "caption": "Download the portable Circuit before opening an independent copy."
+        }
+      ]
+    },
+    {
+      "name": "circuit-preferences",
+      "file": "circuit-preferences.jpg",
+      "app": "Circuit Designer",
+      "attempt": "take-1798204240198",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "theme": "obsidian",
+      "captured_at": "2026-12-25T13:12:14.966Z",
+      "source_commit": "a206dcb27426f799972b616d583f60aa405a976d",
+      "source_tree_digest": "3cd1201236343689ce16799551485b28d650c848d990bbd40b6ae66aa6a2b5e5",
+      "editor_bundle_sha256": "a068f87fd9a200662cf350e61d137851419cf252f151c9f6b494c4d05ad158a4",
+      "document_id": "tutorial_06_start",
+      "source_revision": "sha256:28c7c7998ea934560f01d5ab08dfa6a4e23e64cab1460ed2b4d51a9c19f20df0",
+      "sha256": "eb665f94d00c23632fa40c0f0226109c8cfdfad1d5b06f4945fab2cf361210de",
       "model_provenance": null,
       "uses": [
         {
@@ -761,19 +262,19 @@
       "name": "assistant-history",
       "file": "assistant-history.jpg",
       "app": "Spec Editor",
-      "attempt": "take-1794930053021",
+      "attempt": "take-1798204601837",
       "viewport": {
         "width": 1440,
         "height": 900
       },
       "theme": "obsidian",
-      "captured_at": "2026-11-17T15:44:50.546Z",
-      "source_commit": "8d41a1fb0a2f02ee67f12e087b6a406c0de6edc2",
-      "source_tree_digest": "18ad68f294a7ec3e962a55429b5568b0d0965300e973a07875167b3bfe8940a9",
-      "editor_bundle_sha256": "bc59b6f6ea48e1458ab372ff47d34693d3e1860f14e65d46299dc568fd0bbb5b",
+      "captured_at": "2026-12-25T13:17:25.934Z",
+      "source_commit": "a206dcb27426f799972b616d583f60aa405a976d",
+      "source_tree_digest": "3cd1201236343689ce16799551485b28d650c848d990bbd40b6ae66aa6a2b5e5",
+      "editor_bundle_sha256": "a068f87fd9a200662cf350e61d137851419cf252f151c9f6b494c4d05ad158a4",
       "document_id": "tutorial_assistant_restricted_start",
       "source_revision": "sha256:bb5bdbdf08f184b052ec19116e1d73fe35c265499b95a5787b286ef5947da64c",
-      "sha256": "49be2ac90b0db8e8aec0106aada649c5c8d786181535e54b26fe5e01cc3aac8b",
+      "sha256": "502a2555d70ecb6b067c08f91a90d5b28f146c33b510b7766dfa4908eae29214",
       "model_provenance": null,
       "uses": [
         {
@@ -787,19 +288,19 @@
       "name": "assistant-review",
       "file": "assistant-review.jpg",
       "app": "Spec Editor",
-      "attempt": "take-1794930053021",
+      "attempt": "take-1798204601837",
       "viewport": {
         "width": 1440,
         "height": 900
       },
       "theme": "obsidian",
-      "captured_at": "2026-11-17T15:44:52.370Z",
-      "source_commit": "8d41a1fb0a2f02ee67f12e087b6a406c0de6edc2",
-      "source_tree_digest": "18ad68f294a7ec3e962a55429b5568b0d0965300e973a07875167b3bfe8940a9",
-      "editor_bundle_sha256": "bc59b6f6ea48e1458ab372ff47d34693d3e1860f14e65d46299dc568fd0bbb5b",
+      "captured_at": "2026-12-25T13:17:27.086Z",
+      "source_commit": "a206dcb27426f799972b616d583f60aa405a976d",
+      "source_tree_digest": "3cd1201236343689ce16799551485b28d650c848d990bbd40b6ae66aa6a2b5e5",
+      "editor_bundle_sha256": "a068f87fd9a200662cf350e61d137851419cf252f151c9f6b494c4d05ad158a4",
       "document_id": "tutorial_assistant_restricted_start",
       "source_revision": "sha256:bb5bdbdf08f184b052ec19116e1d73fe35c265499b95a5787b286ef5947da64c",
-      "sha256": "79a2e58b3f4ac0ac1e97b0b9f8f241a5d1cae5b0b9970c22e75120a48c2fb62e",
+      "sha256": "79f169c68ec52a96dccb0bbcdfa43498a4839f39caf36e9aa0c8544f0edf4887",
       "model_provenance": null,
       "uses": [
         {
@@ -813,19 +314,19 @@
       "name": "circuit-proposals",
       "file": "circuit-proposals.jpg",
       "app": "Circuit Designer",
-      "attempt": "take-1794930053021",
+      "attempt": "take-1798204240198",
       "viewport": {
         "width": 1440,
         "height": 900
       },
       "theme": "obsidian",
-      "captured_at": "2026-11-17T15:43:06.215Z",
-      "source_commit": "8d41a1fb0a2f02ee67f12e087b6a406c0de6edc2",
-      "source_tree_digest": "18ad68f294a7ec3e962a55429b5568b0d0965300e973a07875167b3bfe8940a9",
-      "editor_bundle_sha256": "bc59b6f6ea48e1458ab372ff47d34693d3e1860f14e65d46299dc568fd0bbb5b",
+      "captured_at": "2026-12-25T13:12:14.568Z",
+      "source_commit": "a206dcb27426f799972b616d583f60aa405a976d",
+      "source_tree_digest": "3cd1201236343689ce16799551485b28d650c848d990bbd40b6ae66aa6a2b5e5",
+      "editor_bundle_sha256": "a068f87fd9a200662cf350e61d137851419cf252f151c9f6b494c4d05ad158a4",
       "document_id": "tutorial_06_start",
-      "source_revision": "sha256:38a6ba4abe4ae5bb173815ac1a2d414624f8d073df3ccce9f0dfaa47f801207f",
-      "sha256": "8594757bec6c6ccccae9f39547f5eb9eec31006059ae5915b8a7b0262eb11c68",
+      "source_revision": "sha256:28c7c7998ea934560f01d5ab08dfa6a4e23e64cab1460ed2b4d51a9c19f20df0",
+      "sha256": "dc159e81af0f211399fa5869907951cf97a38445d6ec992c9f2c1153250352ec",
       "model_provenance": null,
       "uses": [
         {
@@ -839,19 +340,19 @@
       "name": "circuit-edit-connected",
       "file": "circuit-edit-connected.jpg",
       "app": "Circuit Designer",
-      "attempt": "take-1794930053021",
+      "attempt": "take-1798204240198",
       "viewport": {
         "width": 1440,
         "height": 900
       },
       "theme": "obsidian",
-      "captured_at": "2026-11-17T15:43:04.720Z",
-      "source_commit": "8d41a1fb0a2f02ee67f12e087b6a406c0de6edc2",
-      "source_tree_digest": "18ad68f294a7ec3e962a55429b5568b0d0965300e973a07875167b3bfe8940a9",
-      "editor_bundle_sha256": "bc59b6f6ea48e1458ab372ff47d34693d3e1860f14e65d46299dc568fd0bbb5b",
+      "captured_at": "2026-12-25T13:12:13.435Z",
+      "source_commit": "a206dcb27426f799972b616d583f60aa405a976d",
+      "source_tree_digest": "3cd1201236343689ce16799551485b28d650c848d990bbd40b6ae66aa6a2b5e5",
+      "editor_bundle_sha256": "a068f87fd9a200662cf350e61d137851419cf252f151c9f6b494c4d05ad158a4",
       "document_id": "tutorial_06_start",
-      "source_revision": "sha256:38a6ba4abe4ae5bb173815ac1a2d414624f8d073df3ccce9f0dfaa47f801207f",
-      "sha256": "6e93a73bd900f022e71a786dc44d78c925e3809cec0d35aa4048df6cc351ad30",
+      "source_revision": "sha256:28c7c7998ea934560f01d5ab08dfa6a4e23e64cab1460ed2b4d51a9c19f20df0",
+      "sha256": "ceb453b8183395caf9ef4645e64a16fb242741e8ddb97313550c150b6159ec66",
       "model_provenance": null,
       "uses": [
         {
@@ -865,16 +366,16 @@
       "name": "verification-source",
       "file": "verification-source.jpg",
       "app": "Verification Planner",
-      "attempt": "take-1794930053021",
+      "attempt": "take-1798204240198",
       "viewport": {
         "width": 1440,
         "height": 900
       },
       "theme": null,
-      "captured_at": "2026-11-17T15:43:18.978Z",
-      "source_commit": "8d41a1fb0a2f02ee67f12e087b6a406c0de6edc2",
-      "source_tree_digest": "18ad68f294a7ec3e962a55429b5568b0d0965300e973a07875167b3bfe8940a9",
-      "editor_bundle_sha256": "bc59b6f6ea48e1458ab372ff47d34693d3e1860f14e65d46299dc568fd0bbb5b",
+      "captured_at": "2026-12-25T13:12:20.675Z",
+      "source_commit": "a206dcb27426f799972b616d583f60aa405a976d",
+      "source_tree_digest": "3cd1201236343689ce16799551485b28d650c848d990bbd40b6ae66aa6a2b5e5",
+      "editor_bundle_sha256": "a068f87fd9a200662cf350e61d137851419cf252f151c9f6b494c4d05ad158a4",
       "document_id": "tutorial_circuit_hierarchy_start",
       "source_revision": "sha256:1510ca6c5aee2296ed8cb5e3e8e588ec419f5737b972c423eee2b108a3619cbc",
       "sha256": "aa1d8130c00d9382d702ab0b10120e80780faca3c7faea14b558d6ae8d97c9a3",
@@ -891,16 +392,16 @@
       "name": "verification-plan",
       "file": "verification-plan.jpg",
       "app": "Verification Planner",
-      "attempt": "take-1794930053021",
+      "attempt": "take-1798204240198",
       "viewport": {
         "width": 1440,
         "height": 900
       },
       "theme": null,
-      "captured_at": "2026-11-17T15:43:21.505Z",
-      "source_commit": "8d41a1fb0a2f02ee67f12e087b6a406c0de6edc2",
-      "source_tree_digest": "18ad68f294a7ec3e962a55429b5568b0d0965300e973a07875167b3bfe8940a9",
-      "editor_bundle_sha256": "bc59b6f6ea48e1458ab372ff47d34693d3e1860f14e65d46299dc568fd0bbb5b",
+      "captured_at": "2026-12-25T13:12:21.966Z",
+      "source_commit": "a206dcb27426f799972b616d583f60aa405a976d",
+      "source_tree_digest": "3cd1201236343689ce16799551485b28d650c848d990bbd40b6ae66aa6a2b5e5",
+      "editor_bundle_sha256": "a068f87fd9a200662cf350e61d137851419cf252f151c9f6b494c4d05ad158a4",
       "document_id": "tutorial_circuit_hierarchy_start",
       "source_revision": "sha256:1510ca6c5aee2296ed8cb5e3e8e588ec419f5737b972c423eee2b108a3619cbc",
       "sha256": "477f1d1ded8d718f82a23e764be193c71866f4dc5ee2ba12e43fe0ac12606018",
@@ -917,16 +418,16 @@
       "name": "verification-coverage",
       "file": "verification-coverage.jpg",
       "app": "Verification Planner",
-      "attempt": "take-1794930053021",
+      "attempt": "take-1798204240198",
       "viewport": {
         "width": 1440,
         "height": 900
       },
       "theme": null,
-      "captured_at": "2026-11-17T15:43:24.059Z",
-      "source_commit": "8d41a1fb0a2f02ee67f12e087b6a406c0de6edc2",
-      "source_tree_digest": "18ad68f294a7ec3e962a55429b5568b0d0965300e973a07875167b3bfe8940a9",
-      "editor_bundle_sha256": "bc59b6f6ea48e1458ab372ff47d34693d3e1860f14e65d46299dc568fd0bbb5b",
+      "captured_at": "2026-12-25T13:12:23.226Z",
+      "source_commit": "a206dcb27426f799972b616d583f60aa405a976d",
+      "source_tree_digest": "3cd1201236343689ce16799551485b28d650c848d990bbd40b6ae66aa6a2b5e5",
+      "editor_bundle_sha256": "a068f87fd9a200662cf350e61d137851419cf252f151c9f6b494c4d05ad158a4",
       "document_id": "tutorial_circuit_hierarchy_start",
       "source_revision": "sha256:1510ca6c5aee2296ed8cb5e3e8e588ec419f5737b972c423eee2b108a3619cbc",
       "sha256": "e21a4b525313f12e4106d8f1eb68a2bb18aee0e89499a1dff5ce0fb32efabcd0",
@@ -943,19 +444,19 @@
       "name": "verification-evidence",
       "file": "verification-evidence.jpg",
       "app": "Verification Planner",
-      "attempt": "take-1794930053021",
+      "attempt": "take-1798204240198",
       "viewport": {
         "width": 1440,
         "height": 900
       },
       "theme": null,
-      "captured_at": "2026-11-17T15:43:26.883Z",
-      "source_commit": "8d41a1fb0a2f02ee67f12e087b6a406c0de6edc2",
-      "source_tree_digest": "18ad68f294a7ec3e962a55429b5568b0d0965300e973a07875167b3bfe8940a9",
-      "editor_bundle_sha256": "bc59b6f6ea48e1458ab372ff47d34693d3e1860f14e65d46299dc568fd0bbb5b",
+      "captured_at": "2026-12-25T13:12:24.587Z",
+      "source_commit": "a206dcb27426f799972b616d583f60aa405a976d",
+      "source_tree_digest": "3cd1201236343689ce16799551485b28d650c848d990bbd40b6ae66aa6a2b5e5",
+      "editor_bundle_sha256": "a068f87fd9a200662cf350e61d137851419cf252f151c9f6b494c4d05ad158a4",
       "document_id": "tutorial_circuit_hierarchy_start",
       "source_revision": "sha256:1510ca6c5aee2296ed8cb5e3e8e588ec419f5737b972c423eee2b108a3619cbc",
-      "sha256": "d3241b2cb46465aa651f136cd20c6afb33357ab03529a30b2aa30c468778d619",
+      "sha256": "8692776c3457820deffb5bed4720ec5bf874d5e8cbd167f9aaf2646fc163f538",
       "model_provenance": null,
       "uses": [
         {
@@ -969,16 +470,16 @@
       "name": "verification-bindings",
       "file": "verification-bindings.jpg",
       "app": "Verification Planner",
-      "attempt": "take-1794930053021",
+      "attempt": "take-1798204240198",
       "viewport": {
         "width": 1440,
         "height": 900
       },
       "theme": null,
-      "captured_at": "2026-11-17T15:43:28.570Z",
-      "source_commit": "8d41a1fb0a2f02ee67f12e087b6a406c0de6edc2",
-      "source_tree_digest": "18ad68f294a7ec3e962a55429b5568b0d0965300e973a07875167b3bfe8940a9",
-      "editor_bundle_sha256": "bc59b6f6ea48e1458ab372ff47d34693d3e1860f14e65d46299dc568fd0bbb5b",
+      "captured_at": "2026-12-25T13:12:25.625Z",
+      "source_commit": "a206dcb27426f799972b616d583f60aa405a976d",
+      "source_tree_digest": "3cd1201236343689ce16799551485b28d650c848d990bbd40b6ae66aa6a2b5e5",
+      "editor_bundle_sha256": "a068f87fd9a200662cf350e61d137851419cf252f151c9f6b494c4d05ad158a4",
       "document_id": "tutorial_circuit_hierarchy_start",
       "source_revision": "sha256:1510ca6c5aee2296ed8cb5e3e8e588ec419f5737b972c423eee2b108a3619cbc",
       "sha256": "bc36069cfa8b6d1561a7b3d52526287772738659fcb0cb6dee7c4cfbf42ba914",
@@ -995,19 +496,19 @@
       "name": "verification-implementation",
       "file": "verification-implementation.jpg",
       "app": "Verification Planner",
-      "attempt": "take-1794930053021",
+      "attempt": "take-1798204240198",
       "viewport": {
         "width": 1440,
         "height": 900
       },
       "theme": null,
-      "captured_at": "2026-11-17T15:43:29.314Z",
-      "source_commit": "8d41a1fb0a2f02ee67f12e087b6a406c0de6edc2",
-      "source_tree_digest": "18ad68f294a7ec3e962a55429b5568b0d0965300e973a07875167b3bfe8940a9",
-      "editor_bundle_sha256": "bc59b6f6ea48e1458ab372ff47d34693d3e1860f14e65d46299dc568fd0bbb5b",
+      "captured_at": "2026-12-25T13:12:26.028Z",
+      "source_commit": "a206dcb27426f799972b616d583f60aa405a976d",
+      "source_tree_digest": "3cd1201236343689ce16799551485b28d650c848d990bbd40b6ae66aa6a2b5e5",
+      "editor_bundle_sha256": "a068f87fd9a200662cf350e61d137851419cf252f151c9f6b494c4d05ad158a4",
       "document_id": "tutorial_circuit_hierarchy_start",
       "source_revision": "sha256:1510ca6c5aee2296ed8cb5e3e8e588ec419f5737b972c423eee2b108a3619cbc",
-      "sha256": "c951fef3847085fdf5481e690333aaa3c711714db9218947dd3b06b5a7e82c8e",
+      "sha256": "8e60ec4a0971197b6e83fb60b903b1eb7757b5b6488f9f4d1405f8bf946dd8be",
       "model_provenance": null,
       "uses": [
         {
@@ -1018,22 +519,48 @@
       ]
     },
     {
-      "name": "systemc-options",
-      "file": "systemc-options.jpg",
+      "name": "spec-instances",
+      "file": "spec-instances.jpg",
       "app": "Spec Editor",
-      "attempt": "take-1794930053021",
+      "attempt": "take-1798204240198",
       "viewport": {
         "width": 1440,
         "height": 900
       },
       "theme": "obsidian",
-      "captured_at": "2026-11-17T15:42:10.302Z",
-      "source_commit": "8d41a1fb0a2f02ee67f12e087b6a406c0de6edc2",
-      "source_tree_digest": "18ad68f294a7ec3e962a55429b5568b0d0965300e973a07875167b3bfe8940a9",
-      "editor_bundle_sha256": "bc59b6f6ea48e1458ab372ff47d34693d3e1860f14e65d46299dc568fd0bbb5b",
+      "captured_at": "2026-12-25T13:11:12.671Z",
+      "source_commit": "a206dcb27426f799972b616d583f60aa405a976d",
+      "source_tree_digest": "3cd1201236343689ce16799551485b28d650c848d990bbd40b6ae66aa6a2b5e5",
+      "editor_bundle_sha256": "a068f87fd9a200662cf350e61d137851419cf252f151c9f6b494c4d05ad158a4",
+      "document_id": "tutorial_05_start",
+      "source_revision": "sha256:0da07f6b7f35c9dff15ebf9b40dde59aff768587122658b19253adf8ee9eac75",
+      "sha256": "7721cbd33700114d7396a7b854172b170cd6d782d432d15af551ff8c60d1f406",
+      "model_provenance": null,
+      "uses": [
+        {
+          "lesson": "systemc-cycle",
+          "action": 1,
+          "caption": "The source Design supplies explicit hierarchy and wire topology."
+        }
+      ]
+    },
+    {
+      "name": "systemc-options",
+      "file": "systemc-options.jpg",
+      "app": "Spec Editor",
+      "attempt": "take-1798204240198",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "theme": "obsidian",
+      "captured_at": "2026-12-25T13:11:20.845Z",
+      "source_commit": "a206dcb27426f799972b616d583f60aa405a976d",
+      "source_tree_digest": "3cd1201236343689ce16799551485b28d650c848d990bbd40b6ae66aa6a2b5e5",
+      "editor_bundle_sha256": "a068f87fd9a200662cf350e61d137851419cf252f151c9f6b494c4d05ad158a4",
       "document_id": "tutorial_systemc_cycle_start",
       "source_revision": "sha256:500322b57ebdf39c7a96ee17b747d580db687e710552f313fc7f36ddc601adc5",
-      "sha256": "fd8a41d1694e39c9621eae464519f2fe8d0bf3b84aa7f26e5fba5e3e1cba551f",
+      "sha256": "ee063508ea19f4ef7d1e5d33b31452fb55dd01fe7e647031e4c0dfecb7b2660b",
       "model_provenance": null,
       "uses": [
         {
@@ -1047,19 +574,19 @@
       "name": "tlm-source",
       "file": "tlm-source.jpg",
       "app": "Spec Editor",
-      "attempt": "take-1794930053021",
+      "attempt": "take-1798204240198",
       "viewport": {
         "width": 1440,
         "height": 900
       },
       "theme": "obsidian",
-      "captured_at": "2026-11-17T15:42:13.606Z",
-      "source_commit": "8d41a1fb0a2f02ee67f12e087b6a406c0de6edc2",
-      "source_tree_digest": "18ad68f294a7ec3e962a55429b5568b0d0965300e973a07875167b3bfe8940a9",
-      "editor_bundle_sha256": "bc59b6f6ea48e1458ab372ff47d34693d3e1860f14e65d46299dc568fd0bbb5b",
+      "captured_at": "2026-12-25T13:11:22.464Z",
+      "source_commit": "a206dcb27426f799972b616d583f60aa405a976d",
+      "source_tree_digest": "3cd1201236343689ce16799551485b28d650c848d990bbd40b6ae66aa6a2b5e5",
+      "editor_bundle_sha256": "a068f87fd9a200662cf350e61d137851419cf252f151c9f6b494c4d05ad158a4",
       "document_id": "tutorial_tlm",
       "source_revision": "sha256:f948515b4cd9f8025f2b030f5540d5515e1b48ba0bcb068928b98d3f28d646ab",
-      "sha256": "d4b5242044f2726954b0bf1acd3460afb8fe32fea1944fca9cb8a3b08e57dfcf",
+      "sha256": "16b34010b586bbc6d89306d616eb65b9866c50b29fdd41d15b63e7ac85d662f2",
       "model_provenance": null,
       "uses": [
         {
@@ -1073,19 +600,19 @@
       "name": "tlm-activity",
       "file": "tlm-activity.jpg",
       "app": "Spec Editor",
-      "attempt": "take-1794930053021",
+      "attempt": "take-1798204240198",
       "viewport": {
         "width": 1440,
         "height": 900
       },
       "theme": "obsidian",
-      "captured_at": "2026-11-17T15:42:15.381Z",
-      "source_commit": "8d41a1fb0a2f02ee67f12e087b6a406c0de6edc2",
-      "source_tree_digest": "18ad68f294a7ec3e962a55429b5568b0d0965300e973a07875167b3bfe8940a9",
-      "editor_bundle_sha256": "bc59b6f6ea48e1458ab372ff47d34693d3e1860f14e65d46299dc568fd0bbb5b",
+      "captured_at": "2026-12-25T13:11:23.390Z",
+      "source_commit": "a206dcb27426f799972b616d583f60aa405a976d",
+      "source_tree_digest": "3cd1201236343689ce16799551485b28d650c848d990bbd40b6ae66aa6a2b5e5",
+      "editor_bundle_sha256": "a068f87fd9a200662cf350e61d137851419cf252f151c9f6b494c4d05ad158a4",
       "document_id": "tutorial_tlm",
       "source_revision": "sha256:f948515b4cd9f8025f2b030f5540d5515e1b48ba0bcb068928b98d3f28d646ab",
-      "sha256": "b79f260ee4a26815931db4cc67b7e7416d550db7d4b954b47e0bf36795a1b1b4",
+      "sha256": "25570ed4f6c4706983e62a6d6e611472f26ca0d099fa9cc91fdff549a815f547",
       "model_provenance": null,
       "uses": [
         {
@@ -1099,19 +626,19 @@
       "name": "spec-failed",
       "file": "spec-failed.jpg",
       "app": "Spec Editor",
-      "attempt": "take-1794930053021",
+      "attempt": "take-1798204240198",
       "viewport": {
         "width": 1440,
         "height": 900
       },
       "theme": "obsidian",
-      "captured_at": "2026-11-17T15:41:38.513Z",
-      "source_commit": "8d41a1fb0a2f02ee67f12e087b6a406c0de6edc2",
-      "source_tree_digest": "18ad68f294a7ec3e962a55429b5568b0d0965300e973a07875167b3bfe8940a9",
-      "editor_bundle_sha256": "bc59b6f6ea48e1458ab372ff47d34693d3e1860f14e65d46299dc568fd0bbb5b",
+      "captured_at": "2026-12-25T13:11:04.036Z",
+      "source_commit": "a206dcb27426f799972b616d583f60aa405a976d",
+      "source_tree_digest": "3cd1201236343689ce16799551485b28d650c848d990bbd40b6ae66aa6a2b5e5",
+      "editor_bundle_sha256": "a068f87fd9a200662cf350e61d137851419cf252f151c9f6b494c4d05ad158a4",
       "document_id": "tutorial_diagnostics_start",
       "source_revision": "sha256:cc7f21b5a580983f6ad33f3ef3f240fa4b075247a9018fd42b5609712d3f1e6a",
-      "sha256": "7b6053c84320cc747e2af937dc18fcc74f9c199cd6965f6861d7e110a7a790ce",
+      "sha256": "3e1ffda18a3ad832c68df5afaf4dab26f381d50076efe67a80f48459d2393bdf",
       "model_provenance": null,
       "uses": [
         {
@@ -1125,19 +652,19 @@
       "name": "spec-source",
       "file": "spec-source.jpg",
       "app": "Spec Editor",
-      "attempt": "take-1794930053021",
+      "attempt": "take-1798204240198",
       "viewport": {
         "width": 1440,
         "height": 900
       },
       "theme": "obsidian",
-      "captured_at": "2026-11-17T15:41:39.321Z",
-      "source_commit": "8d41a1fb0a2f02ee67f12e087b6a406c0de6edc2",
-      "source_tree_digest": "18ad68f294a7ec3e962a55429b5568b0d0965300e973a07875167b3bfe8940a9",
-      "editor_bundle_sha256": "bc59b6f6ea48e1458ab372ff47d34693d3e1860f14e65d46299dc568fd0bbb5b",
+      "captured_at": "2026-12-25T13:11:04.657Z",
+      "source_commit": "a206dcb27426f799972b616d583f60aa405a976d",
+      "source_tree_digest": "3cd1201236343689ce16799551485b28d650c848d990bbd40b6ae66aa6a2b5e5",
+      "editor_bundle_sha256": "a068f87fd9a200662cf350e61d137851419cf252f151c9f6b494c4d05ad158a4",
       "document_id": "tutorial_diagnostics_start",
       "source_revision": "sha256:cc7f21b5a580983f6ad33f3ef3f240fa4b075247a9018fd42b5609712d3f1e6a",
-      "sha256": "67be885b8613054ee49a04af2b5ec1eed9a9a740adcd42f50e2079c2404d02ee",
+      "sha256": "b15db4dc7ee570e7f7ed30f3ed960390d83e990a68aa49df9ccdb18a8088637b",
       "model_provenance": null,
       "uses": [
         {
@@ -1151,19 +678,19 @@
       "name": "spec-stale",
       "file": "spec-stale.jpg",
       "app": "Spec Editor",
-      "attempt": "take-1794930053021",
+      "attempt": "take-1798204240198",
       "viewport": {
         "width": 1440,
         "height": 900
       },
       "theme": "obsidian",
-      "captured_at": "2026-11-17T15:41:41.191Z",
-      "source_commit": "8d41a1fb0a2f02ee67f12e087b6a406c0de6edc2",
-      "source_tree_digest": "18ad68f294a7ec3e962a55429b5568b0d0965300e973a07875167b3bfe8940a9",
-      "editor_bundle_sha256": "bc59b6f6ea48e1458ab372ff47d34693d3e1860f14e65d46299dc568fd0bbb5b",
+      "captured_at": "2026-12-25T13:11:05.626Z",
+      "source_commit": "a206dcb27426f799972b616d583f60aa405a976d",
+      "source_tree_digest": "3cd1201236343689ce16799551485b28d650c848d990bbd40b6ae66aa6a2b5e5",
+      "editor_bundle_sha256": "a068f87fd9a200662cf350e61d137851419cf252f151c9f6b494c4d05ad158a4",
       "document_id": "tutorial_diagnostics_start",
       "source_revision": "sha256:cdc30509edc6a67323c4890eab156974b90eabdcf1994f44004294759a6406f9",
-      "sha256": "4734330296aaed6399cb4afa4c8a5530d7c34f9f6446cb4a402627676e1f5d5a",
+      "sha256": "7e77a167f020d2cdb0f96735cab2de7bcaea53ec9c0dd23cbdef1512cbf7b648",
       "model_provenance": null,
       "uses": [
         {
@@ -1174,22 +701,48 @@
       ]
     },
     {
-      "name": "spec-download",
-      "file": "spec-download.jpg",
+      "name": "spec-activity",
+      "file": "spec-activity.jpg",
       "app": "Spec Editor",
-      "attempt": "take-1794930053021",
+      "attempt": "take-1798204240198",
       "viewport": {
         "width": 1440,
         "height": 900
       },
       "theme": "obsidian",
-      "captured_at": "2026-11-17T15:42:06.474Z",
-      "source_commit": "8d41a1fb0a2f02ee67f12e087b6a406c0de6edc2",
-      "source_tree_digest": "18ad68f294a7ec3e962a55429b5568b0d0965300e973a07875167b3bfe8940a9",
-      "editor_bundle_sha256": "bc59b6f6ea48e1458ab372ff47d34693d3e1860f14e65d46299dc568fd0bbb5b",
+      "captured_at": "2026-12-25T13:11:17.555Z",
+      "source_commit": "a206dcb27426f799972b616d583f60aa405a976d",
+      "source_tree_digest": "3cd1201236343689ce16799551485b28d650c848d990bbd40b6ae66aa6a2b5e5",
+      "editor_bundle_sha256": "a068f87fd9a200662cf350e61d137851419cf252f151c9f6b494c4d05ad158a4",
       "document_id": "tutorial_complete_start",
       "source_revision": "sha256:3f8db5c0bc5898e370600da913e934f89eb1844c393a0a94b3d1d34a9ab96c21",
-      "sha256": "fbdb8560da12553be327dbee43ef4b64b4dfe9f0187f97119253f96f85a43909",
+      "sha256": "96cc70aabf9e77d8da0dfcda837ec9200e5c1915bc714bc88620732bbb12bc36",
+      "model_provenance": null,
+      "uses": [
+        {
+          "lesson": "activity",
+          "action": 3,
+          "caption": "Activity keeps published results beside the Spec document."
+        }
+      ]
+    },
+    {
+      "name": "spec-download",
+      "file": "spec-download.jpg",
+      "app": "Spec Editor",
+      "attempt": "take-1798204240198",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "theme": "obsidian",
+      "captured_at": "2026-12-25T13:11:18.982Z",
+      "source_commit": "a206dcb27426f799972b616d583f60aa405a976d",
+      "source_tree_digest": "3cd1201236343689ce16799551485b28d650c848d990bbd40b6ae66aa6a2b5e5",
+      "editor_bundle_sha256": "a068f87fd9a200662cf350e61d137851419cf252f151c9f6b494c4d05ad158a4",
+      "document_id": "tutorial_complete_start",
+      "source_revision": "sha256:3f8db5c0bc5898e370600da913e934f89eb1844c393a0a94b3d1d34a9ab96c21",
+      "sha256": "4bf9f312157a62fdd5ffabb5d333e686ad36601a32ce5b5e3bfdb9ccc9f41334",
       "model_provenance": null,
       "uses": [
         {
@@ -1203,19 +756,19 @@
       "name": "catalog-library",
       "file": "catalog-library.jpg",
       "app": "Spec Editor",
-      "attempt": "take-1794930053021",
+      "attempt": "take-1798204508893",
       "viewport": {
         "width": 1440,
         "height": 900
       },
       "theme": "obsidian",
-      "captured_at": "2026-11-17T15:42:28.107Z",
-      "source_commit": "8d41a1fb0a2f02ee67f12e087b6a406c0de6edc2",
-      "source_tree_digest": "18ad68f294a7ec3e962a55429b5568b0d0965300e973a07875167b3bfe8940a9",
-      "editor_bundle_sha256": "bc59b6f6ea48e1458ab372ff47d34693d3e1860f14e65d46299dc568fd0bbb5b",
+      "captured_at": "2026-12-25T13:15:18.871Z",
+      "source_commit": "a206dcb27426f799972b616d583f60aa405a976d",
+      "source_tree_digest": "3cd1201236343689ce16799551485b28d650c848d990bbd40b6ae66aa6a2b5e5",
+      "editor_bundle_sha256": "a068f87fd9a200662cf350e61d137851419cf252f151c9f6b494c4d05ad158a4",
       "document_id": "tutorial_catalog_reuse_start",
       "source_revision": "sha256:c794a7f75b8113b5f890d5c84a75fe84898272f5c9877cf90910a9ec8e6ce979",
-      "sha256": "908dc9f68c05bc825a6e34decbe5f7557e1b1842b172930e14961ac37c41bd8d",
+      "sha256": "11af65ada4bf75f08a055bb81246ecebceb13bc5d0977ca6dc37935c26c10090",
       "model_provenance": null,
       "uses": [
         {
@@ -1229,19 +782,19 @@
       "name": "catalog-review",
       "file": "catalog-review.jpg",
       "app": "Spec Editor",
-      "attempt": "take-1794930053021",
+      "attempt": "take-1798204508893",
       "viewport": {
         "width": 1440,
         "height": 900
       },
       "theme": "obsidian",
-      "captured_at": "2026-11-17T15:42:36.395Z",
-      "source_commit": "8d41a1fb0a2f02ee67f12e087b6a406c0de6edc2",
-      "source_tree_digest": "18ad68f294a7ec3e962a55429b5568b0d0965300e973a07875167b3bfe8940a9",
-      "editor_bundle_sha256": "bc59b6f6ea48e1458ab372ff47d34693d3e1860f14e65d46299dc568fd0bbb5b",
+      "captured_at": "2026-12-25T13:15:27.542Z",
+      "source_commit": "a206dcb27426f799972b616d583f60aa405a976d",
+      "source_tree_digest": "3cd1201236343689ce16799551485b28d650c848d990bbd40b6ae66aa6a2b5e5",
+      "editor_bundle_sha256": "a068f87fd9a200662cf350e61d137851419cf252f151c9f6b494c4d05ad158a4",
       "document_id": "tutorial_catalog_reuse_start",
-      "source_revision": "sha256:37dd571985917daf69d4c51c2d211d84b83ee2e3ab6839745389891bb0d4edac",
-      "sha256": "335c27d9345650145d6a0e5fda7b8c2e1a81191bbca9d4514ee090a3d50bdb4f",
+      "source_revision": "sha256:6466c1ca2afc221667b1b78ca2642dc9e555d453854c8e039f9c10fb91033dc1",
+      "sha256": "05783b5bba63a03c373be66efa792c10211f97d13b0bcb4d215461490702caf3",
       "model_provenance": null,
       "uses": [
         {
@@ -1255,19 +808,19 @@
       "name": "catalog-origin",
       "file": "catalog-origin.jpg",
       "app": "Spec Editor",
-      "attempt": "take-1794930053021",
+      "attempt": "take-1798204508893",
       "viewport": {
         "width": 1440,
         "height": 900
       },
       "theme": "obsidian",
-      "captured_at": "2026-11-17T15:42:39.144Z",
-      "source_commit": "8d41a1fb0a2f02ee67f12e087b6a406c0de6edc2",
-      "source_tree_digest": "18ad68f294a7ec3e962a55429b5568b0d0965300e973a07875167b3bfe8940a9",
-      "editor_bundle_sha256": "bc59b6f6ea48e1458ab372ff47d34693d3e1860f14e65d46299dc568fd0bbb5b",
+      "captured_at": "2026-12-25T13:15:30.447Z",
+      "source_commit": "a206dcb27426f799972b616d583f60aa405a976d",
+      "source_tree_digest": "3cd1201236343689ce16799551485b28d650c848d990bbd40b6ae66aa6a2b5e5",
+      "editor_bundle_sha256": "a068f87fd9a200662cf350e61d137851419cf252f151c9f6b494c4d05ad158a4",
       "document_id": "tutorial_catalog_reuse_start",
-      "source_revision": "sha256:ac21a10bf653852f2fdb0f8b0908b8e093947af45e95045f7e7a9710177c32bf",
-      "sha256": "f978aea9bef9fd5938d49d51cf957c2203d17a67a43b86b3d4671cf0381cbd0f",
+      "source_revision": "sha256:c7fa4abce3a16179b00c5486d87299c84da7e708078fcafb381857787e157605",
+      "sha256": "1149d5769a07fbedc0033a3dd18a0bbd1e5b89c656b7282cae9844f9d21407bc",
       "model_provenance": null,
       "uses": [
         {
