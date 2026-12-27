@@ -386,15 +386,14 @@ def test_sv_bodies_survive_activity_snapshot_and_render_with_v2_provenance(
     assert "assign dout = '0;" not in unit_source
     assert "_unused_ok" not in unit_source
     assert unit_body.content.rstrip() in unit_source
-    assert f'`line 1 "{unit_body.source_path}" 0\n{unit_body.content}' in unit_source
     for module in (output / "rtl").rglob("*.sv"):
         source_text = module.read_text()
+        assert "`line " not in source_text
         assert "// Generated from IP-XACT" not in source_text
         assert "// SystemVerilog section:" not in source_text
     assert "    unit u0 (\n        ." in cluster_source
     assert "\n\nendmodule\n\n`default_nettype wire\n" in unit_source
     assert cluster_source.index("unit u0") < cluster_source.index("logic design_marker")
-    assert f'`line 1 "{design_body.source_path}" 0' in cluster_source
     assert manifest["schema_version"] == "spec2gds.rtl-generation.v3"
     assert {item["section_id"] for item in manifest["source_sections"]} >= {
         design_body.section_id,

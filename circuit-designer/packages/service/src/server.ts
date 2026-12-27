@@ -265,7 +265,16 @@ export class CircuitDesignerService {
       if (matchesAssistantAction("preview_proposal", method, url.pathname.slice(prefix.length))) {
         const batch = await this.json(request);
         this.requireDefinition("CircuitOperationBatch", batch);
-        return this.change(response, await this.backend.preview(documentId, batch as CircuitOperationBatch));
+        const proposal = batch as CircuitOperationBatch;
+        const result = await this.backend.preview(documentId, proposal);
+        const stored = this.sourceBindings.get(documentId);
+        if (stored && result.candidate && proposal.operations.some(operation => operation.type === "update_component")) {
+          const sourcePreview = await stored.provider.preview(stored.binding, proposal.request_id, result.candidate);
+          if (!sourcePreview.accepted) {
+            return this.change(response, { ...result, status: "rejected", candidate: undefined, diagnostics: sourcePreview.diagnostics });
+          }
+        }
+        return this.change(response, result);
       }
       if (method === "POST" && tail[0] === "operations" && tail[1] === "commit") {
         this.requireIndependent(documentId);
@@ -614,7 +623,7 @@ export class CircuitDesignerService {
     const sourcePreview = await stored.provider.preview(stored.binding, body.batch.request_id, candidate, body.sv_disposition);
     if (!sourcePreview.accepted) return this.jsonResponse(response, 200, sourcePreview);
     this.returnedSourceBinding(stored, sourcePreview.binding);
-    const result = await stored.provider.commit(stored.binding, body.batch.request_id, candidate, body.sv_disposition);
+    const result = await stored.provider.commit(stored.binding, body.batch.request_id, candidate, body.sv_disposition, body.shared_interface_approval);
     if (!result.accepted || !result.document) return this.jsonResponse(response, 200, result);
     if (result.document.document_id !== documentId) {
       throw new CircuitBackendError("provider_failed", "Source provider returned a mismatched document ID.");

@@ -4,6 +4,8 @@ import type { CircuitActionId } from "./action-bindings";
 import type { CircuitMenuEntry } from "./CircuitActionMenu";
 
 export type CircuitContextCommandId =
+  | "delete-instance"
+  | "move-port"
   | "add-bend-here"
   | "remove-bend"
   | "select-connected-net"
@@ -31,6 +33,8 @@ export interface CircuitActionInvocation {
 }
 
 const labels: Record<CircuitContextCommandId, string> = {
+  "delete-instance": "Delete Instance",
+  "move-port": "Move port",
   "add-bend-here": "Add bend here",
   "remove-bend": "Remove bend",
   "select-connected-net": "Select connected net",
@@ -142,7 +146,7 @@ export function buildCircuitContextMenu(options: CircuitContextMenuOptions): Cir
     action("toggle-pin-instance", options.instancePinned ? "Unpin Instance" : "Pin Instance"),
     action("center-selection", "Center selection"),
     separator,
-    action("delete-selection", "Delete selected"),
+    contextAction("delete-instance"),
   ];
   if (target.kind === "net") return routeCommands(Boolean(options.routeLocked));
   if (target.kind === "route-segment") return [contextAction("add-bend-here"), separator, ...routeCommands(Boolean(options.routeLocked))];
@@ -153,7 +157,7 @@ export function buildCircuitContextMenu(options: CircuitContextMenuOptions): Cir
   const portCommands: CircuitMenuEntry<CircuitCommandId>[] = options.terminalConnected
     ? [contextAction("select-connected-net"), contextAction("disconnect-port")]
     : [action("open-connect", "New connection…")];
-  portCommands.push(separator, placementMenu(options));
+  portCommands.push(separator, contextAction("move-port"), placementMenu(options));
   if (target.kind === "boundary" || target.parent.kind === "boundary") {
     portCommands.push(separator, contextAction("delete-boundary-terminal"));
   }

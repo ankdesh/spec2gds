@@ -654,6 +654,9 @@ def project_design_to_circuit(
         boundary_name_by_id={value: key for key, value in boundary_id_by_port.items()},
         net_name_by_id=net_name_by_id,
     )
+    referenced_component_ids = {instance["component_id"] for instance in circuit_instances}
+    for definition in circuit_components:
+        definition["editable"] = definition["id"] in referenced_component_ids
     _attach_catalog_provenance(revision, circuit_components, component_entity_id_by_id)
     layout = _project_layout(revision, design.ref, source_map)
     timing = _project_timing(revision, design.ref, source_map)
@@ -1009,11 +1012,45 @@ def compile_circuit_sync_operations(
 
     base_components = {item["id"]: item for item in projection.document["components"]}
     candidate_components = {item["id"]: item for item in candidate["components"]}
+    added_ports: dict[tuple[str, str], WirePortInput] = {}
     for component_id, base_component in base_components.items():
-        if component_id not in candidate_components:
-            raise CircuitAdapterError("Specification component definitions cannot be deleted from a design canvas.")
-        if candidate_components[component_id] != base_component:
-            raise CircuitAdapterError(f"Existing component definition {base_component['label']} is source-owned and read-only.")
+        component = candidate_components.get(component_id)
+        if component is None:
+            raise CircuitAdapterError("Spec Component definitions cannot be deleted from a Design canvas.")
+        if component == base_component:
+            continue
+        if not base_component["editable"] or (
+            {key: value for key, value in component.items() if key != "terminals"}
+            != {key: value for key, value in base_component.items() if key != "terminals"}
+        ):
+            raise CircuitAdapterError(f"Component {base_component['label']} does not allow this interface change here.")
+        prior_ports = {port["id"]: port for port in base_component["terminals"]}
+        proposed_ports = {port["id"]: port for port in component["terminals"]}
+        if any(proposed_ports.get(key) != port for key, port in prior_ports.items()):
+            raise CircuitAdapterError("Existing Component ports must be edited in Spec Editor.")
+        entity_id = projection.source_map.component_entity_id_by_id[component_id]
+        for port_id, terminal in proposed_ports.items():
+            if port_id in prior_ports:
+                continue
+            port_name = terminal["label"]
+            if (
+                not ID_PATTERN.fullmatch(port_name)
+                or terminal.get("category", "port") != "port"
+                or terminal.keys() - {"id", "label", "category", "direction", "width", "description"}
+            ):
+                raise CircuitAdapterError("Add an individual wire port with a valid ID.")
+            port = WirePortInput(
+                _direction_to_source(terminal["direction"]),
+                _wire_range(terminal.get("width", 1)),
+                terminal.get("description"),
+            )
+            key = (entity_id, port_name)
+            if key in added_ports and added_ports[key] != port:
+                raise CircuitAdapterError("The same wire port has different definitions on configured Instances.")
+            added_ports[key] = port
+    for (entity_id, port_name), port in added_ports.items():
+        component_ref = EntityRef(document_id=revision.document_id, entity_id=entity_id, entity_kind="component")
+        operations.append(AddComponentPort(component_ref, port_name, port))
 
     component_vlnv = dict(projection.source_map.component_vlnv_by_id)
     for component_id, component in candidate_components.items():

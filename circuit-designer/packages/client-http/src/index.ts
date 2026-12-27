@@ -166,10 +166,12 @@ export class HttpCircuitDesignerBackend implements CircuitDesignerBackend {
     leaseId: string,
     proposalId?: string,
     svDisposition?: "retain_narrative" | "remove",
+    sharedInterfaceApproval?: string,
   ): Promise<CircuitSourceSyncResponse> {
     return await this.sendJson(`${this.documentUrl(documentId)}/source/commit`, "POST", {
       batch,
       lease_id: leaseId,
+      ...(sharedInterfaceApproval ? { shared_interface_approval: sharedInterfaceApproval } : {}),
       ...(proposalId ? { proposal_id: proposalId } : {}),
       ...(svDisposition ? { sv_disposition: svDisposition } : {}),
     }) as CircuitSourceSyncResponse;

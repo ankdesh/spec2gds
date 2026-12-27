@@ -18,6 +18,11 @@ describe("Circuit Designer context menu composition", () => {
     ]);
   });
 
+  test("offers a direct delete action for an Instance", () => {
+    const entries = buildCircuitContextMenu({ target: { kind: "node", nodeId: "a" }, inspectorOpen: false });
+    expect(entries).toContainEqual({ kind: "action", commandId: "delete-instance", label: "Delete Instance" });
+  });
+
   test("offers marker-specific edit, lock, and delete commands", () => {
     expect(commandIds(buildCircuitContextMenu({
       target: { kind: "cycle-edge", edgeId: "edge_1" }, inspectorOpen: false, cycleEdgeLocked: false,
@@ -49,6 +54,7 @@ describe("Circuit Designer context menu composition", () => {
       terminalPlacementLocked: true,
     }));
     expect(free).toContain("open-connect");
+    expect(free).toContain("move-port");
     expect(free).toEqual(expect.arrayContaining(["terminal-side-north", "terminal-side-east", "terminal-move-earlier", "terminal-lock-placement", "terminal-reset-placement"]));
     expect(connectedBoundary).toEqual(expect.arrayContaining(["select-connected-net", "disconnect-port", "terminal-unlock-placement", "delete-boundary-terminal"]));
   });

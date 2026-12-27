@@ -433,3 +433,58 @@ def test_fsm_creation_saves_draft_ports_and_graph_atomically(client, tmp_path, m
     assert rejected.is_success, rejected.text
     assert rejected.json()["diagnostics"][0]["code"] == "replacement_confirmation_required"
     assert path.read_bytes() == persisted
+
+
+def test_shared_circuit_interface_requires_approval_before_atomic_save(client, tmp_path, monkeypatch):
+    from spec2gds.spec.spec_format import v1_api
+
+    path = tmp_path / "shared.spec"
+    write_test_package(path)
+    opened = client.post("/documents/open", json={"path": str(path)})
+    assert opened.status_code == 200, opened.text
+    published = []
+    registrations = []
+
+    def publish(document, **kwargs):
+        published.append(document)
+        return SimpleNamespace(document_id=document["document_id"], editor_url="http://127.0.0.1:6012", reused_session=False)
+
+    monkeypatch.setattr(v1_api, "publish_circuit_document", publish)
+    monkeypatch.setattr(v1_api, "register_circuit_source_binding", lambda *args, **kwargs: registrations.append(kwargs))
+    launched = client.post("/circuit-designer/launch", json={
+        "entity_kind": "design", "entity_id": "design_subsystem_internal",
+    })
+    assert launched.status_code == 200, launched.text
+    candidate = published[0]
+    for definition in candidate["components"]:
+        if definition["label"] in {"leaf", "sink"}:
+            assert definition["editable"]
+            definition["terminals"].append({
+                "id": "extra", "label": "extra", "width": 1,
+                "direction": "output" if definition["label"] == "leaf" else "input",
+            })
+    candidate["design"]["nets"].append({
+        "id": "extra_link", "label": "extra_link", "endpoints": [
+            {"kind": "instance", "instance_id": name, "terminal_id": "extra"}
+            for name in ("leaf0", "sink0")
+        ],
+    })
+    request = {
+        "request_id": "save_shared_interfaces",
+        "base_source_revision_hash": launched.json()["source_binding"]["base_source_revision_hash"],
+        "candidate_document": candidate,
+    }
+    headers = {"Authorization": f"Bearer {registrations[0]['token']}"}
+    source = path.read_bytes()
+    preview = client.post("/circuit-designer/source/preview", json=request, headers=headers).json()
+    assert preview["accepted"], preview["diagnostics"]
+    approval = preview["shared_interface_approval"]
+    assert {item.rsplit(" › ", 1)[-1] for item in approval["affected_instances"]} == {"leaf0", "leaf1"}
+    rejected = client.post("/circuit-designer/source/commit", json=request, headers=headers).json()
+    assert rejected["diagnostics"][0]["code"] == "shared_interface_approval_required"
+    assert path.read_bytes() == source
+    request["shared_interface_approval"] = approval["revision"]
+    saved = client.post("/circuit-designer/source/commit", json=request, headers=headers).json()
+    assert saved["accepted"], saved["diagnostics"]
+    assert saved["document"]["design"]["nets"] == candidate["design"]["nets"]
+    assert path.read_bytes() != source

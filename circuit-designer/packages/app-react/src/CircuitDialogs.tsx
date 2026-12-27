@@ -120,7 +120,7 @@ export function CircuitConfirmationDialog({
   onConfirm: () => void;
 }) {
   return <CircuitModal onClose={onCancel} title={title}>
-    <div className="circuit-dialog__copy"><p>{message}</p></div>
+    <div className="circuit-dialog__copy"><p style={{ whiteSpace: "pre-line" }}>{message}</p></div>
     <div className="circuit-dialog__actions">
       <button autoFocus onClick={onCancel} type="button">Cancel</button>
       <button className={destructive ? "danger" : "primary"} onClick={onConfirm} type="button">{confirmLabel}</button>

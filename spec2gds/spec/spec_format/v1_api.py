@@ -273,6 +273,7 @@ class CircuitSourceSyncRequest(pydantic.BaseModel):
     request_id: str
     base_source_revision_hash: str
     candidate_document: dict[str, typing.Any] | None = None
+    shared_interface_approval: str | None = None
     sv_disposition: typing.Literal["retain_narrative", "remove"] | None = None
 
 
@@ -1940,6 +1941,23 @@ def create_app(require_designer_approval: bool | None = None, *, require_human_a
             if "fsm_interface" in projection.document and not pending:
                 return record, fail("source_sync_rejected", "The Spec service could not save this FSM. Check its layout and active implementation."), None
             return record, fail("source_sync_rejected", " · ".join(result.diagnostics)), None
+        affected_interfaces = []
+        changed_ids = {op.component.entity_id for op in operations if isinstance(op, AddComponentPort)}
+        for component in session.revision.components:
+            if component.ref.entity_id not in changed_ids:
+                continue
+            uses = [
+                (design, instance)
+                for design in session.revision.designs
+                for instance in design.instances
+                if instance.component_vlnv == component.vlnv
+            ]
+            if any(design.ref.entity_id != projection.editable_design_id for design, _ in uses):
+                affected_interfaces.extend(
+                    f"{reference_name(session.revision, component.ref)} — "
+                    f"{reference_name(session.revision, design.ref)} › {instance.name}"
+                    for design, instance in uses
+                )
         authoritative = circuit_source_projection(record, result.revision)
         response = {
             "accepted": True,
@@ -1954,6 +1972,11 @@ def create_app(require_designer_approval: bool | None = None, *, require_human_a
                 "affected_design_id": authoritative.editable_design_id,
             },
         }
+        if affected_interfaces:
+            response["shared_interface_approval"] = {
+                "revision": result.revision.source_revision_hash,
+                "affected_instances": affected_interfaces,
+            }
         return record, response, result.revision
 
     @app.post("/circuit-designer/source/preview")
@@ -1988,6 +2011,14 @@ def create_app(require_designer_approval: bool | None = None, *, require_human_a
             record, response, revision = preview_circuit_source_change(request, authorization)
             if not response["accepted"] or revision is None:
                 return response
+            if (approval := response.get("shared_interface_approval")) and (
+                request.shared_interface_approval != approval["revision"]
+            ):
+                return {**sync_failure(
+                    "shared_interface_approval_required",
+                    "Review the affected Designs and Instances before saving this interface change.",
+                    session.revision.source_revision_hash,
+                ), "shared_interface_approval": approval}
             session.commit_revision(revision)
             record["binding"] = response["binding"]
             record.pop("pending_internal_design", None)

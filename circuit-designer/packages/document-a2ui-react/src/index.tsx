@@ -423,6 +423,7 @@ function SectionOptionsMenu({
   onCreate,
   onRename,
   onEditDetails,
+  onEditStructCatalogue,
   onAddInstance,
   onAddPort,
   onAddSystemVerilog,
@@ -434,6 +435,7 @@ function SectionOptionsMenu({
   onCreate?: (kind: "component" | "design") => void;
   onRename?: () => void;
   onEditDetails?: () => void;
+  onEditStructCatalogue?: () => void;
   onAddInstance?: () => void;
   onAddPort?: (family: ComponentPortInput["family"]) => void;
   onAddSystemVerilog?: () => void;
@@ -454,7 +456,8 @@ function SectionOptionsMenu({
     && !editState.controller.source.component_compositions.some(
       composition => composition.internal_design.entity_id === section.entity_ref!.entity_id,
     );
-  const circuitRef = section.entity_ref?.entity_kind === "design" ? section.entity_ref : null;
+  const circuitRef = section.entity_ref && ["design", "component"].includes(section.entity_ref.entity_kind)
+    ? section.entity_ref : null;
 
   const close = (_restoreFocus = false) => setOpen(false);
   useEffect(() => {
@@ -481,7 +484,7 @@ function SectionOptionsMenu({
     finally { pending.current = false; setBusy(false); }
   };
   const hasOptions = Boolean(onCreate || onRename || onEditDetails || onAddInstance || onAddPort
-    || onAddSystemVerilog || circuitRef || (section.entity_ref && controller)
+    || onAddSystemVerilog || onEditStructCatalogue || circuitRef || (section.entity_ref && controller)
     || commands.actions.length || commands.activities.length);
 
   const runHardware = (operations?: EditorTransactionOperation[]) => invoke(async () => {
@@ -554,6 +557,12 @@ function SectionOptionsMenu({
               {section.section_id === "overview" ? "Edit overview text…" : "Edit text…"}
             </button>
           )}
+          {onEditStructCatalogue && (
+            <button type="button" role="menuitem" onClick={() => {
+              close(true);
+              onEditStructCatalogue();
+            }}>Edit struct types and Spec parameters</button>
+          )}
           {onAddInstance && (
             <button
               disabled={!instanceAvailability?.enabled}
@@ -605,7 +614,7 @@ function SectionOptionsMenu({
               role="menuitem"
               type="button"
             >
-              Open in Circuit Designer
+              {circuitRef.entity_kind === "component" ? "Open implementation in Circuit Designer" : "Open in Circuit Designer"}
             </button>
           )}
           {section.entity_ref && controller && (
@@ -1123,6 +1132,8 @@ const SpecSection = createComponentImplementation(
                 : isOverview && coordinator.controller
                   ? () => begin("overview-narrative")
                   : undefined}
+              onEditStructCatalogue={isOverview && coordinator.controller?.applyOperations
+                ? () => begin("struct-catalogue") : undefined}
               onRename={entityIsEditable ? () => begin("rename") : undefined}
               portAvailability={portAvailability}
               section={section}
@@ -1148,7 +1159,6 @@ const SpecSection = createComponentImplementation(
           {mode === "design-interface" && <DesignInterfaceControls state={editState} />}
           {mode === "add-component-instance" && <ComponentInstanceForm state={editState} />}
           {mode === "add-sv" && <NewSystemVerilogForm state={editState} />}
-          {isOverview && coordinator.controller?.applyOperations && <button type="button" onClick={() => begin("struct-catalogue")}>Edit struct types and Spec parameters</button>}
           {mode === "struct-catalogue" && <StructCatalogueForm state={editState} />}
           {mode === "overview-narrative" && <OverviewNarrativeForm state={editState} />}
           {mode === "metadata"

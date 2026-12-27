@@ -178,6 +178,7 @@ export function App({
     message: string;
     confirmLabel: string;
     destructive?: boolean;
+    onCancel?: () => void;
     onConfirm: () => void;
   }>();
   const [linkedDocumentId, setLinkedDocumentId] = useState<string | undefined>(
@@ -222,7 +223,7 @@ export function App({
   const transitionRequestRef = useRef<string>();
   const discardRequestRef = useRef<string>();
   const creationLeaseRef = useRef<string>();
-  const sourceSaveRef = useRef<{ version: number; batch: ReturnType<CircuitDraft["toBatch"]>; disposition?: "retain_narrative" | "remove"; leaseId: string }>();
+  const sourceSaveRef = useRef<{ version: number; batch: ReturnType<CircuitDraft["toBatch"]>; disposition?: "retain_narrative" | "remove"; leaseId: string; sharedInterfaceApproval?: string }>();
   const [sourceConflict, setSourceConflict] = useState(false);
   const [layout, setLayout] = useState<LayoutResult>();
   const [layoutProgress, setLayoutProgress] = useState("");
@@ -252,6 +253,7 @@ export function App({
   const [instancePlacementPoint, setInstancePlacementPoint] = useState<{ x: number; y: number }>();
   const [menubarDismissVersion, setMenubarDismissVersion] = useState(0);
   const [placingCycleEdge, setPlacingCycleEdge] = useState(false);
+  const [movingPort, setMovingPort] = useState<string>();
   const [viewport, setViewport] = useState({ x: 20, y: 20, zoom: 1 });
   const [parents, setParents] = useState<HierarchyParentEntry[]>([]);
   const parentsRef = useRef(parents);
@@ -992,7 +994,7 @@ export function App({
     }
   }
 
-  async function unlock(snapshot = currentSnapshotRef.current): Promise<void> {
+  async function unlock(snapshot = currentSnapshotRef.current, initialOperation?: CircuitOperation): Promise<void> {
     if (!snapshot || !backend || lease || acquiringRef.current) return;
     if (draftRef.current || recovering) { setMessage("Download or discard the preserved draft before starting another draft."); return; }
     acquiringRef.current = true;
@@ -1013,6 +1015,22 @@ export function App({
       currentLeaseRef.current = nextLease;
       setRemoteLease(nextLease);
       setLeaseLost(false);
+      if (initialOperation) {
+        if (latest.revision !== snapshot.revision) {
+          setDocument(draftRef.current.document);
+          setMessage("The Circuit changed. Review the latest Instance before deleting it.");
+          return;
+        }
+        const errors = draftRef.current.applyBatch([initialOperation]).filter(item => item.severity === "error");
+        setDocument(draftRef.current.document);
+        if (errors.length) setMessage(errors.map(item => item.message).join(" · "));
+        else {
+          draftChangeRef.current += 1;
+          setSelection([]);
+          setMessage("Deleted Instance.");
+        }
+        return;
+      }
       setDocument(draftRef.current.document);
       setMessage(sourceBinding?.capabilities.includes("create-fsm") ? "Select Add Circuit, Add FSM, or Add SV to start."
         : sourceBinding?.capabilities.includes("create-internal-design") ? "Select Add Circuit or Add SV to start."
@@ -1201,11 +1219,29 @@ export function App({
           pendingSave.leaseId,
           stagedProposalId,
           pendingSave.disposition,
+          pendingSave.sharedInterfaceApproval,
         );
       } catch (reason) {
         if (isLeaseConflict(reason)) throw reason;
         setSaveError(`The save response could not be confirmed. Retry Save to Spec. ${reason instanceof Error ? reason.message : String(reason)}`);
         setMessage(`The source save response was lost or failed. The complete draft is preserved; retry the save. ${reason instanceof Error ? reason.message : String(reason)}`);
+        return;
+      }
+      if (result.sharedInterfaceApproval && !result.accepted) {
+        const approval = result.sharedInterfaceApproval;
+        setConfirmation({
+          title: "Approve shared Component interface changes?",
+          message: approval.affected_instances.join("\n"),
+          confirmLabel: "Approve and save to Spec",
+          destructive: false,
+          onConfirm: () => {
+            setConfirmation(undefined);
+            if (pendingSave.version !== draftChangeRef.current || sourceSaveRef.current !== pendingSave) return;
+            sourceSaveRef.current = { ...pendingSave, sharedInterfaceApproval: approval.revision };
+            void save();
+          },
+          onCancel: () => { sourceSaveRef.current = undefined; },
+        });
         return;
       }
       if (!result.accepted || !result.snapshot) {
@@ -1976,6 +2012,7 @@ export function App({
     setPortEditor(undefined);
     setCanvasConnectionError("");
     setPlacingCycleEdge(false);
+    setMovingPort(undefined);
     fittedDocumentRef.current = undefined;
     setMessage(alertMessage || `Opened ${next.design.label}.`);
     setSourceDescription(binding?.label ?? (accepted ? "Independent Circuit" : "Read-only child Design from a provider."));
@@ -2718,7 +2755,7 @@ export function App({
     }, `Resized ${instanceId} to fit all ports (${nextWidth}×${nextHeight}).`);
   }
 
-  function reorderTerminal(terminalId: string, side: TerminalPlacement["side"], slotIndex: number): boolean {
+  function reorderTerminal(terminalId: string, side: TerminalPlacement["side"], slotIndex: number, offset?: number): boolean {
     if (!canEditCircuit || !graph || !document) return false;
     const terminal = graph.terminals.find(item => item.id === terminalId);
     if (!terminal) return false;
@@ -2742,7 +2779,13 @@ export function App({
     const clampedIndex = Math.max(0, Math.min(othersOnSide.length, slotIndex));
     const mergedSide = [...othersOnSide.slice(0, clampedIndex), ...groupItems, ...othersOnSide.slice(clampedIndex)];
     mergedSide.forEach((item, idx) => {
-      nextPlacements[item.id] = { side, order: idx, locked: groupIdSet.has(item.id) ? true : currentPlacements[item.id]?.locked ?? false };
+      const before = currentPlacements[item.id];
+      const moved = groupIdSet.has(item.id);
+      const placementOffset = moved ? (item.id === (groupParentId ?? terminalId) ? offset : undefined) : before?.offset;
+      nextPlacements[item.id] = {
+        side, order: idx, locked: moved || Boolean(before?.locked),
+        ...(placementOffset === undefined ? {} : { offset: placementOffset }),
+      };
     });
     const normalized = normalizeSideOrders(parentTerminals, nextPlacements);
     // Keep locked=true on every port in the moved group, and preserve locked flags on others.
@@ -2750,7 +2793,7 @@ export function App({
       .filter(item => {
         const before = currentPlacements[item.id];
         const after = normalized[item.id];
-        return after && (!before || before.side !== after.side || before.order !== after.order || (groupIdSet.has(item.id) && !before.locked));
+        return after && (!before || before.side !== after.side || before.order !== after.order || before.offset !== after.offset || (groupIdSet.has(item.id) && !before.locked));
       })
       .map(item => ({
         operation_id: operationId("placement"),
@@ -2878,6 +2921,10 @@ export function App({
       case "create-internal-design": return Boolean(lease && source?.prepareInternalDesign && sourceBinding?.capabilities.includes("create-internal-design") && !sourceBinding.pendingInternalDesign && !sourceBusy);
       case "undo": return Boolean((canEditCircuit || canEditFsm) && draftRef.current?.canUndo);
       case "redo": return Boolean((canEditCircuit || canEditFsm) && draftRef.current?.canRedo);
+      case "delete-instance": return Boolean(contextualInstance && (canEditCircuit
+        || (!remoteLease && (!sourceBinding || sourceBinding.writable) && !sourceBinding?.interfacePreview
+          && isCommandEnabled({ commandId: "begin-edit", source: "context-menu" }))));
+      case "move-port": return Boolean(canEditCircuit && terminal);
       case "delete-selection": return Boolean(canEditCircuit && (selection.length || (invocation.target && selectionItemForTarget(invocation.target))));
       case "open-component-catalog": return Boolean(document);
       case "create-local-component": return Boolean(canEditCircuit && document);
@@ -2969,6 +3016,25 @@ export function App({
       case "create-internal-design": void createInternalDesign(); return true;
       case "undo": undoDraft("undo"); return true;
       case "redo": undoDraft("redo"); return true;
+      case "delete-instance": {
+        if (!contextualInstance) return false;
+        if (canEditCircuit) return deleteCurrentSelection(undefined, [{ kind: "node", id: contextualInstance.id }]);
+        void unlock(currentSnapshotRef.current, {
+          operation_id: operationId("remove"),
+          type: "remove_instance",
+          instance_id: contextualInstance.id,
+          cascade: true,
+        });
+        return true;
+      }
+      case "move-port": {
+        const terminal = terminalContext(invocation.target);
+        if (!terminal) return false;
+        setPlacingCycleEdge(false);
+        setMovingPort(terminal.terminalKey);
+        setMessage("Move the pointer along the boundary. Click to place the port or press Escape.");
+        return true;
+      }
       case "delete-selection": return deleteCurrentSelection(
         invocation.target ? selectionItemForTarget(invocation.target) : undefined,
         invocation.source === "context-menu" ? contextRequest?.selection : undefined,
@@ -3000,6 +3066,7 @@ export function App({
       case "clear-selection":
         canvasRef.current?.cancelPendingConnection();
         setPlacingCycleEdge(false);
+        setMovingPort(undefined);
         setSelection([]);
         return true;
       case "center-selection":
@@ -3416,6 +3483,8 @@ export function App({
             onNodeGeometryChanges={moveNodes}
             onTogglePinInstance={(nodeId) => togglePinInstances([nodeId])}
             onReorderTerminal={reorderTerminal}
+            movingPort={canEditCircuit ? movingPort : undefined}
+            onFinishPortMove={() => setMovingPort(undefined)}
             onToggleStructPort={toggleStructPort}
             collapsedStructPorts={collapsedStructPorts}
             onConnectTerminals={(source, target) => { setCanvasConnectionError(""); connectOnCanvas(source, target); }}
@@ -3854,7 +3923,7 @@ export function App({
       confirmLabel={confirmation.confirmLabel}
       destructive={confirmation.destructive}
       message={confirmation.message}
-      onCancel={() => setConfirmation(undefined)}
+      onCancel={() => { confirmation.onCancel?.(); setConfirmation(undefined); }}
       onConfirm={confirmation.onConfirm}
       title={confirmation.title}
     />}

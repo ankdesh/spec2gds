@@ -109,6 +109,11 @@ export function isInstanceImplementation(value: unknown): value is InstanceImple
       && value.section === undefined;
 }
 
+export interface SharedInterfaceApproval {
+  revision: string;
+  affected_instances: string[];
+}
+
 /** Provider response shared by source resolve, preview, and commit callbacks. */
 export interface CircuitSourceSyncResult {
   accepted: boolean;
@@ -116,6 +121,7 @@ export interface CircuitSourceSyncResult {
   document?: CircuitDocument;
   diagnostics: Diagnostic[];
   impact?: Record<string, unknown>;
+  shared_interface_approval?: SharedInterfaceApproval;
   binding?: CircuitSourceBindingV1;
 }
 

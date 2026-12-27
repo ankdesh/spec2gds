@@ -57,7 +57,9 @@ window.__ModuleLoader__.load({ id: "@spec2gds/harness-web", factory: (require) =
     .s2g-actions{display:flex;gap:8px;margin-top:10px}.s2g-actions button{padding:5px 9px;border:1px solid #176b5b;border-radius:6px;background:transparent;color:inherit;cursor:pointer}.s2g-actions button.primary{background:#176b5b;color:#fff}
     .s2g-error{color:#b42318;margin-top:7px}
     .s2g-flow-approval{box-sizing:border-box;width:min(var(--dsh-chat-content-width,760px),calc(100% - 32px));margin-inline:auto;padding-inline:var(--dsh-composer-dock-inset,8px)}
-    .s2g-flow-approval .s2g-actions{flex-wrap:wrap}
+    .s2g-review .s2g-actions,.s2g-flow-approval .s2g-actions{flex-wrap:wrap}
+    .s2g-architecture-feedback{display:grid;gap:6px;margin-block:12px}
+    .s2g-architecture-feedback textarea{box-sizing:border-box;width:100%;min-width:0;min-height:6em;resize:vertical;padding:8px;border:1px solid color-mix(in srgb,currentColor 30%,transparent);border-radius:6px;background:transparent;color:inherit;font:inherit}
     body:has(.s2g-dock-pending-architecture [data-s2g-architecture-review="pending"]) [data-s2g-flow-review] [data-s2g-architecture-review="pending"]{display:none}
     .s2g-mask{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;padding:20px;background:rgba(8,18,16,.48);backdrop-filter:blur(3px)}
     .s2g-dialog{width:min(520px,100%);padding:20px;border:1px solid color-mix(in srgb,#176b5b 35%,transparent);border-radius:14px;background:var(--dsw-surface-primary,#fff);box-shadow:0 18px 55px rgba(0,0,0,.24);color:var(--text-primary,#17211f);font:14px/1.45 system-ui}
@@ -720,7 +722,7 @@ window.__ModuleLoader__.load({ id: "@spec2gds/harness-web", factory: (require) =
       Array.isArray(value.proposed_operations) ? h("section", null, h("h5", null, "Planned changes"), value.proposed_operations.map((operation, index) =>
         h("article", { key: index, className: "s2g-content-card" }, h("h6", null, operationLabel(operation)), h(ValueTree, { value: Object.fromEntries(Object.entries(operation).filter(([key]) => key !== "type")) })))) : null,
       actionable ? h("div", null,
-        h("label", null, "Revision feedback", h("textarea", { value: feedback, onChange: event => setFeedback(event.target.value) })),
+        h("label", { className: "s2g-architecture-feedback" }, "Revision feedback", h("textarea", { rows: 4, value: feedback, onChange: event => setFeedback(event.target.value) })),
         h("div", { className: "s2g-actions" },
           h("button", { disabled: busy, onClick: () => decide("cancel") }, "Cancel"),
           h("button", { disabled: busy, onClick: () => decide("revise") }, "Revise architecture"),
@@ -1145,7 +1147,7 @@ window.__ModuleLoader__.load({ id: "@spec2gds/harness-web", factory: (require) =
       dock && current.status === "waiting" && pending.kind === "spec-receipt" ? h("p", null,
         "The Spec change is waiting for a content decision. ", h("a", { href: pending.editor_url, target: "_blank", rel: "noopener noreferrer" }, "Review in Spec Editor")) : null,
       !dock && current.status === "failed" && current.architecture_review_id ? h("div", null,
-        h("label", null, "Architecture revision feedback", h("textarea", { value: feedback, onChange: event => setFeedback(event.target.value) })),
+        h("label", { className: "s2g-architecture-feedback" }, "Architecture revision feedback", h("textarea", { rows: 4, value: feedback, onChange: event => setFeedback(event.target.value) })),
         h("button", { type: "button", disabled: busy || !feedback.trim(), onClick: async () => {
           setBusy(true);
           try { await api(`/architecture-reviews/${encodeURIComponent(current.architecture_review_id)}/revise`, { sessionId, flowRevision: current.revision, feedback }); setFeedback(""); setError(""); }

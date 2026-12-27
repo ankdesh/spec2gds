@@ -168,11 +168,12 @@ export class HttpSourceDesignProvider {
     });
   }
 
-  commit(binding: CircuitSourceBindingV1, requestId: string, candidate: CircuitDocument, svDisposition?: "retain_narrative" | "remove"): Promise<CircuitSourceSyncResult> {
+  commit(binding: CircuitSourceBindingV1, requestId: string, candidate: CircuitDocument, svDisposition?: "retain_narrative" | "remove", sharedInterfaceApproval?: string): Promise<CircuitSourceSyncResult> {
     return this.call("commit", {
       request_id: requestId,
       base_source_revision_hash: binding.base_source_revision_hash,
       candidate_document: candidate,
+      ...(sharedInterfaceApproval ? { shared_interface_approval: sharedInterfaceApproval } : {}),
       ...(svDisposition ? { sv_disposition: svDisposition } : {}),
     });
   }
@@ -217,5 +218,6 @@ export interface SourceCommitBody {
   batch: CircuitOperationBatch;
   lease_id: string;
   proposal_id?: string;
+  shared_interface_approval?: string;
   sv_disposition?: "retain_narrative" | "remove";
 }

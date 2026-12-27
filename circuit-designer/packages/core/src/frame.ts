@@ -8,7 +8,7 @@ export const PORT_SLOT_START = 60;
 export const PORT_SLOT_STEP = 20;
 export const PORT_EDGE_MARGIN = 20;
 export const MIN_INSTANCE_WIDTH = 80;
-export const MIN_INSTANCE_HEIGHT = 60;
+export const MIN_INSTANCE_HEIGHT = 40;
 
 export interface CircuitContainerPresentation {
   label: string;
@@ -140,7 +140,8 @@ export function computePortDropTarget(
   placements: Record<string, TerminalPlacement>,
   isBoundary: boolean,
   draggedTerminalIds: ReadonlySet<string>,
-): { visualSide: TerminalPlacement["side"]; placementSide: TerminalPlacement["side"]; slotIndex: number; previewPoint: Point } {
+  precise = false,
+): { visualSide: TerminalPlacement["side"]; placementSide: TerminalPlacement["side"]; slotIndex: number; previewPoint: Point; offset: number } {
   const distNorth = Math.abs(pointerPoint.y - box.y);
   const distSouth = Math.abs(pointerPoint.y - (box.y + box.height));
   const distWest = Math.abs(pointerPoint.x - box.x);
@@ -176,20 +177,23 @@ export function computePortDropTarget(
       : slotIndex >= offsets.length
         ? offsets[offsets.length - 1] + PORT_SLOT_STEP / 2
         : (offsets[slotIndex - 1] + offsets[slotIndex]) / 2;
-  const previewOffset = Math.max(PORT_EDGE_MARGIN / 2, Math.min(rawPreviewOffset, sideLength - PORT_EDGE_MARGIN / 2));
+  const margin = precise ? Math.min(PORT_EDGE_MARGIN, sideLength / 2) : PORT_EDGE_MARGIN / 2;
+  const previewOffset = Math.max(margin, Math.min(precise ? coord : rawPreviewOffset, sideLength - margin));
   const previewPoint: Point =
     visualSide === "WEST" ? { x: box.x, y: box.y + previewOffset }
       : visualSide === "EAST" ? { x: box.x + box.width, y: box.y + previewOffset }
         : visualSide === "NORTH" ? { x: box.x + previewOffset, y: box.y }
           : { x: box.x + previewOffset, y: box.y + box.height };
-  return { visualSide, placementSide, slotIndex, previewPoint };
+  return { visualSide, placementSide, slotIndex, previewPoint, offset: previewOffset / sideLength };
 }
 
 /** Shared visual terminal offset along an edge with non-negative bounds clamping. */
 export function terminalEdgeOffset(geometry: NodeGeometry, placement: TerminalPlacement): number {
   const vertical = placement.side === "EAST" || placement.side === "WEST";
   const sideLength = vertical ? geometry.height : geometry.width;
-  const requested = PORT_SLOT_START + placement.order * PORT_SLOT_STEP;
+  const requested = placement.offset === undefined
+    ? PORT_SLOT_START + placement.order * PORT_SLOT_STEP
+    : placement.offset * sideLength;
   if (sideLength <= PORT_EDGE_MARGIN * 2) return sideLength / 2;
   return Math.max(PORT_EDGE_MARGIN, Math.min(requested, sideLength - PORT_EDGE_MARGIN));
 }
@@ -222,7 +226,14 @@ export function circuitFrameGeometry(
   const boundary_geometry: Record<string, NodeGeometry> = {};
   for (const [side, items] of Object.entries(grouped) as Array<[TerminalPlacement["side"], CircuitTerminalView[]]>) {
     items.forEach((terminal, index) => {
-      const point: Point = side === "EAST" ? { x: left, y: top + 100 + index * 40 }
+      const placement = placements[terminal.id];
+      const bodyGeometry = {
+        ...container_geometry, y: top + CIRCUIT_FRAME_HEADER_HEIGHT,
+        height: bottom - top - CIRCUIT_FRAME_HEADER_HEIGHT,
+      };
+      const point: Point = placement.offset !== undefined
+        ? circuitTerminalPoint(bodyGeometry, { ...placement, side: oppositeTerminalSide(side) })
+        : side === "EAST" ? { x: left, y: top + 100 + index * 40 }
         : side === "WEST" ? { x: right, y: top + 100 + index * 40 }
           : side === "NORTH" ? { x: left + 120 + index * 200, y: bottom }
             : { x: left + 120 + index * 200, y: top + CIRCUIT_FRAME_HEADER_HEIGHT };

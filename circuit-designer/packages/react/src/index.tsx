@@ -75,6 +75,7 @@ import {
   timingNetLabels,
   circuitFrameGeometry,
   computePortDropTarget,
+  CIRCUIT_FRAME_HEADER_HEIGHT,
   groupTerminalsByStruct,
   isSideCollapsed,
   MIN_INSTANCE_HEIGHT,
@@ -147,7 +148,9 @@ export interface CircuitDesignerCanvasProps {
   editable?: boolean;
   onNodeGeometryChanges?: (changes: Record<string, NodeGeometry>) => void;
   onTogglePinInstance?: (nodeId: string) => void;
-  onReorderTerminal?: (terminalId: string, side: TerminalPlacement["side"], slotIndex: number) => void;
+  onReorderTerminal?: (terminalId: string, side: TerminalPlacement["side"], slotIndex: number, offset?: number) => void;
+  movingPort?: string;
+  onFinishPortMove?: () => void;
   onToggleStructPort?: (terminalId: string) => void;
   collapsedStructPorts?: ReadonlySet<string>;
   onConnectTerminals?: (sourceTerminalId: string, targetTerminalId: string) => void;
@@ -552,7 +555,7 @@ function CircuitNodeView({ data, id, selected }: NodeProps<CircuitFlowNode>) {
     <div
       className={isBoundary
         ? "cd-node cd-node--boundary"
-        : ["cd-node", pinned && "cd-node--pinned nodrag nopan", hasNorthPorts && "cd-node--has-north-ports", data.canResize && !pinned && "cd-node--resizable"].filter(Boolean).join(" ")}
+        : ["cd-node", pinned && "cd-node--pinned nodrag nopan", hasNorthPorts && "cd-node--has-north-ports", data.geometry.height <= MIN_INSTANCE_HEIGHT && "cd-node--compact", data.canResize && !pinned && "cd-node--resizable"].filter(Boolean).join(" ")}
       title={isBoundary ? undefined : description}
     >
       {!isBoundary && data.canResize && !pinned && (
@@ -983,7 +986,7 @@ function CanvasMeasurementStatus({ onReady }: { onReady: (ready: boolean) => voi
   return null;
 }
 
-function CircuitDesignerCanvasInner({ graph, layout, boundaryGeometry: suppliedBoundaryGeometry, containerGeometry: suppliedContainerGeometry, container, onAddBoundaryPort, canAddBoundaryPort = false, addBoundaryPortDisabledReason, onOpenAssistant, assistantDisabled = false, assistantTooltip, componentLabels = {}, selection = [], onSelectionChange, onOpenInstance, editable = false, onNodeGeometryChanges, onTogglePinInstance, onReorderTerminal, onToggleStructPort, collapsedStructPorts, onConnectTerminals, onConnectionRejected, canEditPort, onEditPort, gridSize = 20, allowViewportNavigation = true, fitViewOnInit = true, onNetRouteChange, rendererRegistry, elementStatus, viewport, onViewportChange, showInlineViewportControls = true, viewportPanMouseButtons = [0], viewportPanActivationKeyCode = "Space", wheelBindings, useDefaultEscapeBinding = true, onContextMenuRequest, timing, showTimingOverlay = true, onCycleEdgeChange, onCanvasPointClick, timingAnalysis, onInspectTimingNet }: CircuitDesignerCanvasProps, forwardedRef: ForwardedRef<CircuitDesignerCanvasHandle>) {
+function CircuitDesignerCanvasInner({ graph, layout, boundaryGeometry: suppliedBoundaryGeometry, containerGeometry: suppliedContainerGeometry, container, onAddBoundaryPort, canAddBoundaryPort = false, addBoundaryPortDisabledReason, onOpenAssistant, assistantDisabled = false, assistantTooltip, componentLabels = {}, selection = [], onSelectionChange, onOpenInstance, editable = false, onNodeGeometryChanges, onTogglePinInstance, onReorderTerminal, movingPort, onFinishPortMove, onToggleStructPort, collapsedStructPorts, onConnectTerminals, onConnectionRejected, canEditPort, onEditPort, gridSize = 20, allowViewportNavigation = true, fitViewOnInit = true, onNetRouteChange, rendererRegistry, elementStatus, viewport, onViewportChange, showInlineViewportControls = true, viewportPanMouseButtons = [0], viewportPanActivationKeyCode = "Space", wheelBindings, useDefaultEscapeBinding = true, onContextMenuRequest, timing, showTimingOverlay = true, onCycleEdgeChange, onCanvasPointClick, timingAnalysis, onInspectTimingNet }: CircuitDesignerCanvasProps, forwardedRef: ForwardedRef<CircuitDesignerCanvasHandle>) {
   const canvasRef = useRef<HTMLDivElement>(null);
   const connectionDragged = useRef(false);
   const instanceRef = useRef<ReactFlowInstance<CircuitFlowNode, CircuitFlowEdge>>();
@@ -997,6 +1000,8 @@ function CircuitDesignerCanvasInner({ graph, layout, boundaryGeometry: suppliedB
   const [nodesInitialized, setNodesInitialized] = useState(false);
   const secondaryDragRef = useRef<{ x: number; y: number; moved: boolean }>();
   const [pendingTerminalId, setPendingTerminalId] = useState<string>();
+  const [portMovePreview, setPortMovePreview] = useState<{ x: number; y: number }>();
+  useEffect(() => { setPortMovePreview(undefined); }, [movingPort]);
   const [resizePreview, setResizePreview] = useState<Record<string, NodeGeometry>>({});
   const emitContextMenu = (target: CircuitCanvasContextTarget, anchor: CircuitContextAnchor) => {
     if (!anchor.keyboard && secondaryDragRef.current?.moved) {
@@ -1324,23 +1329,70 @@ function CircuitDesignerCanvasInner({ graph, layout, boundaryGeometry: suppliedB
     onNodeGeometryChanges(changes);
   };
 
+  function portMoveTarget(event: { clientX: number; clientY: number }) {
+    const flow = instanceRef.current;
+    const terminal = graph.terminals.find(item => item.id === movingPort);
+    if (!flow || !terminal) return;
+    const frame = containerGeometry;
+    const box = terminal.node_id ? nodeGeometry[terminal.node_id] : frame && {
+      ...frame, y: frame.y + CIRCUIT_FRAME_HEADER_HEIGHT, height: frame.height - CIRCUIT_FRAME_HEADER_HEIGHT,
+    };
+    if (!box) return;
+    const group = terminal.member_of ?? terminal.id;
+    const terminals = graph.terminals.filter(item => item.node_id === terminal.node_id);
+    const target = computePortDropTarget(box, flow.screenToFlowPosition({ x: event.clientX, y: event.clientY }), terminals,
+      terminalPlacements, !terminal.node_id,
+      new Set(terminals.filter(item => item.id === group || item.member_of === group).map(item => item.id)), true);
+    return { ...target, screenPoint: flow.flowToScreenPosition(target.previewPoint) };
+  }
+
   return (
     <div
       className="cd-canvas"
       data-testid="circuit-canvas"
       ref={canvasRef}
-      onKeyDown={onCanvasKeyDown}
+      onKeyDown={(event) => {
+        if (movingPort && event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          onFinishPortMove?.();
+          return;
+        }
+        onCanvasKeyDown(event);
+      }}
       onPointerDownCapture={(event) => {
+        if (movingPort && event.button === 0) {
+          event.preventDefault();
+          event.stopPropagation();
+          return;
+        }
         if (event.button === 0) connectionDragged.current = false;
         if (event.button === 2) secondaryDragRef.current = { x: event.clientX, y: event.clientY, moved: false };
       }}
+      onClickCapture={(event) => {
+        if (!movingPort) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const target = portMoveTarget(event);
+        if (target) {
+          onReorderTerminal?.(movingPort, target.placementSide, target.slotIndex, target.offset);
+          onFinishPortMove?.();
+        }
+      }}
       onPointerMoveCapture={(event) => {
+        if (movingPort) {
+          setPortMovePreview(portMoveTarget(event)?.screenPoint);
+          return;
+        }
         const drag = secondaryDragRef.current;
         if (drag && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) > 5) drag.moved = true;
       }}
       onPointerUpCapture={() => window.setTimeout(() => { secondaryDragRef.current = undefined; }, 100)}
+      onPointerLeave={() => setPortMovePreview(undefined)}
       tabIndex={0}
     >
+      {movingPort && portMovePreview && <span aria-hidden className="cd-port-move-preview"
+        style={{ left: portMovePreview.x, top: portMovePreview.y }} />}
       <ReactFlow<CircuitFlowNode, CircuitFlowEdge>
         nodes={nodes}
         edges={edges}

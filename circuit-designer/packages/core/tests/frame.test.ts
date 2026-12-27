@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CIRCUIT_FRAME_HEADER_HEIGHT, circuitFrameGeometry, circuitTerminalPoint, createEmptyCircuitDocument, effectiveCircuitTerminalPlacements, projectDocument, renderCircuitSvg, simpleDocumentFixture } from "../src/index";
+import { CIRCUIT_FRAME_HEADER_HEIGHT, circuitFrameGeometry, circuitTerminalPoint, computePortDropTarget, createEmptyCircuitDocument, effectiveCircuitTerminalPlacements, projectDocument, renderCircuitSvg, simpleDocumentFixture } from "../src/index";
 
 describe("Component and Design frames", () => {
   it("shows an empty frame without adding hardware or changing the document", () => {
@@ -103,4 +103,13 @@ describe("Component and Design frames", () => {
     expect(svg).not.toContain('d="M -40 140');
     expect(document).toEqual(before);
   });
+});
+
+it("places a port at the projected pointer position and keeps it relative when resized", () => {
+  const box = { x: 100, y: 120, width: 200, height: 160 };
+  const moved = computePortDropTarget(box, { x: 254, y: 123 }, [], {}, false, new Set(), true);
+  expect(moved.previewPoint).toEqual({ x: 254, y: 120 });
+  const placement = { side: moved.placementSide, order: moved.slotIndex, offset: moved.offset };
+  expect(circuitTerminalPoint(box, placement)).toEqual(moved.previewPoint);
+  expect(circuitTerminalPoint({ ...box, width: 300 }, placement)).toEqual({ x: 331, y: 120 });
 });

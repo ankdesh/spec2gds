@@ -16,6 +16,8 @@ button.cd-latency-label { pointer-events: auto; cursor: pointer; }
 button.cd-latency-label:focus-visible { outline: 2px solid var(--cd-primary, #176096); outline-offset: 2px; }
 .cd-node { position: relative; width: 100%; height: 100%; box-sizing: border-box; border: 1.5px solid var(--cd-border-strong, #7b8fa1); border-radius: 5px; background: var(--cd-surface, #fff); box-shadow: 0 1px 3px color-mix(in srgb, var(--cd-chrome, #081f33) 8%, transparent); padding: 12px; color: var(--cd-text, #102a43); }
 .cd-node--has-north-ports { padding-top: 26px; }
+.cd-node--has-north-ports.cd-node--compact { padding-top: 19px; }
+.cd-node--compact .cd-node__port-label--north { top: 5px; }
 .cd-node--pinned {
   border-style: solid;
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cd-primary) 55%, transparent);
@@ -245,3 +247,14 @@ button.cd-latency-label:focus-visible { outline: 2px solid var(--cd-primary, #17
 .cd-node--boundary .cd-node__port-label--south { top: calc(100% + 6px); bottom: auto; transform: translateX(12px); }
 .cd-node--boundary .cd-node__port-label--north { bottom: calc(100% + 6px); top: auto; transform: translateX(12px); }
 .cd-canvas .react-flow__node.selected .cd-node--boundary .react-flow__handle { box-shadow: 0 0 0 4px color-mix(in srgb, var(--cd-primary, #007c89) 30%, transparent); }
+
+.cd-port-move-preview {
+  position: fixed;
+  z-index: 20;
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--cd-focus, #3aaed8);
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}

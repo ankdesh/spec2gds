@@ -62,13 +62,18 @@ def _validate_layout_shapes(layout: "DesignCircuitLayoutV1") -> None:
             raise ValueError("Circuit layout pinned must be boolean.")
     for key, raw in layout.terminal_placements.items():
         _validate_semantic_terminal_key(key)
-        value = _exact(raw, {"side", "order"}, {"locked"}, f"terminal placement {key}")
+        value = _exact(raw, {"side", "order"}, {"locked", "offset"}, f"terminal placement {key}")
         if value["side"] not in {"NORTH", "EAST", "SOUTH", "WEST"}:
             raise ValueError("Circuit layout terminal side is invalid.")
         if isinstance(value["order"], bool) or not isinstance(value["order"], int) or value["order"] < 0:
             raise ValueError("Circuit layout terminal order must be a non-negative integer.")
         if "locked" in value and not isinstance(value["locked"], bool):
             raise ValueError("Circuit layout placement locked must be boolean.")
+        if "offset" in value:
+            _number(value["offset"], "terminal offset")
+            if not 0 <= value["offset"] <= 1:
+                raise ValueError("Circuit layout terminal offset must be between 0 and 1.")
+
     for key, raw in layout.label_geometry.items():
         value = _exact(raw, {"x", "y"}, {"anchor"}, f"label geometry {key}")
         _number(value["x"], "label x")

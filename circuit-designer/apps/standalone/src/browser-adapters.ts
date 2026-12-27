@@ -124,10 +124,11 @@ export function createHttpSourceAdapter(backend: HttpCircuitDesignerBackend): Ci
       return { accepted: result.accepted, revision: result.source_revision_hash, diagnostics: result.diagnostics,
         state: state(result.binding), snapshot: result.snapshot, lease: result.lease };
     },
-    async commit(documentId, batch, leaseId, proposalId, svDisposition) {
-      const result = await backend.commitSource(documentId, batch, leaseId, proposalId, svDisposition);
+    async commit(documentId, batch, leaseId, proposalId, svDisposition, sharedInterfaceApproval) {
+      const result = await backend.commitSource(documentId, batch, leaseId, proposalId, svDisposition, sharedInterfaceApproval);
       return {
         accepted: result.accepted,
+        sharedInterfaceApproval: result.shared_interface_approval,
         revision: result.source_revision_hash,
         diagnostics: result.diagnostics,
         state: state(result.binding),

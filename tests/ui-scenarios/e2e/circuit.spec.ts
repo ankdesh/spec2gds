@@ -890,6 +890,37 @@ test("cancel discards a Circuit draft without changing the Spec", async ({ page,
   expect((await stack.snapshot()).source_revision_hash).toBe(snapshot.source_revision_hash);
 });
 
+test("places an Instance port at the pointer and restores its position after reopening", async ({ page, stack }) => {
+  let snapshot = await sourceDesign(stack);
+  const design = snapshot.designs[0].ref;
+  snapshot = (await stack.commit([{ type: "create_entity", kind: "component", name: "Port probe" }], snapshot)).snapshot;
+  const component = snapshot.components.find((item: any) => item.display_name === "Port probe");
+  snapshot = (await stack.commit([
+    { type: "add_component_port", component: component.ref, port: { name: "probe", family: "wire", direction: "in" } },
+    { type: "upsert_instance", design, instance: { name: "probe0", component_vlnv: component.vlnv } },
+  ], snapshot)).snapshot;
+  await launch(page, stack, "design", design.entity_id);
+  await circuitButton(page, "Begin editing").click();
+  await circuitButton(page, "Fit circuit").click();
+  const node = page.locator('.react-flow__node[data-id="probe0"]');
+  const port = circuitTerminal(page, "probe0:probe");
+  await port.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Move port" }).click();
+  const bounds = (await node.boundingBox())!;
+  const x = bounds.x + bounds.width * 0.7;
+  await page.mouse.move(x, bounds.y + 2);
+  await expect(page.locator(".cd-port-move-preview")).toBeVisible();
+  await page.mouse.click(x, bounds.y + 2);
+  await expect(port).toHaveClass(/react-flow__handle-top/);
+  await circuitButton(page, "Save to Spec").click();
+  await expect(page.locator(".notice")).toContainText("Changes saved to the source");
+  await launch(page, stack, "design", design.entity_id);
+  await expect(port).toHaveClass(/react-flow__handle-top/);
+  const reopenedNode = (await node.boundingBox())!;
+  const reopenedPort = (await port.boundingBox())!;
+  expect((reopenedPort.x + reopenedPort.width / 2 - reopenedNode.x) / reopenedNode.width).toBeCloseTo(0.7, 1);
+});
+
 test("@component-topology replaces a deleted instance with another definition using the same name", async ({ page, stack }) => {
   let snapshot = await sourceDesign(stack);
   snapshot = (await stack.commit([
@@ -901,9 +932,8 @@ test("@component-topology replaces a deleted instance with another definition us
   snapshot = (await stack.commit([{ type: "upsert_instance", design: snapshot.designs[0].ref,
     instance: { name: "u_read", component_vlnv: first.vlnv } }], snapshot)).snapshot;
   await launch(page, stack, "design", snapshot.designs[0].ref.entity_id);
-  await menu(page, "Edit", "Begin editing");
-  await page.locator('.react-flow__node[data-id="u_read"]').click();
-  await menu(page, "Edit", /Delete selected/);
+  await page.locator('.react-flow__node[data-id="u_read"]').click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Delete Instance", exact: true }).click();
   await expect(page.locator(".react-flow__node")).toHaveCount(0);
   await placeInstance(page, "Four input selector", "u_read");
   await page.getByRole("button", { name: "Save to Spec", exact: true }).click();

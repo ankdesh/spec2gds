@@ -399,6 +399,7 @@ export interface TerminalPlacement {
   side: "NORTH" | "EAST" | "SOUTH" | "WEST";
   order: number;
   locked?: boolean;
+  offset?: number;
 }
 export interface NetRoute {
   vertices: RouteVertex[];

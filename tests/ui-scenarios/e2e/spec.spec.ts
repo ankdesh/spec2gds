@@ -1424,7 +1424,8 @@ test("Close Spec preserves inline drafts and retries uncertain closure", async (
 
 test("authors and reopens a packed struct port", async ({ page, stack }) => {
   await newSpec(page, stack);
-  await page.getByRole("button", { name: "Edit struct types and Spec parameters" }).click();
+  await page.getByRole("button", { name: "Options for Overview" }).click();
+  await page.getByRole("menuitem", { name: "Edit struct types and Spec parameters" }).click();
   const catalogue = page.getByRole("dialog", { name: "Struct types and Spec parameters" });
   await catalogue.getByRole("button", { name: "Add type", exact: true }).click();
   await catalogue.getByLabel("Type ID", { exact: true }).fill("packet_t");

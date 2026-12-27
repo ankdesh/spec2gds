@@ -949,12 +949,7 @@ def _render_module(module: _RtlModule, globals=()) -> str:
         sections.append("\n".join(f"    {line}" for line in module.assignments))
     if instance_blocks:
         sections.append("\n\n".join(instance_blocks))
-    for item in body_sections:
-        sections.append(
-            f"`line 1 \"{item.source_path}\" 0\n"
-            f"{item.content.rstrip()}\n"
-            f"`line 1 \"{module.file_path}\" 0"
-        )
+    sections.extend(item.content.rstrip() for item in body_sections)
     if module.fsm_body:
         sections.append(module.fsm_body)
     if default_assignments:

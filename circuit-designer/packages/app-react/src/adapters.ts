@@ -81,6 +81,7 @@ export interface CircuitSourceState {
 }
 
 export interface CircuitSourceSaveResult {
+  sharedInterfaceApproval?: import("@spec2gds/circuit-core").SharedInterfaceApproval;
   accepted: boolean;
   revision: string;
   diagnostics: Diagnostic[];
@@ -158,7 +159,7 @@ export interface CircuitSourceAdapter {
   saveSystemVerilog?(documentId: string, request: SystemVerilogSave): Promise<SystemVerilogSaveResult>;
   launchChildDesign?(documentId: string, instanceId: string): Promise<string>;
   load(documentId: string): Promise<CircuitSourceState | undefined>;
-  commit(documentId: string, batch: CircuitOperationBatch, leaseId: string, proposalId?: string, svDisposition?: "retain_narrative" | "remove"): Promise<CircuitSourceSaveResult>;
+  commit(documentId: string, batch: CircuitOperationBatch, leaseId: string, proposalId?: string, svDisposition?: "retain_narrative" | "remove", sharedInterfaceApproval?: string): Promise<CircuitSourceSaveResult>;
   prepareInternalDesign?(documentId: string, leaseId: string, requestId: string): Promise<CircuitSourceSaveResult>;
   discardInternalDesign?(documentId: string, leaseId: string, requestId: string): Promise<CircuitSourceSaveResult>;
   reload(documentId: string): Promise<CircuitSourceSaveResult>;
