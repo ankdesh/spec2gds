@@ -112,7 +112,13 @@ export async function runSmoke(context: SmokeContext): Promise<void> {
   } else {
     assert.deepEqual(result.components, baseline.components, "Description changes must preserve interfaces.");
   }
-  await openEditor(editor, serviceUrl, packagePath);
+  if (restricted) {
+    // Let the approval refresh finish before leaving the Activity panel.
+    await expect(editor.locator(".activity-history .activity-item").filter({ hasText: "applied · Proposal" })).toBeVisible();
+    await editor.locator("#editor-activity-trigger").click();
+  } else {
+    await openEditor(editor, serviceUrl, packagePath);
+  }
   const component = editor.locator(`#component-${reference.entity_id.replaceAll("_", "-")}`);
   if (caseId === "wire-range") await expect(component).toContainText("15:0");
   else await expect(component.getByText(marker, { exact: true })).toBeVisible();
