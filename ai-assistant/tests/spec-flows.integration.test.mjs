@@ -220,13 +220,32 @@ test('browser reload and closure preserve the host flow and Spec Editor approval
       ['/react.js', await readFile(resolve(nativeDependencies.resolve('react/package.json'), '../umd/react.development.js'), 'utf8')],
       ['/react-dom.js', await readFile(resolve(nativeDependencies.resolve('react-dom/package.json'), '../umd/react-dom.development.js'), 'utf8')],
     ]);
-    const shell = `<!doctype html><html><head><script src="/react.js"></script><script src="/react-dom.js"></script></head><body><div id="dock"></div><div id="review"></div><script>
+    const shell = `<!doctype html><html><head><script src="/react.js"></script><script src="/react-dom.js"></script></head><body><div id="dock"></div><div id="proposals"></div><div id="review"></div><script>
       const slots={};window.__ModuleLoader__={load(definition){const plugin=definition.factory(()=>React);plugin.apply({
         uiSession:{registerNewSessionHandler(){}},uiConversation:{events:{register(){}}},
         slots:{inject(name,register){if(name==='conversation.input.dock'||name==='conversation.chat.turnTail')register();},register(options,component){slots[options.id||options.name]=component;return ()=>{};}},
-        sessions:{list:{getSnapshot:()=>({byId:{}})},open(){}},workspaces:{list:{getSnapshot:()=>({items:[]})}}
-      });ReactDOM.createRoot(document.querySelector('#dock')).render(React.createElement(slots['flow-approvals'],{sessionId:'source'}));
-      if (!location.search.includes('dock-only')) ReactDOM.createRoot(document.querySelector('#review')).render(React.createElement(slots['conversation.chat.turnTail'],{sessionId:'source',matched:{flowExecutionId:${JSON.stringify(waiting.id)}}}));}};
+        sessions:{list:{getSnapshot:()=>({byId:{}})},open(){}},uiWorkspace:{openSession:renderDock},workspaces:{list:{getSnapshot:()=>({items:[]})}}
+      });const dock=ReactDOM.createRoot(document.querySelector('#dock'));
+      const proposals=ReactDOM.createRoot(document.querySelector('#proposals'));
+      const review=ReactDOM.createRoot(document.querySelector('#review'));
+      let currentSessionId;
+      function renderDock(sessionId){
+        currentSessionId=sessionId;
+        dock.render(React.createElement(slots['flow-approvals'],{key:sessionId,sessionId}));
+        proposals.render(React.createElement(slots['proposal-approvals'],{key:sessionId,sessionId}));
+      }
+      window.renderReview=matched=>review.render(React.createElement(slots['spec2gds-proposal-review'],{
+        sessionId:currentSessionId,matched}));
+      window.renderStoredReview=async()=>{
+        const response=await fetch('/spec2gds-api/bindings/'+encodeURIComponent(currentSessionId)+'/reviews');
+        const result=await response.json();
+        const stored = result.reviews.at(-1);
+        if (!stored) throw new Error('No review in '+currentSessionId);
+        window.renderReview({review:stored});
+        return stored.proposalId;
+      };
+      renderDock('source');
+      if (!location.search.includes('dock-only')) window.renderReview({flowExecutionId:${JSON.stringify(waiting.id)}});}};
       </script><script src="/product.js"></script></body></html>`;
     app = createHttpServer(async (request, response) => {
       try {
@@ -269,6 +288,40 @@ test('browser reload and closure preserve the host flow and Spec Editor approval
     await page.getByRole('button', { name: 'Approve architecture', exact: true }).click();
     await expect(page.getByRole('link', { name: 'Review in Spec Editor' })).toBeVisible({ timeout: 30000 });
     await expect(page.locator('#dock')).toContainText('The Spec change is waiting for a content decision.');
+    await expect(page.getByRole('link', { name: 'Open in Spec Editor', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Open Spec conversation', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Open original conversation', exact: true })).toBeVisible();
+    const pendingLink = page.getByRole('link', { name: 'Review pending changes', exact: true });
+    const proposalDock = page.locator('#proposals');
+    await expect(pendingLink).toBeVisible();
+    await expect(proposalDock.locator('.s2g-review:visible')).toHaveCount(0);
+    await page.evaluate(() => window.renderReview(null));
+    await expect(page.locator('#review [data-s2g-inline-proposal]')).toHaveCount(0);
+    await pendingLink.click();
+    const fallback = page.getByRole('dialog', { name: 'Pending changes' });
+    await expect(fallback).toBeVisible();
+    await fallback.getByRole('button', { name: 'Close review' }).click();
+    await expect(pendingLink).toBeFocused();
+
+    assert.ok(await page.evaluate(() => window.renderStoredReview()));
+    const inline = page.locator('#review [data-s2g-inline-proposal]').first();
+    await expect(inline.getByRole('status').first()).toBeVisible();
+    await expect(inline.locator('details')).not.toHaveAttribute('open');
+    await pendingLink.click();
+    await expect(inline.locator('details')).toHaveAttribute('open', '');
+    await expect(inline.locator('summary')).toBeFocused();
+    const changes = inline.getByRole('region', { name: 'Proposed changes' });
+    await expect(changes).toContainText('Ports › a');
+    await expect(changes).toContainText('7:0');
+    await expect(changes).toContainText('SystemVerilog');
+    await expect(changes).not.toContainText(/schema path|circuit document|renderer id/i);
+
+    await inline.getByText('Hide changes', { exact: true }).click();
+    await expect(inline.locator('details')).not.toHaveAttribute('open');
+    await expect(inline.getByRole('status').first()).toBeVisible();
+
+    await page.getByRole('button', { name: 'Open original conversation', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Open Spec conversation', exact: true })).toBeVisible();
     const editorUrl = await page.getByRole('link', { name: 'Review in Spec Editor' }).getAttribute('href');
     await browser.close(); browser = undefined;
     const pending = runtime.ctx.flows.get(waiting.id, { kind: 'host', sessionId: source.id });

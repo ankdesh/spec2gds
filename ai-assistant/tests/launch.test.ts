@@ -171,6 +171,19 @@ test("execution controls stay human-owned and are surfaced in the conversation d
   assert.match(client, /execution\/actions/);
 });
 
+test("Bedrock keeps Claude Sonnet selectable when a different model is the default", () => {
+  const patch = readFileSync(resolve(root, "profile/cordis.patch.yml"), "utf8");
+  const expression = /amazon-bedrock:\n[\s\S]*?models: !!js >-\n((?: {10}[^\n]+\n)+)/.exec(patch)?.[1];
+  assert.ok(expression);
+  const models = (env: Record<string, string>) =>
+    JSON.parse(JSON.stringify(vm.runInNewContext(expression, { process: { env } })));
+  const sonnet = { id: "us.anthropic.claude-sonnet-4-6", name: "Claude Sonnet 4.6" };
+  assert.deepEqual(models({}), [sonnet]);
+  assert.deepEqual(models({ BEDROCK_MODEL: "qwen.qwen3-coder-next" }), [
+    { id: "qwen.qwen3-coder-next" }, sonnet,
+  ]);
+});
+
 test("product policy bounds model steps and output tokens", () => {
   const source = readFileSync(resolve(root, "src/index.ts"), "utf8");
   const patch = readFileSync(resolve(root, "profile/cordis.patch.yml"), "utf8");
@@ -197,7 +210,7 @@ test("the default is Bedrock and the OpenAI route retains Luna capabilities", ()
     ASSISTANT_MODEL_PROVIDER: "amazon-bedrock", OPENAI_BASE_URL: "http://localhost:8010",
   }), ["amazon-bedrock", "us.anthropic.claude-sonnet-4-6"]);
   assert.deepEqual(resolveSelection({ ASSISTANT_MODEL_PROVIDER: "openai", OPENAI_MODEL: "gpt-5.6-luna" }), ["openai", "gpt-5.6-luna"]);
-  const expression = patch.match(/^        models: !!js >-\n((?:          .+\n)+)/m)?.[1];
+  const expression = /^      openai:\n(?:        [^\n]*\n)*?        models: !!js >-\n((?:          [^\n]+\n)+)/m.exec(patch)?.[1];
   assert.ok(expression);
   const models = (env: Record<string, string>) => JSON.parse(JSON.stringify(vm.runInNewContext(expression, { process: { env } })));
   assert.deepEqual(models({}), [{ id: "gpt-4o-mini" }, { id: "gpt-5.6-luna" }]);

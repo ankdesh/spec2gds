@@ -488,3 +488,30 @@ def test_shared_circuit_interface_requires_approval_before_atomic_save(client, t
     assert saved["accepted"], saved["diagnostics"]
     assert saved["document"]["design"]["nets"] == candidate["design"]["nets"]
     assert path.read_bytes() != source
+
+
+def test_assistant_can_create_design_with_parameterized_boundary_ports():
+    from spec2gds.spec.spec_format.assistant import preview_assistant_proposal
+    from spec2gds.spec.spec_format.design_interfaces import resolve_ports
+
+    revision = SpecRevision.from_package(SpecPackage.create("parameterized_design"))
+    proposal = SpecChangeProposal(
+        proposal_id="create_parameterized_design", document_id=revision.document_id,
+        scope="document", base_source_revision_hash=revision.source_revision_hash,
+        title="Create Design", summary="Add a parameterized boundary", rationale="Keep the declared default.",
+        operations=[{
+            "operation_id": "create_top", "type": "create_entity", "kind": "design", "name": "top",
+            "design_interface": {
+                "parameters": [{"name": "WIDTH", "value": "32", "rtl_type": "int unsigned"}],
+                "ports": [{"name": "data", "direction": "in", "range": "WIDTH-1:0"}],
+            },
+        }],
+    )
+    preview = preview_assistant_proposal(revision, proposal)
+    assert preview["status"] == "valid", preview["diagnostics"]
+    design = preview["_revision"].entry_designs()[0]
+    assert design.parameters[0].name == "WIDTH"
+    assert design.parameters[0].value == "32"
+    assert design.ports[0].range == "WIDTH-1:0"
+    assert resolve_ports(design)["data"]["width"] == 32
+    assert not revision.designs

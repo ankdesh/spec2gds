@@ -67,11 +67,11 @@ test("published flow definitions pass the real Harness schema and instruction lo
     const definition = parseFlowYaml(readFileSync(join(root, file), "utf8"), file, 1_000_000,
       instruction => readFileSync(join(root, instruction), "utf8"));
     const updated: Record<string, string> = {
-      "architecture.yaml": "3.0.2",
-      "add_component.yaml": "3.0.3",
-      "component_content.yaml": "3.0.1",
-      "create_spec_with_component.yaml": "3.0.3",
-      "edit_spec.yaml": "3.0.7",
+      "architecture.yaml": "3.0.3",
+      "add_component.yaml": "3.0.4",
+      "component_content.yaml": "3.0.2",
+      "create_spec_with_component.yaml": "3.0.4",
+      "edit_spec.yaml": "3.0.8",
     };
     assert.equal(definition.version, updated[file] ?? "3.0.0");
   }

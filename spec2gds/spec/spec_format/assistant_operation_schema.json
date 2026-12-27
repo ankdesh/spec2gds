@@ -63,6 +63,69 @@
             "additionalProperties": false
           }
         },
+        "design_interface": {
+          "type": "object",
+          "description": "For kind design only. Define the standalone Design parameters and boundary wire ports together at creation. Keep expressions such as WIDTH-1:0 in port ranges and supply parameter defaults as strings.",
+          "properties": {
+            "parameters": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "value": {
+                    "type": "string"
+                  },
+                  "rtl_type": {
+                    "type": "string"
+                  },
+                  "description": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "value"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "ports": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "direction": {
+                    "type": "string",
+                    "enum": [
+                      "in",
+                      "out",
+                      "inout"
+                    ]
+                  },
+                  "range": {
+                    "type": "string",
+                    "description": "Packed bounds such as WIDTH-1:0. Omit for a scalar."
+                  },
+                  "description": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "direction"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "additionalProperties": false
+        },
         "ports": {
           "type": "array",
           "items": {

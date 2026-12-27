@@ -355,7 +355,9 @@
         # the installed pi-ai catalog, so declare the regional Bedrock endpoint;
         # llm-pi-ai already infers the bedrock-converse-stream route API.
         baseURL: !!js "`https://bedrock-runtime.${process.env.BEDROCK_REGION || 'us-east-1'}.amazonaws.com`"
-        models: !!js "[{ id: process.env.BEDROCK_MODEL || 'us.anthropic.claude-sonnet-4-6' }]"
+        models: !!js >-
+          Array.from(new Set([process.env.BEDROCK_MODEL || 'us.anthropic.claude-sonnet-4-6', 'us.anthropic.claude-sonnet-4-6']),
+          id => id === 'us.anthropic.claude-sonnet-4-6' ? { id, name: 'Claude Sonnet 4.6' } : { id })
       openai:
         apiKeyEnv: OPENAI_API_KEY
         # GPT-6 Luna tool calls need Responses with reasoning enabled. Keep the

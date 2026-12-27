@@ -36,7 +36,7 @@ from spec2gds.spec.spec_format.ir import (
     PortEndpointIR,
     SpecRevision,
 )
-from spec2gds.spec.spec_format.models import EntityRef, NarrativeBlock
+from spec2gds.spec.spec_format.models import EntityRef, NarrativeBlock, new_entity_id
 from spec2gds.spec.spec_format.naming import reference_name, select_entity
 from spec2gds.spec.spec_format.source_edits import (
     set_entity_metadata,
@@ -54,6 +54,7 @@ from spec2gds.spec.spec_format.transactions import (
     ReorderConnections,
     ReorderInstances,
     ReorderNarrativeBlocks,
+    SetDesignInterface,
     SetDocumentTitle,
     SetInternalDesign,
     SetNarrativeLinks,
@@ -439,11 +440,18 @@ def _compile_assistant_operations(
                 raise ValueError(
                     "Design instances must use an existing or proposed component VLNV."
                 )
+            interface = _mapping(raw, "design_interface") if "design_interface" in raw else None
+            entity_id = str(raw.get("entity_id", ""))
+            if interface is not None:
+                if entity_kind != "design":
+                    raise ValueError("design_interface is supported only for Designs.")
+                _reject_unknown_keys(interface, {"ports", "parameters"}, "design_interface")
+                entity_id = entity_id or new_entity_id("design")
             deferred.append(
                 CreateHardware(
                     typing.cast(typing.Any, entity_kind),
                     str(raw.get("name", "")),
-                    str(raw.get("entity_id", "")),
+                    entity_id,
                     instances,
                     tuple(_initial_component_port(item) for item in ports_value),
                     _optional_string(raw.get("systemverilog")),
@@ -451,6 +459,15 @@ def _compile_assistant_operations(
                     vlnv=_optional_string(raw.get("vlnv")),
                 )
             )
+            if interface is not None:
+                from .design_interfaces import DesignInterfaceV1
+                design = EntityRef(document_id=revision.document_id, entity_kind="design", entity_id=entity_id)
+                declaration = DesignInterfaceV1(design=design, **interface)
+                deferred.append(SetDesignInterface(
+                    design,
+                    tuple(port.model_dump() for port in declaration.ports),
+                    tuple(parameter.model_dump() for parameter in declaration.parameters),
+                ))
         elif operation_type == "set_document_title":
             deferred.append(SetDocumentTitle(str(raw["title"])))
         elif operation_type == "set_entity_metadata":
@@ -553,7 +570,7 @@ def _compile_assistant_operations(
 def _allowed_keys(kind: str) -> set[str]:
     common = {"type", "operation_id"}
     shapes = {
-        "create_entity": {"kind", "name", "entity_id", "instances", "ports", "systemverilog", "entry_design", "vlnv"},
+        "create_entity": {"kind", "name", "entity_id", "instances", "ports", "systemverilog", "entry_design", "vlnv", "design_interface"},
         "set_entity_metadata": {"entity", "display_name", "short_description", "description"},
         "set_document_title": {"title"},
         "upsert_parameter": {"entity", "parameter"},

@@ -61,7 +61,7 @@ test('unavailable previews differ from valid no-change previews, and missing sid
   assert.equal(partial.groups[0]?.changes[0]?.beforeAvailable, false);assert.equal(partial.groups[0]?.changes[0]?.afterAvailable, true);
 });
 
-test('new Component code is shown separately and duplicate placement labels retain both values', () => {
+test('new Component code is separate and placement keeps only the changed Instance with its distinct name', () => {
   const result = presentationFor(review({ preview: { diff: [{ label: 'Adder', change: 'added', before: null,
     after: { title: 'Adder', content_sections: [{ section_id: 'sv', section_type: 'sv', title: 'SystemVerilog', payload: { content: 'assign sum = a + b;' } }] } }] } }));
   const changes = result.groups.flatMap(group => group.changes);
@@ -69,7 +69,7 @@ test('new Component code is shown separately and duplicate placement labels reta
   const document = { components: [], design: { instances: [{ id: 'a', label: 'Adder' }, { id: 'b', label: 'Adder' }, { id: 'c', label: 'Adder (2)' }] }, layout: { instances: { a: { x: 1 }, b: { x: 2 }, c: { x: 3 } } } };
   const after = structuredClone(document);after.layout.instances.b.x = 9;
   const circuit = presentationFor(review({ domain: 'circuit', preview: { base_document: document, candidate: after, diff: { changed: [{ kind: 'layout', id: 'layout' }] } } }));
-  assert.deepEqual(circuit.groups[0]?.changes[0]?.after, { Adder: { X: 1 }, 'Adder (2)': { X: 9 }, 'Adder (2) (2)': { X: 3 } });
+  assert.deepEqual(circuit.groups[0]?.changes[0]?.after, { 'Adder (2)': { X: 9 } });
 });
 
 test('whole keyed Sections and ports use content names instead of storage path suffixes', () => {
@@ -143,4 +143,53 @@ test('a new Circuit boundary port shows its net, slice and instance terminal', (
   assert.deepEqual(result.groups[0]?.changes[0]?.after, {
     Label: 'in_a', Width: 64, Connections: [{ Net: 'Low bus', Endpoints: ['in_a[31:0]', 'u_low › a'] }],
   });
+});
+
+
+test('Spec comparisons use editor rows and avoid expanding derived topology data', () => {
+  const cell = (value: string, display_text = "") => ({ value, display_text, schema_path: "source/private/path" });
+  const result = presentationFor(review({ preview: { status: 'valid', diff: [], current_sections: [],
+    candidate_sections: [{
+      section_id: 'design_storage_id', title: 'Overflow detector', entity_ref: { entity_kind: 'design' },
+      facts: [{ label: 'VLNV', value: 'private:vlnv' }, { label: 'Description', value: 'Detect arithmetic overflow.' }],
+      narrative: [{ block_id: 'view', type: 'live_view', text: 'Circuit topology',
+        options: { circuit_document: { label: 'derived topology internals' } } }],
+      tables: [{
+        table_id: 'boundary', kind: 'design_ports', title: 'Ports',
+        columns: [{ key: 'name', label: 'ID' }, { key: 'range', label: 'Range' }],
+        rows: [{ row_id: 'terminal_id', cells: {
+          name: cell('result'), range: cell('WIDTH-1:0'), hidden_field: cell('transport-only detail'),
+        } }],
+      }, {
+        table_id: 'instances', kind: 'design_instances', title: 'Component instances',
+        columns: [{ key: 'name', label: 'Instance' }, { key: 'component', label: 'Component' }],
+        rows: [{ row_id: 'instance_id', cells: { name: cell('u_detect'), component: cell('private:vlnv', 'Detector') } }],
+      }],
+      content_sections: [{ section_id: 'sv', section_type: 'sv', title: 'SystemVerilog', payload: { content: '// RTL' } }],
+    }],
+  } }));
+  const changes = result.groups.flatMap(group => group.changes);
+  assert.deepEqual(changes.find(change => change.label.endsWith('Ports › result'))?.after, { ID: 'result', Range: 'WIDTH-1:0' });
+  assert.deepEqual(changes.find(change => change.label.endsWith('Component instances › u_detect'))?.after, { Instance: 'u_detect', Component: 'Detector' });
+  assert.equal(changes.find(change => change.kind === 'code')?.after, '// RTL');
+  assert.equal(changes.find(change => change.label.endsWith('Description'))?.after, 'Detect arithmetic overflow.');
+  assert.doesNotMatch(JSON.stringify(result), /private|transport-only|derived topology|design_storage_id/);
+});
+
+test('Circuit comparisons keep hardware fields and summarize route changes', () => {
+  const base = { components: [] as Array<Record<string, unknown>>, design: { nets: [{ id: 'n0', label: 'Result net' }] },
+    layout: { net_routes: { n0: { vertices: [{ id: 'v0', point: { x: 20, y: 30 } }] } } } };
+  const candidate = structuredClone(base);
+  candidate.layout.net_routes.n0.vertices[0]!.point.x = 90;
+  candidate.components.push({
+    id: 'private-id', label: 'Detector', origin: 'provider', editable: false,
+    appearance: { renderer_key: 'private-renderer' }, terminals: [{ id: 'port-id', label: 'Result', width: 8, direction: 'output', category: 'port' }],
+  });
+  const result = presentationFor(review({ domain: 'circuit', preview: { base_document: base, candidate, diff: {
+    added: [{ kind: 'component', id: 'private-id' }], changed: [{ kind: 'layout', id: 'design' }],
+  } } }));
+  const changes = result.groups.flatMap(group => group.changes);
+  assert.deepEqual((changes[0]?.after as Record<string, unknown>).Terminals, [{ Label: 'Result', Direction: 'output', Width: 8 }]);
+  assert.deepEqual(changes[1]?.after, ['Result net']);
+  assert.doesNotMatch(JSON.stringify(result), /private|provider|Vertices|Category|renderer/i);
 });

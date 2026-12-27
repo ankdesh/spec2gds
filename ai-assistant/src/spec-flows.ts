@@ -170,6 +170,7 @@ export class SpecFlows {
     const creation = this.options.creations.get(destination.output.request_id);
     if (!creation.sourceRevisionHash || !creation.serviceDocumentKey) return undefined;
     return { path: creation.destination, conversation_id: creation.destinationSessionId,
+      original_conversation_id: creation.sourceSessionId,
       binding_confirmed: creation.status === "bound" && this.options.state.getBinding(creation.destinationSessionId)?.status === "active",
       content_required: flow.definition.id !== "spec2gds.create_empty_spec",
       editor_url: `${creation.serviceBaseUrl}/editor?owner_document_key=${encodeURIComponent(creation.serviceDocumentKey)}&edit_context_id=${encodeURIComponent(creation.editContextId || "")}` };

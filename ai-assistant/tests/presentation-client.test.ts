@@ -15,10 +15,13 @@ function plugin() {
   });
   definition.factory(() => React).apply({ uiSession: { registerNewSessionHandler() {} }, uiConversation: { events: { register(value: any) { tracker = value; } } },
     slots: { inject: (_name: string, register: any) => register(), register: (options: any, component: any) => slots.set(`${options.name}:${options.key || options.id || ''}`, { options, component }) } });
-  const render = (node: any): any => {
+  const render = (node: any, openReview = false): any => {
     if (!node || typeof node !== 'object') return node;
-    if (typeof node.type === 'function') return render(node.type(node.props));
-    return { ...node, children: node.children.map(render) };
+    if (typeof node.type === 'function') {
+      const props = openReview && node.type.name === 'ReviewCard' ? { ...node.props, initiallyExpanded: true } : node.props;
+      return render(node.type(props), openReview);
+    }
+    return { ...node, children: node.children.map((child: any) => render(child, openReview)) };
   };
   return { slots, tracker, render };
 }
@@ -28,7 +31,7 @@ const content = (tree: any): string => tree === null || tree === undefined || ty
 function reviewTree(fixture: ReturnType<typeof plugin>, change: any) {
   const tail = fixture.slots.get('conversation.chat.turnTail:spec2gds-proposal-review');
   return fixture.render(tail.component({ matched: { review: { proposalId: 'proposal', state: 'ready', domain: 'spec', artifact: { title: 'Adder' },
-    presentation: { previewAvailable: true, summary: 'Update the adder.', groups: [{ label: 'Adder', changes: [change] }] } } } }));
+    presentation: { previewAvailable: true, summary: 'Update the adder.', groups: [{ label: 'Adder', changes: [change] }] } } } }), true);
 }
 
 test('product slots suppress prompt/context rows and replace raw product tool payloads', () => {
@@ -55,7 +58,7 @@ test('paired text rows preserve every source line and align added/deleted lines'
   const source = (side: any[]) => side.filter(line => content(line.children[0])).map(line => content(line.children[1])).join('\n');
   assert.equal(source(left), 'first\nsecond\nremoved\nlast');assert.equal(source(right), 'first\ninserted\nsecond\nlast');
   assert.ok(lines.some(line => line.props.className.includes('s2g-line--after')));assert.ok(lines.some(line => line.props.className.includes('s2g-line--before')));
-  assert.equal(nodes(tree, node => node.type === 'details').length, 0);assert.equal(nodes(tree, node => node.type === 'pre').length, 0);
+  assert.equal(nodes(tree, node => node.type === 'details').length, 1);assert.equal(nodes(tree, node => node.type === 'pre').length, 0);
 });
 
 test('nested unknown values, false, zero, and removals render readable before/after values', () => {
@@ -117,7 +120,7 @@ test('circuit comparison distinguishes an empty Circuit from a missing snapshot'
       base_document: { components: [], design: { instances: [], boundary_terminals: [], nets: [] } },
       diff: { added: [{ kind: 'component', id: 'adder' }], removed: [], changed: [], connections_changed: [] },
     },
-  } } }));
+  } } }), true);
   assert.match(content(tree), /Before · No circuit elements/);
   assert.match(content(tree), /After · Schematic unavailable/);
   assert.match(content(tree), /1 added/);

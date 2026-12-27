@@ -35,6 +35,10 @@ window.__ModuleLoader__.load({ id: "@spec2gds/harness-web", factory: (require) =
     .s2g-source-chip__action:disabled{opacity:.6;cursor:wait}
     .s2g-source-chip__error{flex:none;color:#b42318;font-size:11px}
     .s2g-review{margin:6px 0;padding:12px;border:1px solid color-mix(in srgb,#176b5b 28%,transparent);border-radius:10px;background:color-mix(in srgb,#176b5b 5%,transparent);font:13px/1.45 system-ui}
+    .s2g-review-details>summary{width:fit-content;margin-top:8px;cursor:pointer}
+    .s2g-review-details[open]>summary .s2g-show-details,.s2g-review-details:not([open])>summary .s2g-hide-details{display:none}
+    .s2g-proposal-approval-dock{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;padding-block:4px}
+    .s2g-proposal-approval-dock .s2g-state{margin-inline-start:8px}
     .s2g-review header{display:flex;justify-content:space-between;gap:12px}.s2g-review h4{margin:0;font-size:14px}.s2g-state{text-transform:uppercase;font-size:10px;letter-spacing:.08em;color:#176b5b}
     .s2g-review details{margin-top:8px}.s2g-review pre{overflow:auto;max-height:260px;padding:8px;border-radius:7px;background:color-mix(in srgb,currentColor 5%,transparent);font-size:11px}
     .s2g-summary{margin:9px 0}.s2g-summary ul{margin:5px 0;padding-left:20px}.s2g-summary code{font-size:11px}
@@ -383,7 +387,7 @@ window.__ModuleLoader__.load({ id: "@spec2gds/harness-web", factory: (require) =
     return message.replace(/sha256:[\w.-]+/g, "the saved revision");
   }
   function formatReviewField(value, field) {
-    if (/\b(width|range)\b/i.test(field)) {
+    if (field !== "Canvas width" && /\b(width|range)\b/i.test(field)) {
       if (/^\[?(\d+):(\d+)\]?$/.test(String(value))) return String(value).replace(/^\[|\]$/g, "");
       if (typeof value === "number") return String(value) + (value === 1 ? " bit" : " bits");
     }
@@ -561,7 +565,14 @@ window.__ModuleLoader__.load({ id: "@spec2gds/harness-web", factory: (require) =
       error ? h("button", { onClick: () => setAttempt(value => value + 1) }, "Retry review lookup") : null);
   }
 
-  function ReviewCard({ review: initial }) {
+  function proposalStatus(review) {
+    const presentation = record(review.presentation);
+    if (review.error) return "Changes need attention";
+    return review.state === "applied" ? presentation.saved ? "Saved" : "Confirming save" : ({ previewing: "Checking", ready: "Checked", applying: "Saving", sent: "Awaiting review", stale: "Source changed", reconcile: "Needs review" })[review.state] || label(review.state);
+  }
+
+  function ReviewCard({ review: initial, initiallyExpanded = false, inDialog = false }) {
+    const [expanded, setExpanded] = React.useState(initiallyExpanded);
     const [sourceReadOnly, setSourceReadOnly] = React.useState(false);
     React.useEffect(() => { const listener = event => { if (event.detail.sessionId === initial.sessionId) setSourceReadOnly(event.detail.mode === "read_only"); }; window.addEventListener("spec2gds-edit-access", listener); return () => window.removeEventListener("spec2gds-edit-access", listener); }, [initial.sessionId]);
     const [review, setReview] = React.useState(initial);
@@ -582,9 +593,15 @@ window.__ModuleLoader__.load({ id: "@spec2gds/harness-web", factory: (require) =
       catch (caught) { setError(readableError(caught)); }
       finally { setBusy(false); }
     }
-    const stateLabel = review.state === "applied" ? presentation.saved ? "Saved" : "Confirming save" : ({ previewing: "Checking", ready: "Checked", applying: "Saving", sent: "Awaiting review", stale: "Source changed", reconcile: "Needs review" })[review.state] || label(review.state);
-    return h("article", { className: "s2g-review" },
-      h("header", null, h("h4", null, `${review.reviewNumber ? `Review ${review.reviewNumber} · ` : ""}${artifact.title || "Design proposal"}`), h("span", { className: "s2g-state", role: "status" }, stateLabel)),
+    return h("article", {
+      className: "s2g-review",
+      "data-s2g-inline-proposal": inDialog ? undefined : review.proposalId,
+      "data-s2g-review-conversation": inDialog ? undefined : review.sessionId,
+    },
+      h("header", null, h("h4", null, `${review.reviewNumber ? `Review ${review.reviewNumber} · ` : ""}${artifact.title || "Design proposal"}`), h("span", { className: "s2g-state", role: "status" }, proposalStatus(review))),
+      h("details", { className: "s2g-review-details", open: expanded, onToggle: event => setExpanded(event.currentTarget.open) },
+        h("summary", null, h("span", { className: "s2g-show-details" }, "Show changes"), h("span", { className: "s2g-hide-details" }, "Hide changes")),
+        expanded ? h(React.Fragment, null,
       presentation.saved ? h("small", null, record(review.serviceResult).application_mode === "automatic" ? "Changes saved automatically" : "Changes saved") : null,
       h("section", { className: "s2g-summary" },
         h("p", null, presentation.summary || artifact.summary || "Proposal summary unavailable."),
@@ -598,7 +615,7 @@ window.__ModuleLoader__.load({ id: "@spec2gds/harness-web", factory: (require) =
       review.domain === "circuit" ? h(CircuitDiff, { key: review.proposalId, preview: review.preview }) : null,
       h(ProposalComparison, { review, onRetry: busy ? undefined : refreshPreview }),
       actionable ? h("div", { className: "s2g-actions" }, h("button", { disabled: busy, onClick: () => act("discard") }, "Discard"), ["ready", "reconcile"].includes(review.state) ? h("button", { className: "primary", disabled: busy || sourceReadOnly, onClick: () => act(review.domain === "spec" ? "apply" : "send") }, review.state === "reconcile" ? "Reconcile" : review.domain === "spec" ? "Save to Spec" : "Send to Circuit Designer") : null) : null,
-      error ? h("p", { className: "s2g-error" }, error) : null);
+      error ? h("p", { className: "s2g-error" }, error) : null) : null));
   }
 
   function ProposalErrorCard({ error }) {
@@ -1163,7 +1180,11 @@ window.__ModuleLoader__.load({ id: "@spec2gds/harness-web", factory: (require) =
           catch (caught) { setError(readableError(caught)); }
           finally { setBusy(false); setRefresh(value => value + 1); }
         } }, "Revise architecture")) : null,
-      destination && destination !== sessionId && dock ? h("button", { type: "button", onClick: () => openNativeSession(destination) }, "Open Spec conversation") : null,
+      dock && creation ? h("div", { className: "s2g-actions", "aria-label": "Created Spec" },
+        creation.editor_url ? h("a", { href: creation.editor_url, target: "_blank", rel: "noopener noreferrer" }, "Open in Spec Editor") : null,
+        destination && destination !== sessionId ? h("button", { type: "button", onClick: () => openNativeSession(destination) }, "Open Spec conversation") : null,
+        creation.original_conversation_id && creation.original_conversation_id !== sessionId
+          ? h("button", { type: "button", onClick: () => openNativeSession(creation.original_conversation_id) }, "Open original conversation") : null) : null,
       dock && current.status === "failed" ? h("p", { role: "alert" }, readableError(current.error,
         "The flow did not finish. Review the changes and the available recovery actions.")) : null,
       error ? h("p", { role: "alert" }, error) : null);
@@ -1174,6 +1195,34 @@ window.__ModuleLoader__.load({ id: "@spec2gds/harness-web", factory: (require) =
   function ProposalApprovalDock({ sessionId }) {
     const [reviews, setReviews] = React.useState([]);
     const [error, setError] = React.useState("");
+    const [fallbackId, setFallbackId] = React.useState(null);
+    const fallback = reviews.find(review => review.proposalId === fallbackId);
+    const dialog = React.useRef(null);
+    const trigger = React.useRef(null);
+    const dialogId = React.useId();
+    React.useEffect(() => {
+      if (fallbackId && dialog.current && !dialog.current.open) dialog.current.showModal();
+      if (fallbackId && !fallback) {
+        setFallbackId(null);
+        trigger.current?.focus();
+      }
+    }, [fallbackId, Boolean(fallback)]);
+    function openReview(event, review) {
+      event.preventDefault();
+      const inline = [...document.querySelectorAll("[data-s2g-inline-proposal]")].find(element =>
+        element.dataset.s2gInlineProposal === review.proposalId
+        && element.dataset.s2gReviewConversation === review.sessionId
+        && element.getClientRects().length);
+      const details = inline?.querySelector(".s2g-review-details");
+      if (details) {
+        details.open = true;
+        inline.scrollIntoView({ block: "start" });
+        details.querySelector("summary")?.focus({ preventScroll: true });
+        return;
+      }
+      trigger.current = event.currentTarget;
+      setFallbackId(review.proposalId);
+    }
     React.useEffect(() => {
       if (!sessionId) { setReviews([]); return; }
       let mounted = true, loading = false;
@@ -1194,7 +1243,14 @@ window.__ModuleLoader__.load({ id: "@spec2gds/harness-web", factory: (require) =
       return () => { mounted = false; clearInterval(timer); };
     }, [sessionId]);
     if (reviews.length) return h("section", { className: "s2g-proposal-approval-dock", "aria-label": "Proposal reviews" },
-      reviews.map(review => h(ReviewCard, { key: review.proposalId, review })));
+      reviews.map(review => h("div", { key: review.proposalId },
+        h("a", { href: `#${dialogId}`, onClick: event => openReview(event, review) },
+          reviews.length > 1 ? `Review pending changes · ${record(review.artifact).title || review.reviewNumber || "Design proposal"}` : "Review pending changes"),
+        h("span", { className: "s2g-state" }, proposalStatus(review)))),
+      fallback ? h("dialog", { id: dialogId, ref: dialog, className: "s2g-circuit-dialog", "aria-label": "Pending changes",
+        onClose: () => { setFallbackId(null); trigger.current?.focus(); } },
+        h("form", { method: "dialog" }, h("button", { type: "submit" }, "Close review")),
+        h(ReviewCard, { key: fallback.proposalId, review: fallback, initiallyExpanded: true, inDialog: true })) : null);
     return error ? h("p", { role: "alert" }, error) : null;
   }
 
