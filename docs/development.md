@@ -70,8 +70,7 @@ the public host for browser URLs and matching loopback addresses for probes and
 proxies. The Assistant requires a concrete bind address. When configured with
 a wildcard, the combined launcher detects its LAN address and uses that address
 for the bind, readiness check, and status. The launcher uses
-`/readyz/launcher`, which reports only the readiness state. Browser sessions
-and detailed diagnostics require Assistant authentication. Browser URLs use
+`/readyz/launcher`, which reports only the readiness state. Browser URLs use
 the public host. Use `--host` to choose the LAN interface and `--public-host` to choose
 the address advertised for wildcard-configured services. `auto` selects the
 preferred outbound IPv4 address or the hostname.
@@ -86,7 +85,7 @@ variables. Snapshots resolve relative storage paths before they are saved.
 
 ---
 
-The AI Assistant uses the shared Web identity from the Harness. Open the advertised URL or launch the AI Assistant from Spec Editor or Circuit Designer. Browsers share access when they can reach the AI Assistant and pass its Host and Origin checks.
+The AI Assistant uses the shared Web identity from the Harness. Open the advertised URL or launch the AI Assistant from Spec Editor or Circuit Designer. Browsers share access when they can reach the AI Assistant and pass its Host and Origin checks. Configure credentials for the [selected model provider](ai-assistant-operations.md#configuration-and-limits).
 
 ## 3. Unified Logging System
 

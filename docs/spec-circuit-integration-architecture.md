@@ -103,6 +103,8 @@ The endpoint names make more sense when grouped by caller.
 | Circuit service | Spec API | `POST /circuit-designer/source/commit` | Atomically save and re-project the source |
 | Circuit Designer UI | Circuit service | `POST /documents/{id}/source/reload` | Discard a stale view and request current source |
 | Circuit service | Spec API | `POST /circuit-designer/source/resolve` | Return the current authoritative projection |
+| Circuit Designer UI | Circuit service | `POST /documents/{id}/source/{status,release,takeover}` | Read or change Spec edit access for the source binding |
+| Circuit service | Spec API | `POST /circuit-designer/source/{status,release,takeover}` | Check participants, release this view's participation, or start a new context |
 | Spec Editor UI | Spec API | event stream, `source.changed` | Learn that Circuit Designer saved a new revision |
 
 ## Package and process view
@@ -229,18 +231,24 @@ would lose connectivity.
 
 ```mermaid
 flowchart TD
-    Start[Selected Spec entity] --> Kind{What does it resolve to?}
-    Kind -->|Design| Writable[Writable projection]
-    Kind -->|Component with internal design| Writable
-    Kind -->|Leaf component only| ReadOnly[Read-only preview]
-
-    Writable --> Capabilities[Topology, layout, timing, and allowed boundary edits]
-    ReadOnly --> Preview[Inspect only; no source commit]
+    Start[Selected Component or Design] --> Kind{Saved implementation}
+    Kind -->|Design or internal Design| Circuit[Circuit canvas]
+    Kind -->|FSM| Fsm[FSM editor]
+    Kind -->|Leaf Component| Preview[Interface preview]
+    Preview --> SV[Open or add SystemVerilog]
+    Preview --> New[Create topology or FSM]
 ```
 
-A component with an internal design edits that internal design. A leaf
-component has no internal topology to edit, so Circuit Designer shows a
-read-only preview of the component and its physical ports.
+The interface preview is read-only. Its implementation actions depend on the
+source binding's capabilities and current Spec edit access. Circuit topology,
+FSM, and SystemVerilog drafts use Circuit leases in addition to that Spec
+access. SystemVerilog saves use the bound Component and the saved revision.
+
+The Spec service supplies participant labels and expiry through source status.
+Releasing one participant leaves the others active. A takeover starts a new
+edit context after checking the current context's `expected_context_fence`.
+The old Circuit draft remains in its view with saves blocked. See
+[shared hosting and edit access](spec-editor.md#shared-hosting-and-edit-access).
 
 ### Binding fields across a source change
 

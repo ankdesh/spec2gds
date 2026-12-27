@@ -12,7 +12,12 @@ uv run --package spec-catalog-service spec2gds-catalog-service --service-config 
 
 The HTTP prefix is `/api/spec-catalog/v1`. The standalone browser UI is at the service root. Startup reconstructs the SQLite index from durable package and evidence files. Catalog releases are immutable.
 
-In Spec Editor, open **Components → Options → Import from catalog…**. Search or filter the published releases, select an exact version, and select **Review import**. Resolve conflicts with **Import as a renamed copy**, then select **Import into Spec**. The imported definition is an editable, self-contained local copy. Its published parameter defaults remain in place. Add instances through a Design's Options menu.
+In the catalog browser, select a Functional Component, then a uArch
+Implementation and Release. Use **Tools → Open Spec Catalog** to open the
+browser from Circuit Designer. To import from Spec Editor, see the
+[catalog import instructions](../docs/spec-editor.md#content-actions-and-catalog-import).
+An imported Component is an editable local copy with the published defaults.
+Use the Design's Options menu to place an Instance.
 
 The Component's **Catalog origin** details identify its source release. Published evidence and verification of the current Spec are separate records. **Options → Generate RTL** verifies the saved target before it starts the Activity. **Options → Verify Component** and **Verify Design** also remain available.
 
@@ -20,7 +25,8 @@ Composite catalog Components use their assigned internal Designs. These Designs
 are not entry Designs. The Component remains the catalog root and the source of
 its boundary ports and parameters. Each child instance declares its parameter
 mappings explicitly; equal parameter names do not forward values automatically.
-Retained reference SV is excluded from implementation and hardware lint.
+An imported **Reference SystemVerilog** Narrative subsection records former
+code. RTL generation and lint use the active implementation.
 
 ## Layout and commands
 

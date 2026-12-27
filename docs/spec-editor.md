@@ -29,6 +29,14 @@ Spec Editor provides a structured engineering interface for hardware specificati
 - Use **Add structured port** in the Ports options to select a type and bind each formal parameter to a local or Spec-wide expression. Select **Resolve member ranges** to check a draft. Use **Edit Design interface** for a standalone Design. For a Component with an internal Design, use the boundary controls in Circuit Designer.
 - The first release supports packed input and output structs. Existing transactional ports remain read-only. Open an existing empty struct and assign a type to add its members.
 
+### Narrative and Markdown
+
+Use **Options → Edit text…** for a Component or Design introduction. Use
+**Edit overview text…** for Spec-wide notes. To change an existing Narrative
+block, select its inline **Edit** control. The editor accepts Markdown headings,
+lists, tables, inline code, fenced code blocks, links, and emphasis. Select
+**Save to Spec** to apply the draft.
+
 ### Subheadings, interface previews, and port input
 
 Hardware settings, Parameters, Ports, SystemVerilog, and interface-preview titles
@@ -120,9 +128,9 @@ flowchart LR
 - **Circuit Designer Menu**:
   - Lists launchable entry designs, sub-designs, and leaf components.
   - Selecting an item opens the projected topology in Circuit Designer.
-  - Leaf components open as read-only instance previews.
-  - Composite designs open as editable, source-bound circuits.
-  - Composite Components open their Circuit topology.
+  - A Component with an internal Design or FSM opens that implementation.
+  - A leaf Component opens its interface preview. From there, open its SystemVerilog section or use the available implementation actions.
+  - Designs open as source-bound Circuits. Edit access controls which actions are available.
   - With no circuit sources, the menu shows **No circuit sources** as a disabled item.
 
 ### Circuit Previews and Preservation
@@ -147,14 +155,21 @@ The Component’s Ports table shows the wire ports shared with its internal Desi
 
 To remove an internal Design, select **Delete circuit topology** in the topology Options menu. This removes its assignment and keeps the Component and its ports.
 
-Retained SV is labelled **SystemVerilog reference — excluded from implementation**. It remains readable and editable. Hardware generation and hardware lint exclude it. Editing reference SV or removing its Design assignment does not activate it.
+**Retain SV** moves the former module body to a **Reference SystemVerilog**
+Narrative subsection. It remains editable as Markdown. Hardware generation and
+lint use the active implementation. The current section reader rejects legacy
+SV Sections marked `usage: reference`. The [migration script](../scripts/migrate_reference_sv.py)
+expects `narrative.json`. Packages that use `document/document.json` require a
+fix to that script before conversion.
 
-The alternate Circuit Designer route remains available: open a blank Component, select **Begin editing → Create internal Design**, and use **Save to Spec** for its first save. Its preparation and cancellation leave saved source unchanged.
+In Circuit Designer, open a blank Component and select **Create circuit
+topology**. Use **Save to Spec** to commit the new Design or **Cancel changes**
+to discard it.
 
 In Circuit Designer, double-click a placed Instance to open its implementation.
-For a blank Component, choose **Create circuit topology** or
-**Add SystemVerilog section**. SystemVerilog edits saved from the right panel
-appear in the Component’s SystemVerilog section in Spec Editor.
+For a blank Component, choose **Create circuit topology** or **Add SV**.
+Open the saved SystemVerilog section in Spec Editor to check edits made from
+the Circuit Designer panel.
 
 ### Top-level Design interfaces
 
@@ -255,15 +270,21 @@ binding. It does not copy Activity history, pending proposals, external artifact
 or Assistant history. Existing destinations are never replaced. If an inline
 draft is open, the copy opens separately and the original draft remains in its tab.
 
-Edit participants renew every 30 seconds. Access expires five minutes after the
-last renewal. Spec Editor, linked Circuit Designer views, open Assistant views,
-and queued or running jobs can retain participation. **File → Close Spec** ends the full editing session and releases all its participants.
-Save or cancel an inline draft first. Linked applications retain private drafts,
-but cannot save with the ended access. Running computations may finish; their old
-credentials cannot modify the Spec. Another designer can then acquire editing
-access immediately. A read-only tab closes locally. Closing only the browser tab
-releases that tab’s participant; disconnected participants expire. Old tokens cannot save after expiry. **Resume editing** acquires
-access only if another context does not hold it.
+Spec Editor and Circuit Designer renew edit participation every 30 seconds.
+Access expires five minutes after the last renewal. Linked Circuit Designer views, open Assistant
+views, and queued or running jobs can retain participation. Use **Release
+editing** in the Spec status bar to release this tab's participation. Closing
+only the browser tab also releases its participation. **File → Close Spec**
+ends the full editing context. Save or cancel a Spec Editor draft before closing.
+A read-only tab closes locally.
+
+The read-only notice shows which applications hold access and the remaining
+time. Select **Resume editing** to acquire free access. If the Spec is in use,
+select **Take over editing** and confirm the current participants. Takeover ends
+the previous context immediately. Its private drafts remain in their original
+views. The Spec service rejects saves with the ended access, including writes
+from any jobs still running. Use **Create Copy…** to work
+from a separate copy of the saved revision.
 
 Document HTTP requests must select `service_document_key`; the legacy
 `owner_document_key` alias remains accepted. There is no shared active-file
@@ -282,7 +303,9 @@ the paginated submission history and does not change the saved Spec.
 | `POST /documents/create` | Creates a new file and returns edit access. Stable request IDs recover creation receipts. |
 | `POST /documents/copy` | Takes a source key, expected saved revision, destination, title, and request ID. Retries return the original copy. |
 | `GET /documents/copy-suggestion` | Suggests an available filename and Spec name in the source directory. |
+| `POST /documents/edit-access/status` | Reports edit mode, active participant labels, expiry, and how the caller's context ended when known. |
 | `POST /documents/edit-access/acquire` | Returns edit access, or read-only when another context holds the file. |
+| `POST /documents/edit-access/takeover` | Replaces the active context after matching `expected_context_fence` to the current grant. A changed grant returns HTTP 409. |
 | `POST /documents/edit-access/renew` | Renews a valid participant; expired access returns HTTP 423. |
 | `POST /documents/edit-access/release` | Releases only the specified participant. |
 | `POST /documents/edit-access/end-session` | Ends all participation in the caller’s editing context. Retries cannot revoke a successor context. |
@@ -369,7 +392,14 @@ incomplete.
 
 Use the right-side **Options** menu for saved-content actions. The Overview section provides **Edit overview text…** to author and update specification architecture and overview notes. Collection menus add Components and Designs. Component and Design menus provide Verify, Activities, and Delete. Parameter, port, and instance rows use the same menu pattern. Save, Cancel, input fields, and top toolbar shortcuts remain visible.
 
-Select **Components → Options → Import from catalog…** to open the **Component library**. Search published Components, or expand **Filters** to select a category, implementation, or recorded verification result. Select a Component and version to inspect its interface, defaults, usage, and evidence. On narrow screens, **Back to results** returns to the list without clearing your search. The import action stays in the dialog footer. Select **Review import**, resolve conflicts with **Import as a renamed copy**, then select **Import into Spec**. Import adds an editable local definition. Add instances through a Design's Options menu. Catalog origin records remain separate from verification of the current Spec.
+Select **Components → Options → Import from catalog…** to open the **Component
+library**. Search for a Functional Component and select a uArch Implementation
+and Release. Inspect the interface, defaults, usage, and published evidence.
+Select **Import into Spec**. The Spec service checks the import and adds an
+editable local Component when the check passes. If there is a name conflict,
+select **Import as a renamed copy**, resolve the reported names, and select
+**Import into Spec** again. Place an Instance separately from the Design's
+Options menu. Verification of the local Component uses the current saved Spec.
 
 **Options → Generate RTL** checks the saved revision and runs Verilator verification before starting the Activity. A separate Verify action is available. Source changes and unsaved draft text do not start lint. Generation uses saved source and preserves private drafts. Failed checks show target diagnostics and do not start a job.
 

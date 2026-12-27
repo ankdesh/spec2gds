@@ -57,6 +57,20 @@ Deferred packed struct update for Lessons 02, 06, 07, and 08. Show shared type
 authoring and Spec-wide parameters, whole-port and member wiring, the generated
 SystemVerilog declarations, and reopening saved IP-XACT member connections.
 
+Deferred after the documentation review. Update [environment setup](tutorials/setup.html)
+to use the current Amazon Bedrock default and OpenAI selection. Update
+[Catalog reuse](tutorials/catalog-reuse.html) for the **Import into Spec**
+action and conflict recovery. In [Lesson 01](tutorials/01-first-spec.html),
+review the access notices and show the difference between **Release editing**,
+**Take over editing**, and **File → Close Spec**. Review the Narrative editing
+instructions in [Lesson 03](tutorials/03-hardware-behavior.html) against the
+inline Markdown editor. In [Lesson 06](tutorials/06-connect-save.html) and
+[Circuit Designer hierarchy](tutorials/circuit-hierarchy.html), review layout
+presets, port placement, Instance pinning, and **Verify** in the SystemVerilog
+panel. Update the [Circuit proposal exercise](tutorials/assistant-circuit.html)
+to show **Expand schematic** and the Before and After views. Review the related
+captures and recordings when the affected lessons are updated.
+
 ## Sources and lesson structure
 
 Deferred update for Lessons 05–08 and the Circuit Designer hierarchy lesson.

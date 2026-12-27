@@ -307,7 +307,7 @@ Spec Editor controls the content decision under restricted policy.
 
 **AS-13 — Content-save policy and UI.** Discover the service's approval policy;
 do not infer it from prompts or browser controls. Spec defaults to `automatic`.
-`--require-human-approval` selects `review`. Never default to automatic when policy
+`--require-designer-approval` selects `review`. Never default to automatic when policy
 retrieval fails.
 
 | Change | Automatic service | Restricted service |
@@ -656,7 +656,9 @@ No model tool deletes a Spec.
 <a id="as-26"></a>
 
 **AS-26 — Circuit handoff and save.** Circuit proposal preview checks logical
-Circuit rules. The Assistant's explicit **Send to Circuit Designer** action records
+Circuit rules. The review renders the service's Before and After snapshots with
+the shared Circuit schematic layout and shows the change counts. The Assistant's
+explicit **Send to Circuit Designer** action records
 `sent` only after service receipt. Independent Circuit acceptance keeps its service
 behavior. For a source-bound Circuit, **Accept** takes an edit lease and stages a
 private draft; it does not save the specification.

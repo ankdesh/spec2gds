@@ -1,8 +1,8 @@
 # Circuit Designer web client
 
-This React client edits independent circuit documents through the versioned
-Circuit Designer REST service. It starts with an empty document; no example
-gallery or bundled circuit corpus is part of the product.
+This React client edits independent Circuits and projections of saved Specs
+through the versioned Circuit service. Open Circuit Designer directly to start
+with an empty Circuit, or launch it from Spec Editor to open a source binding.
 
 ## Run
 
@@ -32,27 +32,27 @@ flowchart LR
     Save -->|"Cancel"| Session
 ```
 
-The service owns live revisions and leases, but not durable storage. Save
-downloads a new canonical file and never overwrites the input file. Eligible
-designs opened from the Spec Editor are writable source bindings; **Save to
-Specification** updates the authoritative IP-XACT topology and semantic layout
-annotation. Leaf-component previews remain read-only.
+The Circuit service manages live revisions and leases. **Save circuit** commits
+an independent draft and downloads a new `.circuit.json` file. **Save to Spec**
+commits a source-bound draft to the `.spec` file when the designer has both a
+Circuit lease and Spec edit access. For a leaf Component, the interface preview
+provides actions to open or create its implementation.
 SVG and PNG downloads use the currently visible effective canvas layout; PNG
 is rasterized from the same SVG representation so their geometry and styling
 remain aligned.
 
 ## Menus and canvas interactions
 
-The desktop menubar contains File, Edit, Components, Selection, Connect, Route,
-Timing, View, Tools, and Help. The compact toolbar keeps common actions visible.
+The desktop menubar contains File, Edit, Components, Instances, Selection,
+Connect, Route, Timing, View, Tools, and Help. The toolbar keeps common actions visible.
 Use **Edit → Begin editing** before changing the circuit. **Panels** or
 **View → Show sidebar** opens Inspector, Ports, and Timing in one 320 px sidebar.
 Each tab keeps its scroll position and selection. Ports selects and centers an
 object without changing tabs. Collapse the sidebar to use the full canvas width.
 
 Standalone Circuit Designer supports desktop windows of at least 1280 × 720 px.
-Each node shows one Component name, with the instance name in Inspector,
-tooltips, and accessible labels. The visible name uses 12–20 screen pixels as
+Each block shows its Instance name. Inspector and tooltips also show the
+Component name. The visible name uses 12–20 screen pixels as
 canvas zoom changes. SVG and PNG exports use intrinsic geometry.
 
 The canvas has no separate tool modes. Direct gestures remain available:
@@ -60,16 +60,15 @@ The canvas has no separate tool modes. Direct gestures remain available:
 - click or Shift+drag to select, and drag selected instances to move them;
 - drag between two free terminals to create a full-terminal net;
 - select one net to reveal and drag its route handles;
-- use the wheel to zoom and left-drag empty canvas to pan without Space.
+- scroll to pan vertically, hold Ctrl while scrolling to zoom, or left-drag empty canvas to pan.
 - right-click a canvas object, route subpart, or port for a semantic menu; use
   the Context Menu key or Shift+F10 for keyboard access.
 
 Open **Edit → Preferences → Actions and shortcuts** to configure the keyboard
-and mouse input for every action. Preferences are shared by every browser using
-the service and are saved to the server-managed JSON profile. The browser keeps
-only a failed-save/migration cache.
-Right-click is reserved inside the canvas and is not assignable to an action;
-right-drag panning remains available and suppresses a context menu after drag.
+and mouse input and to select a **Layout & Routing** preset. The service profile
+supplies initial preferences. Each browser saves its own changes. Right-click
+opens the canvas context menu. When configured for pan, right-drag consumes the
+gesture and suppresses that menu.
 
 Use **Connect → New connection** for named or sliced nets. View and selection
 commands work in read-only documents; circuit-changing commands require an

@@ -33,7 +33,7 @@ Usage: scripts/test-all.sh <profile> [options]
 Unified profiles (all emit unified summary.html + summary.json under temp/TEMP_tests-*):
   fast                     Routine deterministic Python, JavaScript, fixture, and schema checks.
   browser-smoke            Tagged (@smoke) Spec Editor and Circuit Designer checks with real services.
-  live-smoke               Three short live OpenAI model checks.
+  live-smoke               Three short live model checks (Amazon Bedrock by default).
   focused-live             Live AWS Bedrock evaluation of the 35-case multi-turn E2E focused lists.
   assistant-comprehensive  Comprehensive 79-case AI Assistant capability & integration suite.
   integration              Affected real-service/API, Harness, browser, and Activity checks (--scope).

@@ -12,8 +12,8 @@ Circuit Designer uses the **Blueprint Slate** visual profile.
 ### Design Principles
 - High-contrast slate and dark navy surfaces prevent visual fatigue.
 - Signal routes and boundary terminals use crisp cyan and amber accents.
-- Each node shows its Component name once. Instance names remain available in Inspector and tooltips. Monospace labels display port identifiers and timing stage numbers.
-- Canvas layouts, SVG vector exports, and PNG raster exports share coordinate models, theme colors, and Component-name presentation.
+- Each block shows its Instance name. Hover or focus it to see the full Instance and Component names. Monospace labels show port IDs and timing stage numbers.
+- The canvas, SVG, and PNG use the same geometry, theme colors, and Instance labels.
 - A quick theme toggle allows the designer to switch between dark and light themes. Theme preferences persist in local storage.
 
 ---
@@ -35,6 +35,13 @@ independent circuit files. Port creation is one undoable change; Cancel does not
 create a port. The frame adjusts to the content without moving instances or
 changing the current viewport.
 
+In an edit draft, drag a port along an edge to change its order or to another
+edge to change its side. **Panels → Ports** also provides edge, order, lock, and
+reset controls. To resize an unpinned Instance, use its canvas handles or the
+size controls in Inspector. Select **Fit size to ports** in Inspector to make
+space for the port labels. Use **Pin Instance** to lock its position and size
+during manual edits and automatic arrangement.
+
 ### Direct Gestures
 
 | User Action | Interaction Result |
@@ -44,6 +51,7 @@ changing the current viewport.
 | Drag empty canvas area | Pan canvas viewport smoothly |
 | `Shift` + Drag empty canvas area | Marquee selection box for multiple items |
 | Drag selected instance | Move instance snapped to circuit grid |
+| Scroll / `Ctrl` + scroll | Pan vertically / zoom around the pointer |
 | Arrow keys / `Shift` + Arrow keys | Move selected instances 1 or 10 grid increments |
 | Drag free terminal to another terminal | Create a connected net between terminals |
 | Drag route segment or junction | Adjust orthogonal wire routing |
@@ -68,22 +76,25 @@ Select **Place Instance** to use a definition from the current Spec or draft. Se
 
 The menubar retains all operations on desktop and laptop browsers:
 
-- **File**: Document creation, opening, draft save/cancel, and JSON/SVG/PNG exports.
+- **File** for creating and opening Circuits, saving or canceling drafts, and downloading JSON, SVG, or PNG.
 - **Edit** for **Begin editing**, **Create circuit topology**, undo, redo, object deletion, and preferences.
 - **Components** for browsing the Component catalog, creating definitions, and reviewing proposals.
-- **Instances** for placing an Instance and opening its Component.
-- **Selection**: Select all, invert selection, and clear selection.
-- **Connect & Route**: Manual wire routing, orthogonal clean-up, and segment locking.
-- **Timing**: Cycle edge markers, clock domains, and path latency analysis.
-- **View**: Canvas zoom controls, grid snapping toggles, and property Inspector panel.
-- **Tools**: Host-contributed tools, including the AI Assistant.
+- **Instances** for placing an Instance, opening its Component, and pinning or unpinning it.
+- **Selection** for selecting all, clearing the selection, and centering it.
+- **Connect → New connection** for named or sliced nets.
+- **Route** for rerouting selected nets, locking or unlocking routes, and **Arrange and route all**.
+- **Timing** for cycle edges, clock domains, and path latency analysis.
+- **View** for the sidebar, timing overlay, pan, zoom, and fit controls.
+- **Tools** for host-contributed tools, including **AI Assistant** and **Open Spec Catalog** in the standalone application when configured.
+- **Help** for **Getting started** and **About**.
 
 For a Component opened from Spec Editor without an internal Design, select
 the visible **Create circuit topology** button. It acquires editing permission and prepares a private Design. The menu path **Edit → Begin editing → Edit → Create circuit topology** remains available. The interface preview stays read-only
 until creation succeeds. The new Design remains private until **Save to Spec**.
 An empty first save is allowed. **Cancel changes** restores the interface preview.
 If implementation SV exists, choose **Retain SV**, **Remove SV**, or **Cancel saving**.
-Retained SV becomes reference text and is excluded from hardware generation and lint.
+**Retain SV** moves the former body into the **Reference SystemVerilog**
+Narrative subsection in Spec Editor.
 See the [Spec Editor guide](spec-editor.md#create-an-internal-design-for-a-blank-component).
 
 Double-click an Instance, or select **Instances → Open Component**. If the
@@ -92,17 +103,19 @@ internal Design opens on the canvas. Select **Back to parent** to restore the
 parent viewport and Instance selection. A Component with an FSM opens in the
 FSM editor.
 
-A Component with an implementation SystemVerilog section opens in the right
-panel. Select **Begin editing** to edit its module body. The body applies to
-every Instance of that Component. Select **Save to Spec** to save it or
-**Cancel changes** to discard the draft. Run lint with **Verify Component**
-in Spec Editor. **View Component interface** opens the port preview and
-provides access to the existing topology and FSM creation actions.
+A Component with an implementation SystemVerilog section opens in the resizable
+right panel. Select **Begin editing** to edit its module body. The signature is
+read-only. The saved body applies to every Instance of that Component. Select
+**Save to Spec** to save it or **Cancel changes** to discard the draft. Select
+**Verify** in the panel to run Verilator lint on the saved body. Select a
+diagnostic with a line number to focus the corresponding code. **View Component
+interface** opens the port preview and its available implementation actions.
 
-When a Component has no implementation or SystemVerilog section, choose
-**Create circuit topology** or **Add SystemVerilog section**. Spec edit
-access is required. Use Spec Editor to view or edit retained reference
-SystemVerilog.
+When a Component has no implementation, choose **Create circuit topology**,
+**Create FSM**, or **Add SV**. For a Component with an internal Design or FSM,
+use **Edit → Replace with SV…** when available.
+Confirm the replacement, write the body, and select **Save to Spec**. This save
+removes the former internal Design or FSM. These actions require Spec edit access.
 
 The **Panels** button opens a 320 px right sidebar with **Inspector**, **Ports**,
 and **Timing** tabs. Each tab keeps its selection and scroll position. Opening
@@ -155,6 +168,19 @@ Open **Edit → Preferences → Actions and shortcuts** to adjust keybindings:
 A stale Spec save preserves the draft and shows one recovery panel. **Keep editing draft** collapses the panel. **Download draft** preserves a local copy. **Open latest Spec** asks before discarding unsaved changes. A failed reload keeps the draft available for download or discard. Transport retries keep the existing request identity.
 
 Primary toolbar controls remain outside the zoomed canvas. **Panels → Ports** supports terminal selection and connections. Inspector, Ports, and Timing share the right sidebar. Save state remains visible at the supported desktop sizes.
+
+### Layout and routing presets
+
+Open **Edit → Preferences → Actions and shortcuts** and find **Layout & Routing**.
+Select a preset for placement and routing. Use **Route → Arrange and route all**
+to apply the selected layout to the current draft.
+
+| Preset | When to use it |
+| --- | --- |
+| **Manual-First (Default)** | Keeps existing Instances in place during ordinary edits. Use Arrange for a complete layout. |
+| **Dynamic (Small Designs)** | Arranges unpinned Instances on structural edits when the Design has at most 15 Instances. |
+| **Best Quality** | Uses more thorough placement and routing for an explicit Arrange. |
+| **Fast / Large Designs** | Uses faster placement and routing for large or dense schematics. |
 
 ### Error Handling and Session Recovery
 The application shell catches rendering errors and projection faults.
@@ -221,10 +247,14 @@ Component’s interface. Boundary changes save to the appropriate source through
 **Save to Spec**. Circuit saves preserve declared ranges and explicit instance
 parameter mappings, including different effective widths on reused Components.
 
-**Close Spec** in Spec Editor ends linked editing access. The circuit draft stays
-available, while saving is disabled. Request new access from Spec Editor before
-starting a new source-bound edit. Retained Component SV is reference text whenever
-an internal Design supplies the implementation.
+**Close Spec** in Spec Editor ends linked editing access. Circuit Designer keeps
+any private draft and disables saves with the ended access. Use **Download Draft
+JSON** to keep the draft or **Discard preserved draft** to clear it. In an idle
+source-bound Circuit, the notice area offers **Acquire editing** when access is
+free or **Take over editing** when another context holds it. After taking over,
+select **Begin editing** to start a Circuit draft. **Release editing** releases
+the Circuit view's Spec participation when it is idle. See
+[Spec edit access](spec-editor.md#shared-hosting-and-edit-access).
 
 ## Edit a Component FSM
 
@@ -246,7 +276,7 @@ Before you save, select two distinct one-bit inputs for clock and reset. Set
 the reset polarity and timing, select a reset state, and enter a default for
 each output. One state with no transitions is valid. Select **Save to Spec**
 to commit the new ports, graph, and layout together. If the Component has an
-active SystemVerilog section, confirm that it becomes reference text. Select **Cancel changes** to
+active SystemVerilog section, confirm that its body moves to **Reference SystemVerilog** in Narrative. Select **Cancel changes** to
 discard the private draft. Reopen the Component to view the saved graph.
 
 The FSM toolbar provides **Add state**, **Add transition**, **Arrange**,

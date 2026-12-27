@@ -16,7 +16,7 @@ From the repository root, use the uv-managed root `.venv`:
 
 ```bash
 uv sync
-uv run testplan-service --host 127.0.0.1 --port 6016 --storage-dir verification-data
+uv run verification-planner --host 127.0.0.1 --port 6016 --storage-dir verification-data
 uv run python -m pytest testplan-service/tests -q
 ```
 

@@ -83,13 +83,14 @@ sequenceDiagram
 4. The adapter converts direct ports and nets into schematic items.
 5. The Spec API creates a session in the Circuit service.
 6. Circuit Designer opens in a new browser tab.
-7. The designer adjusts component placement and signal routing.
+7. The designer selects **Begin editing**, then adjusts Instance placement and signal routing.
 8. The designer clicks **Save to Spec**.
 9. The Circuit service forwards validated geometry and topology to the Spec API.
 10. The Spec API commits changes to the `.spec` container and emits `source.changed`.
 
-Leaf components open as read-only preview instances.
-Designs with instances open as editable source-bound sessions.
+Designs open as source-bound Circuits. A leaf Component opens an interface
+preview with implementation actions. A Component with an internal Design or
+FSM opens that implementation. See [launch modes and access](spec-circuit-integration-architecture.md#read-only-versus-writable-launches).
 
 ---
 

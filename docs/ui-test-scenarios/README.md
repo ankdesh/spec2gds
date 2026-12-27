@@ -44,8 +44,9 @@ Configure the Activity scratch directory in a temporary copy of the documented
 service configuration so output also stays beneath the run root. Do not edit
 tracked configuration or write temporary artifacts into source directories.
 Ensure the browser download location is inside the run directory.
-For a dedicated test-service instance, set `SPEC_DOCUMENT_ROOT` to the run root
-and `SPEC_EDITOR_STATE_ROOT` to its `spec-state` child before starting services.
+For a dedicated test-service instance, pass `--spec-root` with the run root
+or set `spec_editor.spec_root` in the temporary service configuration. Set
+`SPEC_EDITOR_STATE_ROOT` to the run root's `spec-state` child before startup.
 Keep Circuit preferences and service logs in that temporary configuration's
 run directory as well. Choose free service/UI ports using the development guide;
 record the resulting addresses so the browser cannot use another run's binding.

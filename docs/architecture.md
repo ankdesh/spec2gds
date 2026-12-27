@@ -55,10 +55,10 @@ flowchart TB
 | AI Assistant Suggestion | Document approval policy | Proposal and review record | Automatic save or restricted review gate |
 | Verification Plan & Evidence | Verification Planner | SQLite + content-addressed blobs | Revision-checked commands and immutable checkpoints |
 
-The combined development processes bind to all interfaces (`0.0.0.0`) by default.
-This configuration allows intranet access across multiple workstations.
-The service directory advertises one detected or configured LAN host.
-The independent Verification Planner binds to loopback (`127.0.0.1`) by default.
+The combined launcher advertises one detected or configured LAN host. Most
+listeners bind to the wildcard address. The AI Assistant binds to a concrete
+address. Independent Verification Planner starts default to loopback
+(`127.0.0.1`). See [service configuration](development.md#2-shared-service-configuration).
 
 ## Activity Extension Boundary
 
@@ -85,6 +85,7 @@ flowchart LR
     P --> A["assets/...<br/>Content-Addressed Media"]
     P --> E["annotations/entity-sections/...<br/>Indexed Typed Bodies"]
     P --> C["annotations/circuit-layout/...<br/>Semantic Design Geometry"]
+    P --> T["annotations/circuit-timing/...<br/>Timing Annotations"]
     P --> H["activity/...<br/>Execution History"]
     H --> S[".spec.artifacts/<br/>Large Generated Artifacts"]
 ```
@@ -94,9 +95,10 @@ flowchart LR
 - `SpecEditTransaction`: Enforces atomic write validation.
 - Revision hash checks prevent stale clients from overwriting newer edits.
 
-The Spec service projects Component and Design content through a typed section registry.
-Narrative text and ports use IP-XACT adapters.
-Optional SystemVerilog module bodies use digest-indexed annotation files.
+The Spec service projects Component and Design content through a typed section
+registry. Introductory descriptions and ports use IP-XACT adapters. Narrative
+blocks, including **Reference SystemVerilog**, are stored in the Narrative
+document. Active SystemVerilog module bodies use digest-indexed annotation files.
 
 ## Circuit Document Model
 

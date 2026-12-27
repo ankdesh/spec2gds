@@ -5,7 +5,7 @@ Use the [canonical terminology](TERMINOLOGY.md). Write in clear, concise languag
 
 ## Start here: short tutorials
 
-- [HTML tutorial series](tutorials/index.html): Nine 5–8 minute core guides, plus optional feature guides for new designers.
+- [HTML tutorial series](tutorials/index.html): Nine core guides and optional feature guides for new designers.
 - [Video tutorial production guide](video-tutorials/guide.md): Architecture, zero-drift timing, DOM-anchored annotations, and automated QA for video tutorials.
 - [Video tutorial: Core Path](video-tutorials/core-path.md): Flagship 3.5-minute tutorial specification covering the nine Core Guides from first Spec to saved circuit.
 - [Environment and prepared starts](tutorials/setup.html): Local setup, required tools, and independent lesson checkpoints.
@@ -40,6 +40,7 @@ Use the [canonical terminology](TERMINOLOGY.md). Write in clear, concise languag
 - [AI Assistant Operations](ai-assistant-operations.md): Setup, configuration, execution commands, diagnostics, and acceptance matrix.
 - [Reusable Flows](ai-assistant-flows.md): Published flow tools (`flow_create_empty_spec`, `flow_create_spec_with_component`, `flow_add_component`, `flow_edit_spec`) and execution lifecycles.
 - [Harness Package Releases](harness-packages.md): Committed Harness archives, release adoption, and production lockfiles.
+- [AI Assistant capability suite](ai-assistant-capability-suite.md) and [Focused preset test lists](focused-preset-test-lists.md): Live model evaluation and evidence.
 
 ## 6. Activities, RTL, and SystemC
 

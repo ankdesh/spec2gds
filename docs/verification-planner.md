@@ -20,7 +20,7 @@ From the repository root, run the service with the project virtual environment:
 
 ```bash
 uv sync
-uv run testplan-service --host 127.0.0.1 --port 6016 --storage-dir verification-data
+uv run verification-planner --host 127.0.0.1 --port 6016 --storage-dir verification-data
 ```
 
 To run the verification test suite:

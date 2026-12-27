@@ -13,9 +13,9 @@ flowchart LR
     C --> B[Build and run spec2hw]
 ```
 
-The application uses `0.1.6-ankdesh.2`. Its pinned inventory contains 175
+The application uses `0.2.3-ankdesh.22`. Its pinned inventory contains 323
 packages. Harness packages use that version. Supporting packages, such as
-`@ankdesh/cordis`, keep their own base version and the `ankdesh.2` suffix.
+`@ankdesh/cordis`, keep their own base version and the `ankdesh.22` suffix.
 
 The 12 custom packages use `@ankdesh/ankdesh-*` names. For example,
 `@ankdesh/ankdesh-flow-runtime` replaces `@ankdesh/dsh-flow-runtime`, and
@@ -41,14 +41,9 @@ npm --prefix ai-assistant run build
 npm --prefix ai-assistant run dev -- --no-open
 ```
 
-The promoted package release is `0.1.6-ankdesh.2`.
-This release adopts custom agentic packages with the `@ankdesh/ankdesh-*` naming pattern (such as `@ankdesh/ankdesh-flow` and `@ankdesh/ankdesh-event-system`).
-The Harness lock records status `promoted`. Application and production lockfiles
-are tracked and point to the committed archives. Package names, versions, integrity
-values, and the original release manifest remain unchanged.
-
-The archives total 6.36 MB compressed (22.41 MB of package contents). The original
-licence files and third-party notices remain inside each archive. Do not commit
+The 323 archives in the pinned inventory total 32.78 MB compressed, with
+119.34 MB of package contents. The original licence files and third-party
+notices remain inside each archive. Do not commit
 `node_modules` or repack installed packages.
 The remaining public dependencies use the public npm registry. The source-link
 commands and `HARNESS_SOURCE` setting are no longer used. A local Harness checkout
@@ -73,8 +68,8 @@ application tests establish whether spec2hw works with that release.
 
 ## Production profiles
 
-The current lock records `promoted` for `0.1.6-ankdesh.2`. Preserve its complete
-release manifest and pinned checksum. The adopted web and headless production
+The current lock records status `promoted`. Preserve its complete release
+manifest and pinned checksum. The adopted web and headless production
 locks remain under `ai-assistant/production/`. Package checks accept this promoted
 manifest and require the matching local archives. Production
 installation still requires matching adopted profile metadata and production locks.

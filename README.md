@@ -40,7 +40,7 @@ flowchart LR
 - A `.spec` package is authoritative and saved by the Spec API.
 - A local circuit is managed by the Circuit client and saved as `.circuit.json`.
 - A source-bound circuit is an editable projection; **Save to Spec** commits validated changes back to the `.spec` container.
-- Leaf-component previews remain read-only.
+- Leaf Component interface previews are read-only. Circuit Designer can open or create the Component's implementation when the designer has edit access.
 - Valid Spec assistant proposals save automatically by default. Launch with `--require-designer-approval` to require manual review.
 - On a source-bound circuit, accepting a proposal stages a private draft; **Save to Spec** commits to the `.spec` file.
 
@@ -61,7 +61,7 @@ Run it separately in the root virtual environment:
 
 ```bash
 uv sync --all-packages
-uv run testplan-service --host 127.0.0.1 --port 6016 --storage-dir verification-data
+uv run verification-planner --host 127.0.0.1 --port 6016 --storage-dir verification-data
 uv run python -m pytest testplan-service/tests -q
 ```
 
@@ -101,12 +101,12 @@ The focused Python CLIs use the root uv environment and the built internal Harne
 product. See [CLI flows](docs/ai-assistant-operations.md#cli-flows) for architecture
 approval, restricted content decisions, exact-file targets, conflicts, and run records.
 
-To enable model-backed Assistant replies, export an API key before launch.
-Without it, the Spec Editor and Circuit Designer still run and the Assistant
-can open, but proposal generation reports that the key is missing.
+For model-backed replies, configure credentials for Amazon Bedrock, the default
+provider, before launch. To use OpenAI, set `ASSISTANT_MODEL_PROVIDER=openai`
+and configure `OPENAI_API_KEY`. You can open the applications without model
+credentials. See [model configuration](docs/ai-assistant-operations.md#configuration-and-limits).
 
 ```bash
-export OPENAI_API_KEY="..."  # optional
 scripts/serve-all.sh start
 ```
 
@@ -128,8 +128,9 @@ the configured TCP ports for LAN access. Run snapshots, logs, and process record
 `temp/TEMP_serve-all/`. To include Verification Planner, Log Viewer, and
 Tutorials, use `--services all`. To choose services, assign ports from a range,
 or host a tutorial video release, see the [combined launcher guide](docs/development.md#combined-launcher).
-On each LAN browser, open the signed entry link from the Assistant startup log
-before you follow an AI Assistant link from Spec Editor or Circuit Designer.
+Open the printed AI Assistant URL directly or launch it from Spec Editor or
+Circuit Designer. The Assistant uses a shared Web identity and checks the
+browser's Host and Origin.
 
 ```bash
 scripts/serve-all.sh stop
@@ -159,12 +160,12 @@ Each designer creates a directory below that root. The picker and Spec API can
 open and create `.spec` files only in the root and its subdirectories. Spec names
 must be unique within one directory. Lists and directories remain shared.
 
-An in-use file opens read-only in an independent tab. Select **Create Copy** to
-copy its saved design content to another path. The copy starts with empty
-Activity and Assistant history. Linked Circuit Designer and AI Assistant views
-retain edit access after Spec Editor closes. Access expires five minutes after
-all linked views disconnect or stop running. Select **Resume editing** to try
-again after expiry; an active view is not displaced.
+An in-use file opens read-only in an independent tab and shows the active
+participants and time remaining. Select **Resume editing** to acquire available
+access, **Take over editing** to end the active editing context after confirmation,
+or **Create Copy…** to start from a copy of the saved Spec. Closing just the
+Spec Editor tab lets linked views and jobs retain access. **File → Close Spec**
+ends access for the entire context. See [shared hosting and edit access](docs/spec-editor.md#shared-hosting-and-edit-access).
 
 Generated output is stored under `<file>.spec.artifacts/generated/`. Circuit
 Designer preferences are saved in the browser. Existing standalone Circuits,
@@ -244,12 +245,11 @@ integration. Independent capabilities remain available at
 `GET /api/circuit-designer/v1/capabilities`.
 
 The Spec Editor exposes **AI Assistant ↗** in its toolbar; Circuit Designer
-uses **Tools → AI Assistant** in its compact menubar. Circuit Designer opens a
-chat already bound to the active circuit. Spec Editor opens
-a chat bound to the complete active Spec, or an unbound chat when no
-specification is open. A document chat can create and refine supported entities
-throughout its package. An entity's **Options → Explore with AI
-Assistant** creates a narrower entity-bound conversation.
+uses **Tools → AI Assistant**. Circuit Designer opens a conversation bound to
+the active Circuit. Spec Editor opens a conversation bound to the current Spec,
+or an unbound conversation when no Spec is open. A Spec-bound conversation can
+create and refine supported content throughout that Spec. Use **Options →
+Explore with AI Assistant** on a Component or Design for a narrower conversation.
 
 Unbound Assistant conversations discuss general hardware topics and create a new
 specification document. Editing an existing document requires an exact document binding.
@@ -272,13 +272,11 @@ uv sync --all-packages
 uv run spec2gds-server
 ```
 
-Open `http://SERVER_IP:6010/editor`. Use **File → New Spec** or
-**File → Open Spec**. New asks for a human-readable specification
-name plus a server-local `.spec` path; Open asks only for the path. The visible
-name is editable from the document cover and is stored separately from the
-stable internal document ID. The File menu can also refresh the active package
-from disk; accepted changes are saved automatically. **New Spec**
-refuses to replace an existing path.
+Open `http://SERVER_IP:6010/editor`. Use **File → New Spec** to enter a name
+and get a suggested filename. Use **File → Open Spec** to browse files under
+Spec root. **More options** accepts an exact server-local path. Edit the
+display name on the document cover. **Save to Spec** validates and saves each
+draft. See [Spec Editor menu operations](docs/spec-editor.md#menu-operations).
 
 Use the top-level **Components → Options → Add component** and **Designs →
 Options → Add design** commands to create name-only IP-XACT entities. New
@@ -319,8 +317,9 @@ sections also expose **Options → Open in Circuit Designer** beside their headi
 **Options** lists AI Assistant exploration, registered actions, and compatible Activities directly. The Overview section provides **Options → Edit overview text…** for authoring specification notes directly into the document. Empty menus show **No options available**. The server exposes
 interactive API docs at `http://SERVER_IP:6010/docs`.
 
-Launching a leaf Component shows a read-only preview with its wire and packed
-struct ports. A Component with an internal Design opens that Design.
+Launching a leaf Component shows its interface preview. Open its SystemVerilog
+section or create an implementation from Circuit Designer. A Component with an
+internal Design or an FSM opens that implementation. See [Circuit Designer](docs/circuit-designer.md#3-application-menubar).
 
 The current editor intentionally accepts the narrow IP-XACT profile authored
 by spec2hw. To keep the document focused, it does not display bus interfaces,
@@ -332,7 +331,7 @@ empty legacy struct ports appear in the projection’s omission report.
 ## Combined launcher details
 
 After completing [the setup above](#set-up-and-run-everything), start the Spec
-Editor, Circuit Designer service and UI, and AI Assistant together:
+Editor, Circuit Designer service and UI, AI Assistant, and Spec Catalog together:
 
 ```bash
 scripts/serve-all.sh start
@@ -348,7 +347,6 @@ scripts/serve-all.sh stop
 Stop and restart use saved process identities and group IDs, even after the
 configuration changes. They retain unrelated listeners. Startup failures clean
 up only the processes created by that run. Run evidence is in `temp/TEMP_serve-all/`.
-Set `OPENAI_API_KEY` before startup when the AI Assistant needs model access.
 
 ## Build specification Activities
 

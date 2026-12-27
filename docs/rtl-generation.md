@@ -61,7 +61,8 @@ Components and Designs store behavioral code in the inline **SystemVerilog** sec
 - The stored code block contains only declarations and sequential logic (such as `logic`, `always_ff`, and `assign`).
 - Do **not** include `module`, `endmodule`, or port list headers in the section.
 - The `rtl.generate` Activity reads ports and Component parameters from IP-XACT and constructs the module parameter declarations and ANSI port list. Parameter types, signedness, and default expressions are retained. Local constants and constant functions remain in the SystemVerilog Section.
-- If a Component has no SystemVerilog section, the Activity emits tie-offs (`'0` for outputs) so the module compiles cleanly.
+- An internal Design supplies structural RTL. An FSM supplies state and transition logic. For an unimplemented leaf Component, the Activity emits output tie-offs (`'0`).
+- The **Reference SystemVerilog** Narrative subsection is documentation. The Activity reads the active implementation.
 
 ### Example: Single-Cycle Registered Pipeline
 ```systemverilog

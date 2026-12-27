@@ -1,7 +1,7 @@
 # Pinned Harness archives
 
-These 175 original npm archives belong to release `0.1.6-ankdesh.2`. They total
-6,361,720 bytes. They are application dependencies, not temporary build output.
+The pinned inventory for `0.2.3-ankdesh.22` contains 323 original npm archives.
+Those archives total 32,779,241 bytes. They are application dependencies.
 
 `../../releases/harness-release-manifest.json` records each archive filename,
 version, SHA-256, SHA-512 integrity value, and licence files. Its checksum is pinned

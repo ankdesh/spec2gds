@@ -17,7 +17,8 @@ The [beginner guide](harness-packages/index.html) explains the package terms.
 
 ## Start and use the browser
 
-Set the provider key in the environment, then start from the repository root:
+Configure credentials for the selected provider, then start from the repository root.
+See [configuration and limits](#configuration-and-limits).
 
 ```bash
 scripts/serve-all.sh start
@@ -26,7 +27,7 @@ scripts/serve-all.sh start
 For restricted Spec content saves:
 
 ```bash
-scripts/serve-all.sh start --require-human-approval
+scripts/serve-all.sh start --require-designer-approval
 ```
 
 The launcher prints service URLs. It does not open a browser. After rebuilding
@@ -47,8 +48,9 @@ source. A Workspace-row chooser stays within its logical design source. The
 Focused preset is available by default. To show Goal and Orchestrated in the new conversation dialog, set `SPEC2GDS_SHOW_EXPERIMENTAL_PRESETS=1` and restart the Assistant. Editor launches already identify an exact target.
 
 New conversations default to Amazon Bedrock. The default is Claude Sonnet 4.6 (`us.anthropic.claude-sonnet-4-6`) in `us-east-1`. Set `BEDROCK_MODEL` to override the model or inference profile and `BEDROCK_REGION` to override the Bedrock region. The Assistant launcher uses `BEDROCK_REGION` independently of the ambient AWS region. Set `ASSISTANT_MODEL_PROVIDER=openai` to use OpenAI as the default, or configure `OPENAI_BASE_URL` to use an OpenAI compatible endpoint.
-A browser launch passes a binding reservation through Harness's one-time authentication
-exchange in a URL fragment. The client removes the fragment before activation.
+The Assistant uses a shared Web identity. Open the printed URL or use the AI
+Assistant action in either editor. An editor launch passes a one-time binding
+reservation in the URL fragment. The client removes the fragment before activation.
 
 For a contentful new document, use this required sequence:
 
@@ -62,14 +64,15 @@ For a contentful new document, use this required sequence:
    stored proposal. Refresh Assistant status if needed. Do not infer the target from
    the service's active document.
 
-Use **File → Open Spec** for a server-local `.spec` path. There is no
-`/specs/<document-id>` editor route. Use **Edit text…** for explanations. For RTL
-output, use the component/design **Options → Launch activity… → rtl.generate → Run**.
-The [generator reference](rtl-generation.md) defines targets and reports.
+Use **File → Open Spec** to open the saved `.spec` file. Use **Edit text…** for
+explanations. On a Component or Design, select **Options → Generate RTL** to
+verify the saved target and run the Activity. Download its project from
+**Activity**. See the [RTL Activity guide](rtl-generation.md).
 
-The required Assistant UI has no Spec content-save approval button and no extra
-creation confirmation after architecture approval. The TEMP list records the controls
-that still differ. Tests of the current code can pass while those gaps remain open.
+For a Circuit proposal, inspect the **Before** and **After** schematics and the
+change counts. Select **Expand schematic** for a larger view. Use **Send to
+Circuit Designer** to hand off the proposal. In a source-bound Circuit, accepting
+it stages a draft. Select **Save to Spec** in Circuit Designer to commit it.
 
 ## Configuration and limits
 
@@ -90,10 +93,13 @@ configuration and can run without a repository checkout. See the
 | `SPEC2GDS_SCRATCH_ROOT` | `<state>/workspaces`; private logical-source grouping paths. |
 | `spec_editor.spec_root` | Shared Spec root from the service configuration; `--spec-root` overrides it. Hosted launchers override the legacy `SPEC_DOCUMENT_ROOT` setting. |
 | `SPEC2GDS_CATALOG_ROOT` | Product `profile/catalog`, set by launch scripts. |
-| `OPENAI_MODEL` | `gpt-4o-mini`; configured default model. |
+| `ASSISTANT_MODEL_PROVIDER` | `amazon-bedrock` by default. Set to `openai` for OpenAI. When this variable is unset, `OPENAI_BASE_URL` selects the OpenAI route. |
+| `BEDROCK_MODEL` | Claude Sonnet 4.6 (`us.anthropic.claude-sonnet-4-6`). Set to the model or inference profile available to the configured AWS credentials. |
+| `AWS_REGION` | Bedrock region. Falls back to `AWS_DEFAULT_REGION`, then `us-east-1`. |
+| `OPENAI_MODEL` | `gpt-4o-mini` when you select the OpenAI route. |
 | `OPENAI_API` | Optional protocol override: `openai-responses` or `openai-completions`. Luna defaults to Responses when selected with `OPENAI_MODEL`; other models retain Chat Completions. |
 | `OPENAI_BASE_URL` | `https://api.openai.com/v1`. |
-| `OPENAI_API_KEY` | No default credential. Required for provider model calls. |
+| `OPENAI_API_KEY` | Credential for the OpenAI route. Configure AWS credentials with model access for the Amazon Bedrock route. |
 | `ASSISTANT_OWNER_TIMEOUT_MS` | `30000`; service request deadline. |
 | `ASSISTANT_MAX_OUTPUT_TOKENS` | `16384` (16,384); cap for each model response and configured compaction. Product range: 128–32,768. |
 | `ASSISTANT_MAX_STEPS_PER_TURN` | `3`; focused base model-request steps. Product range: 1–20. |
@@ -130,9 +136,12 @@ separate `.spec` files independent. Run one Assistant process per state root.
 
 A new Spec uses the bound Spec’s directory, or the configured Spec root for an
 unbound conversation. Linked conversations carry the Spec edit context. Open
-views and running model work renew participation. An idle stored conversation
-does not reserve a file indefinitely. After expiry, select **Resume editing**;
-if the file is in use, open Spec Editor and select **Create Copy**.
+views and running model work renew participation. The source indicator shows
+the bound Spec and its edit state. Select **Release editing** to release the
+view's participation or **Resume editing** to acquire free access. When another
+context holds the Spec, **Take over editing** asks for confirmation before
+ending that context. To work from a separate copy, use **Create Copy…** in
+Spec Editor and open a conversation bound to the copy.
 
 Aggregate allocations below come from the shared profile. Trusted deployment
 configuration can change them within `execution-policy.ts` ceilings. Reviewed
@@ -486,7 +495,9 @@ Portable cases cover concrete adders, counters, asynchronous FIFOs, a priority
 encoder, and a registered pipeline. Negative controls must compile and then fail
 simulation. Full original parameterized RTLLM compatibility remains unverified.
 
-Live-model smoke is separate. Run from the repository root:
+Run the three short live model checks with `scripts/test-all.sh live-smoke`.
+For a separate automatic scenario or repeated generalization evaluation, run
+from the repository root.
 
 ```bash
 bash tests/ui-scenarios/run-test.sh --scenario automatic --live-model --output temp/TEMP_assistant_live_smoke
@@ -495,8 +506,10 @@ node --import tsx runner/run_generalization.ts --output ../../temp/TEMP_assistan
 node --import tsx runner/run_generalization.ts --case registered_pipeline --repeats 3 --output ../../temp/TEMP_assistant_pipeline_live --benchmark-root /path/to/RTLLM
 ```
 
-These commands need `OPENAI_API_KEY`. The generalization runner defaults to three
-runs per case with short requests and no supplied RTL/tool instructions. The runner
+These commands use Amazon Bedrock by default. Configure AWS model access, or
+select OpenAI and set `OPENAI_API_KEY`. See [configuration and limits](#configuration-and-limits).
+The generalization runner defaults to three runs per case with short requests
+and no supplied RTL or tool instructions. The runner
 currently overrides deployment limits: live runs use 8,192 output tokens and 12
 steps; deterministic UI scenarios use 1,200 and five. These are test settings,
 not application defaults. Environment overrides are recorded in run artifacts.
@@ -508,7 +521,8 @@ They do not prove the new contract. Current contract validation requires fresh s
 
 ### Separated `focused` preset test lists (AWS Bedrock overlay)
 
-For targeted evaluation of the `focused` preset across UI and Headless/API tracks without changing the OpenAI product default, use the multi-list suite defined in [focused-preset-test-lists.md](focused-preset-test-lists.md):
+For targeted evaluation of the `focused` preset on Amazon Bedrock, use the UI
+and headless/API cases in the [focused preset test lists](focused-preset-test-lists.md).
 
 ```bash
 npm --prefix tests/ui-scenarios run test:focused:headless -- --list list1,list2,list3 --output ../../temp/TEMP_focused_eval_headless_l1_l3
