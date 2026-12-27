@@ -354,7 +354,7 @@
         # Newer Bedrock inference profiles may be absent from
         # the installed pi-ai catalog, so declare the regional Bedrock endpoint;
         # llm-pi-ai already infers the bedrock-converse-stream route API.
-        baseURL: !!js "`https://bedrock-runtime.${process.env.AWS_REGION || process.env.AWS_DEFAULT_REGION || 'us-east-1'}.amazonaws.com`"
+        baseURL: !!js "`https://bedrock-runtime.${process.env.BEDROCK_REGION || 'us-east-1'}.amazonaws.com`"
         models: !!js "[{ id: process.env.BEDROCK_MODEL || 'us.anthropic.claude-sonnet-4-6' }]"
       openai:
         apiKeyEnv: OPENAI_API_KEY

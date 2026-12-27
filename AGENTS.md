@@ -18,6 +18,11 @@ We have strict terminology rules to disambiguate overloaded terms (e.g., never u
   groups to run after implementation. Recommend Fast for routine changes and
   name focused checks when they suffice. Use any selection the developer already
   gave for the change. Wait for the selection before finalizing the plan.
+- When planning tests, especially after implementing a plan, remind the
+  developer to use a lower-cost model for test execution to reduce token use.
+  Prefer a cheaper capable model for test orchestration and result review.
+  Keep the configured model for live product checks unless the developer
+  explicitly changes it. Ask before using a higher-cost model for testing.
 - Offer the applicable choices. The developer can combine them.
   - **No automated tests** for changes such as documentation-only edits.
   - **Focused checks** for a local change. Name the affected tests or commands.

@@ -19,7 +19,7 @@ const state = resolve(process.env.ASSISTANT_STATE || resolve(root, ".dev"));
 mkdirSync(state, { recursive: true, mode: 0o700 });
 const env = {
   ...process.env,
-  AWS_REGION: process.env.AWS_REGION || process.env.AWS_DEFAULT_REGION || "us-east-1",
+  AWS_REGION: process.env.BEDROCK_REGION || "us-east-1",
   ASSISTANT_STATE: state,
   DSH_HOME: resolve(state, "harness-dsh-ui"),
   SPEC2GDS_SCRATCH_ROOT: resolve(process.env.SPEC2GDS_SCRATCH_ROOT || resolve(state, "workspaces")),

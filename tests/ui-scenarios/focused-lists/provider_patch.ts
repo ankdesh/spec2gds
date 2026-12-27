@@ -35,7 +35,7 @@ export function resolveProviderEnvironment(
   modelOverride?: string,
 ): ResolvedProviderEnvironment {
   if (provider === "amazon-bedrock") {
-    const region = process.env.AWS_REGION || process.env.AWS_DEFAULT_REGION || "us-east-1";
+    const region = process.env.BEDROCK_REGION || "us-east-1";
     const hasAuth = Boolean(
       process.env.AWS_BEARER_TOKEN_BEDROCK ||
         process.env.AWS_PROFILE ||
@@ -91,7 +91,7 @@ export function writeProviderPatchFile(
           "amazon-bedrock": {
             baseURL: {
               __jsExpr:
-                "`https://bedrock-runtime.${process.env.AWS_REGION || process.env.AWS_DEFAULT_REGION || 'us-east-1'}.amazonaws.com`",
+                "`https://bedrock-runtime.${process.env.BEDROCK_REGION || 'us-east-1'}.amazonaws.com`",
             },
             models: [{ id: model }],
             retryPolicy: { mode: "normal", maxRetries: 0 },

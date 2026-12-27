@@ -775,7 +775,8 @@ def main(argv: list[str] | None = None) -> int:
         host += f":{endpoint.port}"
     safe_endpoint = urlunsplit((endpoint.scheme, host, endpoint.path, "", ""))
     live_provider = env.get("ASSISTANT_MODEL_PROVIDER") or "amazon-bedrock"
-    bedrock_region = env.get("AWS_REGION") or env.get("AWS_DEFAULT_REGION") or "us-east-1"
+    bedrock_region = env.get("BEDROCK_REGION") or "us-east-1"
+    env["AWS_REGION"] = bedrock_region
     bedrock_model = env.get("BEDROCK_MODEL") or "us.anthropic.claude-sonnet-4-6"
     live_model = ({"name": env["OPENAI_MODEL"], "endpoint": safe_endpoint}
                   if live_provider == "openai" else {"name": bedrock_model, "region": bedrock_region})

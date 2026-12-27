@@ -39,6 +39,8 @@ Deferred update for the Circuit Designer hierarchy and timing lessons. Show
 instance names on blocks, double-click to enter an internal Design, and use
 **Back to parent** to return. Teach plain-wheel pan and Ctrl+wheel zoom. Show
 a path before it has a cycle edge, then show how the marker changes its analysis.
+Explain what the timing labels mean and how to read the path details. Show
+how to include timing annotations in image downloads.
 Review the Circuit screenshots in Lesson 06 and the hierarchy, preferences,
 and timing lessons before the next publication.
 
