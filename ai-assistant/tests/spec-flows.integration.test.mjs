@@ -67,7 +67,7 @@ function script(runtime, toolName, title, component, invalidDraft = false, inter
         assert.equal(data.inputs.authoring_context.operation_schema, undefined);
         assert.equal(data.inputs.authoring_context.pages, undefined);
       }
-      args = data.phase.startsWith('architecture/') ? { ...plan(component), interfaces: [{ component, ports: scriptPorts, parameters, constant_context }] } : { name: component, ports: scriptPorts, parameters, description: invalidDraft ? '' : 'Adds two unsigned 8-bit inputs and retains the carry bit.', narrative: 'The sum includes the carry bit.', systemverilog: body };
+      args = data.phase.startsWith('architecture/') ? { ...plan(component), open_questions: interfaceOptions.openQuestions ?? [], interfaces: [{ component, ports: scriptPorts, parameters, constant_context }] } : { name: component, ports: scriptPorts, parameters, description: invalidDraft ? '' : 'Adds two unsigned 8-bit inputs and retains the carry bit.', narrative: 'The sum includes the carry bit.', systemverilog: body };
     } else if (last?.source.kind === 'user') { assert.equal(options.tools.some(tool => ['prepare_spec_document_creation', 'prepare_architecture_review', 'prepare_spec_proposal'].includes(tool.name)), false, 'Spec has no legacy mutation tools'); assert.match(options.messages.filter(message => message.role === 'system').flatMap(message => message.content).filter(block => block.type === 'text').map(block => block.text).join('\n'), /flow_create_empty_spec|flow_add_component/, 'Native complete prompts must expose the available flow guidance'); name = toolName; args = { title, request: 'Create ' + component + ' with ports, description, narrative and functional SystemVerilog.' }; }
     if (name) {
       yield { type: 'block-start', index: 0, blockType: 'tool-call' };
@@ -211,7 +211,10 @@ test('browser reload and closure preserve the host flow and Spec Editor approval
   try {
     owner = await service(directory, 'review'); runtime = await boot(directory, owner.url); runtime.directory = directory;
     const source = (await runtime.ctx.agents.create({ sessionId: SessionId('source'), meta: { agentPreset: 'focused' }, agentOptions: { provider: 'mock', model: 'mock' } })).agent;
-    script(runtime, 'flow_create_spec_with_component', 'Browser adder', 'browser_adder'); const waiting = await start(runtime, source);
+    script(runtime, 'flow_create_spec_with_component', 'Browser adder', 'browser_adder', false, {
+      openQuestions: ['Should the Component retain the carry bit?'],
+    });
+    let waiting = await start(runtime, source);
     const assets = new Map([
       ['/product.js', await readFile(join(root, 'ai-assistant/bundles/web/lib/client.js'), 'utf8')],
       ['/react.js', await readFile(resolve(nativeDependencies.resolve('react/package.json'), '../umd/react.development.js'), 'utf8')],
@@ -236,7 +239,24 @@ test('browser reload and closure preserve the host flow and Spec Editor approval
     const browserOptions = { headless: true, ...(process.env.ASSISTANT_UI_BROWSER_PATH ? { executablePath: process.env.ASSISTANT_UI_BROWSER_PATH } : {}) };
     browser = await chromium.launch(browserOptions); const page = await browser.newPage();
     await page.goto(`http://127.0.0.1:${app.address().port}`);
-    await expect(page.getByRole('button', { name: 'Approve architecture', exact: true })).toBeVisible();
+    const approval = page.getByRole('button', { name: 'Approve architecture', exact: true });
+    const feedback = page.getByRole('textbox', { name: 'Revision feedback', exact: true });
+    await expect(approval).toBeVisible();
+    await expect(approval).toBeDisabled();
+    await expect(approval).toHaveAccessibleDescription(/Answer the open questions in Revision feedback/);
+    await expect(feedback).toHaveAccessibleDescription(/select Revise architecture/);
+    await expect(page.locator('#dock')).toContainText('Should the Component retain the carry bit?');
+
+    const originalFlow = waiting.id;
+    const revise = page.getByRole('button', { name: 'Revise architecture', exact: true });
+    await expect(revise).toBeEnabled();
+    script(runtime, 'flow_create_spec_with_component', 'Browser adder', 'browser_adder');
+    await feedback.fill('Retain the carry bit.');
+    await revise.click();
+    await expect(approval).toBeEnabled();
+    await expect(page.getByText('Approval is blocked.', { exact: false })).toHaveCount(0);
+    waiting = runtime.ctx.flows.list({ kind: 'host', sessionId: source.id }).findLast(flow => flow.id !== originalFlow);
+    assert.equal(waiting?.pending?.request.kind, 'architecture');
     await expect(page.locator('#dock pre')).toHaveCount(0);
     await expect(page.locator('#dock')).toContainText('Unsigned adder');
     await expect(page.locator('#dock').getByRole('button', { name: 'Approve architecture', exact: true })).toBeVisible();

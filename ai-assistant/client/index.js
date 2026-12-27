@@ -58,6 +58,7 @@ window.__ModuleLoader__.load({ id: "@spec2gds/harness-web", factory: (require) =
     .s2g-error{color:#b42318;margin-top:7px}
     .s2g-flow-approval{box-sizing:border-box;width:min(var(--dsh-chat-content-width,760px),calc(100% - 32px));margin-inline:auto;padding-inline:var(--dsh-composer-dock-inset,8px)}
     .s2g-review .s2g-actions,.s2g-flow-approval .s2g-actions{flex-wrap:wrap}
+    .s2g-actions button:disabled{opacity:.55;cursor:default}
     .s2g-architecture-feedback{display:grid;gap:6px;margin-block:12px}
     .s2g-architecture-feedback textarea{box-sizing:border-box;width:100%;min-width:0;min-height:6em;resize:vertical;padding:8px;border:1px solid color-mix(in srgb,currentColor 30%,transparent);border-radius:6px;background:transparent;color:inherit;font:inherit}
     body:has(.s2g-dock-pending-architecture [data-s2g-architecture-review="pending"]) [data-s2g-flow-review] [data-s2g-architecture-review="pending"]{display:none}
@@ -682,6 +683,7 @@ window.__ModuleLoader__.load({ id: "@spec2gds/harness-web", factory: (require) =
     const [feedback, setFeedback] = React.useState("");
     const [busy, setBusy] = React.useState(false);
     const [error, setError] = React.useState("");
+    const approvalHintId = React.useId();
     React.useEffect(() => {
       let mounted = true;
       api(`/architecture-reviews/${encodeURIComponent(request.reviewId)}`)
@@ -702,8 +704,9 @@ window.__ModuleLoader__.load({ id: "@spec2gds/harness-web", factory: (require) =
     const plan = record(value.plan);
     const information = architectureInformation(plan, value.elaborations);
     const actionable = !historical && value.status === "pending" && flow.status === "waiting" && flow.pending?.request?.review_id === value.reviewId;
+    const needsInput = actionable && Boolean(plan.open_questions?.length);
     return h("article", { className: "s2g-review", "data-s2g-architecture-review": historical ? "historical" : value.status, "data-s2g-architecture-review-id": value.reviewId },
-      h("header", null, h("h4", null, `${value.reviewNumber ? `Review ${value.reviewNumber} · ` : ""}${plan.title || "Architecture review"}`), h("span", { className: "s2g-state" }, label(value.status))),
+      h("header", null, h("h4", null, `${value.reviewNumber ? `Review ${value.reviewNumber} · ` : ""}${plan.title || "Architecture review"}`), h("span", { className: "s2g-state" }, needsInput ? "Needs input" : label(value.status))),
       ["components", "designs"].filter(key => plan[key]?.length).map(key => h("section", { key }, h("h5", null, label(key)), (Array.isArray(plan[key]) ? plan[key] : []).map((item, index) =>
         h("article", { key: index, className: "s2g-content-card" }, h("h6", null, item.name || label(key).replace(/s$/, "")), h(ValueTree, { value: Object.fromEntries(Object.entries(item).filter(([field]) => field !== "name")) }))))),
       h("section", null, h("h5", null, "Interfaces"), information.interfaces.map((item, index) => h("article", { key: index, className: "s2g-content-card" },
@@ -714,7 +717,8 @@ window.__ModuleLoader__.load({ id: "@spec2gds/harness-web", factory: (require) =
                 port.evaluated && port.range && !/^\[?[+-]?\d+(?::[+-]?\d+)?\]?$/.test(port.range) ? h("small", { style: { display: "block" } }, `At defaults: ${port.evaluated.left}:${port.evaluated.right}`) : null),
               h("td", null, port.description || "Description not recorded", Object.keys(port.details).length ? h(ValueTree, { value: port.details }) : null))))))))),
       information.parameters.length ? h("section", null, h("h5", null, "Parameters"), information.parameters.map((parameter, index) => h("article", { key: index, className: "s2g-content-card" },
-        h("h6", null, parameter.name), h("p", null, `${parameter.rtl_type || "Untyped"} · Default: ${parameter.value}`), parameter.description ? h("p", null, parameter.description) : null))) : null,
+        h("h6", null, parameter.name), h("p", null, parameter.rtl_type || "Untyped", " · ",
+          String(parameter.value ?? "").trim() ? `Default: ${parameter.value}` : "No default specified"), parameter.description ? h("p", null, parameter.description) : null))) : null,
       Object.keys(information.behavior).length ? h("section", null, h("h5", null, "Behavior"), h(ValueTree, { value: information.behavior })) : null,
       information.interfaces.filter(group => group.constant_context?.trim()).map((group, index) => h("section", { key: `constants-${index}` }, h("h5", null, `${group.component} · Interface constants`), h("pre", null, group.constant_context))),
       ["clocks_resets", "decomposition_rationale", "assumptions", "open_questions"].filter(key => plan[key]?.length).map(key =>
@@ -722,11 +726,16 @@ window.__ModuleLoader__.load({ id: "@spec2gds/harness-web", factory: (require) =
       Array.isArray(value.proposed_operations) ? h("section", null, h("h5", null, "Planned changes"), value.proposed_operations.map((operation, index) =>
         h("article", { key: index, className: "s2g-content-card" }, h("h6", null, operationLabel(operation)), h(ValueTree, { value: Object.fromEntries(Object.entries(operation).filter(([key]) => key !== "type")) })))) : null,
       actionable ? h("div", null,
-        h("label", { className: "s2g-architecture-feedback" }, "Revision feedback", h("textarea", { rows: 4, value: feedback, onChange: event => setFeedback(event.target.value) })),
+        needsInput ? h("p", { id: approvalHintId, role: "status" },
+          "Approval is blocked. Answer the open questions in Revision feedback, then select Revise architecture.") : null,
+        h("label", { className: "s2g-architecture-feedback" }, "Revision feedback", h("textarea", {
+          rows: 4, value: feedback, "aria-describedby": needsInput ? approvalHintId : undefined,
+          onChange: event => setFeedback(event.target.value),
+        })),
         h("div", { className: "s2g-actions" },
           h("button", { disabled: busy, onClick: () => decide("cancel") }, "Cancel"),
           h("button", { disabled: busy, onClick: () => decide("revise") }, "Revise architecture"),
-          h("button", { className: "primary", disabled: busy || Boolean(plan.open_questions?.length), onClick: () => decide("approve") }, "Approve architecture"))) : null,
+          h("button", { className: "primary", disabled: busy || needsInput, "aria-describedby": needsInput ? approvalHintId : undefined, onClick: () => decide("approve") }, "Approve architecture"))) : null,
       value.feedback ? h("p", null, "Review feedback: ", value.feedback) : null,
       error ? h("p", { className: "s2g-error", role: "alert" }, error) : null);
   }
