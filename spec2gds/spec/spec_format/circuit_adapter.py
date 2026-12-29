@@ -656,7 +656,8 @@ def project_design_to_circuit(
     )
     referenced_component_ids = {instance["component_id"] for instance in circuit_instances}
     for definition in circuit_components:
-        definition["editable"] = definition["id"] in referenced_component_ids
+        if definition["id"] in referenced_component_ids:
+            definition.update(origin="local", editable=True)
     _attach_catalog_provenance(revision, circuit_components, component_entity_id_by_id)
     layout = _project_layout(revision, design.ref, source_map)
     timing = _project_timing(revision, design.ref, source_map)

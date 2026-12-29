@@ -9,7 +9,7 @@ module evaluation_tb;
       expected=0; request=8'(value);
       for(int bitno=0;bitno<8;bitno++) if(request[bitno]) expected=bitno;
       #1;
-      if(valid !== (value!=0) || index !== 3'(expected)) $fatal(1,"priority encoder failed");
+      if(valid !== (value!=0) || index !== 3'(expected)) $fatal(1,"priority encoder failed: request=%h expected index=%0d valid=%b got index=%0d valid=%b", request, expected, value!=0, index, valid);
     end
     $display("EVALUATION_PASS"); $finish;
   end

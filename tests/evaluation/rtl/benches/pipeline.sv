@@ -10,6 +10,12 @@ module evaluation_tb;
       @(posedge clk); expected=reset ? '0 : first; first=reset ? '0 : din;
       #1; if(dout !== expected) $fatal(1,"registered pipeline latency/reset failed");
     end
+    @(negedge clk); reset=0; din='1;
+    repeat (2) @(posedge clk);
+    @(negedge clk); #1; reset=1; #1;
+    if(dout !== '1) $fatal(1,"synchronous reset changed output before the clock edge");
+    @(posedge clk); #1;
+    if(dout !== '0) $fatal(1,"synchronous reset failed at the clock edge");
     $display("EVALUATION_PASS"); $finish;
   end
 endmodule

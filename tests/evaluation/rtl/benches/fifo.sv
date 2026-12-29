@@ -51,6 +51,8 @@ module evaluation_tb;
     join
     settle(); for(int i=D;i<D+D/2;i++) read_word(W'(i));
     settle(); if(!rempty) $fatal(1,"concurrent unequal-clock transfers lost ordering");
+    @(negedge rclk); #1; rrstn=0; #1;
+    if(rdata !== '0 || !rempty) $fatal(1,"read reset did not take effect before the next read clock edge");
     $display("EVALUATION_PASS"); $finish;
   end
   initial begin #100000; $fatal(1,"FIFO timeout"); end

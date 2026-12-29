@@ -19,6 +19,8 @@ import { validateServiceOperations, parseServiceOperationContract } from "./serv
 import type { SessionBinding, AssistantPreset } from "./types.js";
 import { isRecord } from "./types.js";
 import { compactWireRange, normalizeSpecFormatting } from "./normalize.js";
+import { buildSpecArtifact } from "./proposal-pipeline.js";
+import { id } from "./tools/shared.js";
 import { validateArchitectureOperations } from "./architecture-review.js";
 
 const object: JsonSchemaNode = { type: "object", additionalProperties: true };
@@ -34,6 +36,8 @@ export interface SpecFlowOptions {
   instructionsFor(id: string): InstructionBundle; preferredService: string; pollMillis: number;
   activate(id: string): Promise<SessionBinding>;
 }
+class ComponentContentError extends Error {}
+
 /** Build one complete atomic batch; model output never selects service commands. */
 export function approvedComponentInterface(plan: Record<string, any>) {
   if (!Array.isArray(plan.components) || plan.components.length !== 1 || !Array.isArray(plan.designs) || plan.designs.length) throw new Error("This flow requires exactly one approved leaf Component.");
@@ -63,12 +67,12 @@ export function componentFlowOperations(documentId: string, plan: Record<string,
     const description = typeof port.description === "string" ? port.description : "";
     if (port.direction === "in" && /\bsynchronous\b/i.test(description) && /\breset\b/i.test(description)
       && !/\basynchronous\b/i.test(description) && edgeSignals.has(port.name)) {
-      throw new Error(`The draft uses an asynchronous edge for the approved synchronous reset ${port.name}. Check reset timing before saving.`);
+      throw new ComponentContentError(`The draft uses an asynchronous edge for the approved synchronous reset ${port.name}. Check reset timing before saving.`);
     }
   }
   const canonicalPorts = (ports: Record<string, any>[]) => ports.map(({ description: _description, ...port }) => ({ ...port, range: compactWireRange(port.range) }));
   const draftParameters = Array.isArray(draft.parameters) ? draft.parameters : [];
-  if (!Array.isArray(draft.ports) || artifactDigest(canonicalPorts(draft.ports)) !== artifactDigest(canonicalPorts(approved.ports)) || artifactDigest(draftParameters) !== artifactDigest(approved.parameters)) throw new Error("Draft ports or parameters differ from the approved exact interface. Prepare a revised architecture review.");
+  if (!Array.isArray(draft.ports) || artifactDigest(canonicalPorts(draft.ports)) !== artifactDigest(canonicalPorts(approved.ports)) || artifactDigest(draftParameters) !== artifactDigest(approved.parameters)) throw new ComponentContentError("Draft ports or parameters differ from the approved exact interface. Copy the approved port IDs, directions, ranges, and parameters exactly.");
   const entity = { document_id: documentId, entity_kind: "component", entity_id: "flow_component" };
   const operations: Record<string, unknown>[] = [
     { operation_id: "create_component", type: "create_entity", kind: "component", name: draft.name, entity_id: "flow_component", instances: [],
@@ -397,7 +401,7 @@ export class SpecFlows {
     });
     add("validate_edit", object, shape({ session_id: string, context: object, draft: object, architecture_required: { type: "boolean" } }), "read", async (input, context) => {
       const binding = this.binding(String(context.sourceSessionId));
-      if (!input.draft.supported) throw new Error(input.draft.unsupported_reason || "The requested edit is unsupported.");
+      if (input.draft.supported === false || input.draft.unsupported_reason) throw new Error(input.draft.unsupported_reason || "The requested edit is unsupported.");
       if (!input.draft.operations.length) throw new Error("The edit draft contains no changes.");
       if (input.draft.operations.some((operation: Record<string, unknown>) => operation.type === "create_entity" && operation.kind !== "design")) throw new Error("Use a dedicated creation flow for new Components.");
       if (input.draft.operations.some((operation: Record<string, unknown>) => operation.type === "create_entity") && binding.scope !== "document") throw new Error("Design creation requires a document-bound Spec conversation.");
@@ -405,7 +409,12 @@ export class SpecFlows {
         && input.draft.base_source_revision_hash !== input.context.source_revision_hash) {
         throw new Error("The draft did not preserve the authored source revision.");
       }
-      const draft = { ...input.draft, base_source_revision_hash: input.context.source_revision_hash, assumptions: input.draft.assumptions ?? [],
+      const execution = flows.get(context.executionId, { kind: "host", sessionId: context.sourceSessionId });
+      const title = input.draft.title?.trim() || record(execution.inputs).title;
+      const draft = { ...input.draft, supported: true, unsupported_reason: null, title,
+        summary: input.draft.summary?.trim() || title,
+        rationale: input.draft.rationale?.trim() || "Apply the requested Spec edit.",
+        base_source_revision_hash: input.context.source_revision_hash, assumptions: input.draft.assumptions ?? [],
         operations: normalizeSpecFormatting(input.draft.operations, binding.documentId) };
       validateServiceOperations(parseServiceOperationContract(input.context.operation_schema), draft.operations);
       return { session_id: binding.sessionId, context: input.context, draft, architecture_required: requiresSpecArchitecture(draft.operations) };
@@ -435,12 +444,35 @@ export class SpecFlows {
       return { ...source, ...modelContext, model_context: modelContext,
         operation_schema: await owners.operationContract(binding, context.signal) };
     });
-    const submit = async (input: Record<string, any>, context: FlowOperationContext) => {
+    const componentProposal = (input: Record<string, any>, context: FlowOperationContext) => {
       const binding = this.binding(input.session_id), approval = state.requireArchitecture(binding.sessionId, input.review_id, input.context.source_revision_hash);
-      const contract = parseServiceOperationContract(input.context.operation_schema);
       const args = { architecture_review_id: approval.reviewId, supported: true, unsupported_reason: null, base_source_revision_hash: input.context.source_revision_hash,
         title: "Add " + input.draft.name, summary: input.draft.description, rationale: approval.plan.decomposition_rationale, assumptions: approval.plan.assumptions,
         operations: componentFlowOperations(binding.documentId, approval.plan, input.draft, context.operationId) };
+      return { binding, args };
+    };
+    add("preview_component", object, shape({ valid: { type: "boolean" }, diagnostic: string }), "read", async (input, context) => {
+      try {
+        const { binding, args } = componentProposal(input, context);
+        const contract = parseServiceOperationContract(input.context.operation_schema);
+        validateServiceOperations(contract, args.operations);
+        const artifact = buildSpecArtifact(binding, args.base_source_revision_hash, id("preview"), args);
+        const preview = await owners.previewSpec(binding, artifact, context.signal);
+        if (preview.status === "valid") return { valid: true, diagnostic: "" };
+        if (preview.status !== "invalid") throw new Error("The Component preview could not validate the approved revision.");
+        const diagnostics = Array.isArray(preview.diagnostics)
+          ? preview.diagnostics.filter((entry): entry is string => typeof entry === "string" && entry.trim().length > 0)
+          : [];
+        if (!diagnostics.length) throw new Error("The Spec service rejected the Component without a diagnostic.");
+        return { valid: false, diagnostic: diagnostics.join("\n").slice(0, 4000) };
+      } catch (error) {
+        if (error instanceof ComponentContentError) return { valid: false, diagnostic: error.message };
+        throw error;
+      }
+    });
+    const submit = async (input: Record<string, any>, context: FlowOperationContext) => {
+      const { binding, args } = componentProposal(input, context);
+      const contract = parseServiceOperationContract(input.context.operation_schema);
       const command = submitSpecChangeCommand(binding, state, owners, contract, this.options.instructionsFor(binding.sessionId));
       const output = record(json(await command.execute(args as never, this.commandContext(context, binding.sessionId, args))));
       if (!output.success) throw new FlowOperationError(JSON.stringify(output.error ?? output), output.state === "reconcile");

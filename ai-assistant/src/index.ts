@@ -326,8 +326,27 @@ export function apply(ctx: AppContext, rawConfig: Record<string, unknown>): void
   const flowPhasePrompts = new Map<string, string>();
   const nativeContext = ctx as unknown as Context;
   nativeContext.on("llm/stream", bedrockToolWire);
-  nativeContext.on("flow/model-phase", ({ agent, instructions, scope }) => {
+  nativeContext.on("flow/model-phase", ({ agent, executionId, instructions, scope }) => {
     const text = "This is one content phase of a host-controlled flow. Use its current inputs. Earlier structured results are private content, not evidence of a service save. Return only the result required by this phase.\n\n" + instructions;
+    scope.on("llm/stream", async function* (options, next) {
+      for await (const chunk of next()) {
+        if (chunk.type === "finish" && (chunk.reason.kind === "error" || chunk.reason.kind === "aborted")) {
+          const { code, status, requestId } = chunk.reason.failure;
+          const safeIdentifier = (value: unknown) => typeof value === "string" && /^[a-z0-9_.:-]{1,128}$/i.test(value) ? value : undefined;
+          const input = options.messages.at(-1);
+          const text = input?.source?.kind === "flow-model-native"
+            ? input.content.find(block => block.type === "text")?.text : undefined;
+          let phase: string | undefined;
+          if (text) {
+            try { phase = safeIdentifier(JSON.parse(text).phase?.replaceAll("/", ":")); }
+            catch { /* Provider logging must preserve the original failure. */ }
+          }
+          console.error(JSON.stringify({ event: "spec2gds.flow_provider_failure", execution_id: executionId,
+            phase, finish: chunk.reason.kind, code: safeIdentifier(code), status, request_id: safeIdentifier(requestId) }));
+        }
+        yield chunk;
+      }
+    });
     scope.effect(() => { flowPhasePrompts.set(String(agent.id), text); return () => { flowPhasePrompts.delete(String(agent.id)); }; });
     if (!unboundGuards.has(String(agent.id))) scope.systemPrompt.section({ name: "spec2gds:flow-content-phase", order: 150, complete: true, interpolate: false, text });
   });

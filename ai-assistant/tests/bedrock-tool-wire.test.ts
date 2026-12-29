@@ -258,6 +258,24 @@ test("Bedrock restores the supported flag for an otherwise complete Spec edit", 
   }
 });
 
+test("Bedrock normalizes metadata drafts while retaining the revision and description", async () => {
+  const { nodes } = JSON.parse((await import("node:fs")).readFileSync(
+    new URL("../profile/catalog/flows/edit_spec.yaml", import.meta.url), "utf8",
+  ));
+  const tool = { ...flow, parameters: { properties: { value: nodes.find((node: { id: string }) => node.id === "draft").outputSchema } } };
+  const operations = [{ type: "set_entity_metadata", description: "Preserved text. Appended detail." }];
+  const value = { unsupported_reason: null, summary: "Append detail", rationale: "Designer requested it.",
+    assumptions: "[].", source_revision_hash: "sha256:source", description: operations[0]!.description, operations };
+  assert.deepEqual(await dispatch(tool, { value }), { value: {
+    supported: true, unsupported_reason: null, title: value.summary, summary: value.summary, rationale: value.rationale,
+    assumptions: [], base_source_revision_hash: value.source_revision_hash, operations,
+  } });
+  const conflictingRevision = { ...value, base_source_revision_hash: "sha256:other" };
+  assert.deepEqual(await dispatch(tool, { value: conflictingRevision }), { value: { ...conflictingRevision, assumptions: [] } });
+  const distinctDescription = { ...value, description: "Different text" };
+  assert.deepEqual(await dispatch(tool, { value: distinctDescription }), { value: { ...distinctDescription, assumptions: [] } });
+});
+
 test("Bedrock corrects malformed Circuit operation ID keys without replacing supplied IDs", async () => {
   const operation = { type: "add_boundary_terminal", terminal: { id: "a" } };
   const first = { ...operation, "-operation_id": "add_a" };
@@ -303,4 +321,44 @@ test("Bedrock recovers only the supplied name and constant context of a single l
     const value = JSON.parse(JSON.stringify(incomplete));
     assert.deepEqual(await dispatch(tool, { value }), { value });
   }
+});
+
+test("Bedrock repairs matching single-leaf architecture delimiters without losing fields", async () => {
+  const { nodes } = JSON.parse((await import("node:fs")).readFileSync(
+    new URL("../profile/catalog/flows/architecture.yaml", import.meta.url), "utf8",
+  ));
+  const tool = { ...flow, parameters: { properties: { value: nodes.find((node: { id: string }) => node.id === "draft").outputSchema } } };
+  const component = { name: "fifo", purpose: "Buffer transfers." };
+  const group = { component: "fifo", ports: [], parameters: [], constant_context: "" };
+  const value = { title: "FIFO", designs: [], components: "[" + JSON.stringify(component).slice(0, -1) + "]}",
+    interfaces: "[" + JSON.stringify(group) };
+  assert.deepEqual(await dispatch(tool, { value }), { value: { ...value, components: [component], interfaces: [group] } });
+  const mismatch = { ...value, interfaces: "[" + JSON.stringify({ ...group, component: "other" }) };
+  assert.deepEqual(await dispatch(tool, { value: mismatch }), { value: mismatch });
+});
+
+test("Bedrock preserves a description edit when repairing the rationale field name", async () => {
+  const { nodes } = JSON.parse((await import("node:fs")).readFileSync(
+    new URL("../profile/catalog/flows/edit_spec.yaml", import.meta.url), "utf8",
+  ));
+  const tool = { ...flow, parameters: { properties: { value: nodes.find((node: { id: string }) => node.id === "draft").outputSchema } } };
+  const operations = [{ operation_id: "append", type: "set_entity_metadata",
+    entity: { document_id: "doc", entity_kind: "component", entity_id: "counter" }, description: "Original text. Added detail." }];
+  assert.deepEqual(await dispatch(tool, { value: { operations, rational: "Explain the saved implementation." } }),
+    { value: { operations, rationale: "Explain the saved implementation." } });
+  const contradiction = { operations, rational: "First", rationale: "Second" };
+  assert.deepEqual(await dispatch(tool, { value: contradiction }), { value: contradiction });
+});
+
+test("Bedrock separates architecture assumptions from an encoded adjacent question list", async () => {
+  const { nodes } = JSON.parse((await import("node:fs")).readFileSync(
+    new URL("../profile/catalog/flows/architecture.yaml", import.meta.url), "utf8",
+  ));
+  const tool = { ...flow, parameters: { properties: { value: nodes.find((node: { id: string }) => node.id === "draft").outputSchema } } };
+  const assumptions = ["The adder is combinational."];
+  const value = { title: "Adder", components: [{ name: "adder" }], designs: [], interfaces: [],
+    assumptions: JSON.stringify(assumptions) + ', "open_questions": []' };
+  assert.deepEqual(await dispatch(tool, { value }), { value: { ...value, assumptions, open_questions: [] } });
+  const conflict = { ...value, open_questions: ["Which inputs are signed?"] };
+  assert.deepEqual(await dispatch(tool, { value: conflict }), { value: conflict });
 });

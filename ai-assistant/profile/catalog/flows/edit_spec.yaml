@@ -1,6 +1,6 @@
 {
   "id": "spec2gds.edit_spec",
-  "version": "3.0.8",
+  "version": "3.0.9",
   "description": "Edit the bound Spec or selected Component or Design through a reviewed, revision-checked atomic save.",
   "inputSchema": {
     "type": "object",
@@ -109,11 +109,6 @@
           }
         },
         "required": [
-          "supported",
-          "unsupported_reason",
-          "title",
-          "summary",
-          "rationale",
           "operations"
         ],
         "additionalProperties": false

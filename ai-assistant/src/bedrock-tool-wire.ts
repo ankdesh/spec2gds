@@ -22,7 +22,7 @@ function bulletList(text: string): string[] | undefined {
 
 function assumptionsList(text: string): string[] | undefined {
   const trimmed = text.trim();
-  if (!trimmed) return [];
+  if (!trimmed || trimmed === "[].") return [];
   let value: unknown;
   try {
     value = JSON.parse(trimmed);
@@ -117,6 +117,11 @@ function trimObjectKeys(value: unknown): boolean {
 function specDraftWireFields(value: Record<string, unknown>, schema: unknown): boolean {
   let changed = false;
   const fields = properties(schema);
+  if (fields.operations && fields.rationale && !Object.hasOwn(value, "rationale") && typeof value.rational === "string") {
+    value.rationale = value.rational;
+    delete value.rational;
+    changed = true;
+  }
   if (fields.assumptions && isRecord(fields.assumptions) && fields.assumptions.type === "array" && typeof value.assumptions === "string") {
     const decoded = assumptionsList(value.assumptions);
     if (decoded !== undefined) { value.assumptions = decoded; changed = true; }
@@ -126,15 +131,6 @@ function specDraftWireFields(value: Record<string, unknown>, schema: unknown): b
     if (normalizedStatus === "supported" || normalizedStatus === "unsupported") {
       value.supported = normalizedStatus === "supported";
       delete value.status;
-      changed = true;
-    }
-  }
-  if (fields.supported && fields.unsupported_reason && fields.operations
-    && !Object.hasOwn(value, "supported") && !Object.hasOwn(value, "status")
-    && value.unsupported_reason === null && Array.isArray(value.operations) && value.operations.length) {
-    const candidate = { ...value, supported: true };
-    if (!validateJsonSchemaValue(schema as JsonSchemaNode, candidate).length) {
-      value.supported = true;
       changed = true;
     }
   }
@@ -164,11 +160,70 @@ function specDraftWireFields(value: Record<string, unknown>, schema: unknown): b
 
     }
   }
+  if (fields.supported && fields.unsupported_reason && fields.operations
+    && value.unsupported_reason === null && Array.isArray(value.operations) && value.operations.length) {
+    const candidate = { ...value };
+    if (!Object.hasOwn(candidate, "supported") && !Object.hasOwn(candidate, "status")) candidate.supported = true;
+    if (candidate.supported === true && !Object.hasOwn(candidate, "title")
+      && typeof candidate.summary === "string" && candidate.summary.trim()) {
+      candidate.title = candidate.summary.trim().slice(0, 120);
+    }
+    // Preserve the revision check when the model copies the context field name.
+    if (fields.base_source_revision_hash && !fields.source_revision_hash
+      && typeof candidate.source_revision_hash === "string"
+      && (!Object.hasOwn(candidate, "base_source_revision_hash") || candidate.base_source_revision_hash === candidate.source_revision_hash)) {
+      candidate.base_source_revision_hash = candidate.source_revision_hash;
+      delete candidate.source_revision_hash;
+    }
+    // Some metadata edits repeat the exact operation text at the draft level.
+    if (!fields.description && typeof candidate.description === "string"
+      && value.operations.length === 1 && isRecord(value.operations[0])
+      && value.operations[0].type === "set_entity_metadata" && value.operations[0].description === candidate.description) {
+      delete candidate.description;
+    }
+    if (!validateJsonSchemaValue(schema as JsonSchemaNode, candidate).length) {
+      if (!Object.hasOwn(candidate, "source_revision_hash") && Object.hasOwn(value, "source_revision_hash")) {
+        delete value.source_revision_hash;
+        changed = true;
+      }
+      if (!Object.hasOwn(candidate, "description") && Object.hasOwn(value, "description")) {
+        delete value.description;
+        changed = true;
+      }
+      if (Object.keys(candidate).some(key => candidate[key] !== value[key])) changed = true;
+      Object.assign(value, candidate);
+    }
+  }
   return changed;
 }
 
 function architectureWireFields(value: Record<string, unknown>, schema: unknown): boolean {
   const fields = properties(schema);
+  if (fields.components && fields.interfaces && typeof value.components === "string") {
+    const source = value.components.trim();
+    const components = jsonArray(source) ?? (source.startsWith("[{") && source.endsWith("]}")
+      ? jsonArray(source.slice(0, -2) + "}]") : undefined);
+    const interfaces = typeof value.interfaces === "string"
+      ? jsonArray(value.interfaces) ?? completeInterfaceList(value.interfaces, components)
+      : value.interfaces;
+    if (components?.length === 1 && isRecord(components[0]) && Array.isArray(interfaces) && interfaces.length === 1
+      && isRecord(interfaces[0]) && components[0].name === interfaces[0].component
+      && !validateJsonSchemaValue(schema as JsonSchemaNode, { ...value, components, interfaces }).length) {
+      Object.assign(value, { components, interfaces });
+      return true;
+    }
+  }
+  if (fields.components && fields.assumptions && fields.open_questions && typeof value.assumptions === "string") {
+    // Some responses serialize these two neighboring architecture fields together.
+    const decoded = argumentsRecord(`{"assumptions":${value.assumptions}}`);
+    if (decoded && Object.keys(decoded).length === 2 && Array.isArray(decoded.assumptions)
+      && Array.isArray(decoded.open_questions)
+      && (!Object.hasOwn(value, "open_questions") || JSON.stringify(value.open_questions) === JSON.stringify(decoded.open_questions))
+      && !validateJsonSchemaValue(schema as JsonSchemaNode, { ...value, ...decoded }).length) {
+      Object.assign(value, decoded);
+      return true;
+    }
+  }
   if (!fields.components || !fields.interfaces || !Array.isArray(value.interfaces) || value.interfaces.length !== 1) return false;
   const group = value.interfaces[0];
   if (!isRecord(group) || typeof group.component !== "string" || !group.component.trim()) return false;
@@ -390,7 +445,8 @@ export async function* bedrockToolWire(
           const decoded = field === "assumptions" ? assumptionsList(encoded)
             : chunk.block.name === "prepare_circuit_proposal" && field === "operations" ? circuitOperationList(encoded)
             : chunk.block.name === "structured_output" && field === "operations" ? repairOperationArray(encoded)
-            : jsonArray(encoded) ?? (chunk.block.name === "structured_output" && field === "interfaces"
+            : jsonArray(encoded) ?? (field === "open_questions" && encoded.trim() === "[]]" ? [] : undefined)
+              ?? (chunk.block.name === "structured_output" && field === "interfaces"
               ? completeInterfaceList(encoded, value.components) : undefined);
           if (decoded !== undefined) {
             value[field] = decoded;

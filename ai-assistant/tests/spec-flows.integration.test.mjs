@@ -67,7 +67,12 @@ function script(runtime, toolName, title, component, invalidDraft = false, inter
         assert.equal(data.inputs.authoring_context.operation_schema, undefined);
         assert.equal(data.inputs.authoring_context.pages, undefined);
       }
-      args = data.phase.startsWith('architecture/') ? { ...plan(component), open_questions: interfaceOptions.openQuestions ?? [], interfaces: [{ component, ports: scriptPorts, parameters, constant_context }] } : { name: component, ports: scriptPorts, parameters, description: invalidDraft ? '' : 'Adds two unsigned 8-bit inputs and retains the carry bit.', narrative: 'The sum includes the carry bit.', systemverilog: body };
+      args = data.phase.startsWith('architecture/') ? { ...plan(component), open_questions: interfaceOptions.openQuestions ?? [], interfaces: [{ component, ports: scriptPorts, parameters, constant_context }] } : { name: component, ports: scriptPorts, parameters, description: invalidDraft ? '' : 'Adds two unsigned 8-bit inputs and retains the carry bit.', narrative: 'The sum includes the carry bit.', systemverilog: data.phase.endsWith("/repair") ? body : (interfaceOptions.firstBody ?? body) };
+      if (data.phase.endsWith("/repair")) {
+        assert.match(data.inputs.validation_error, interfaceOptions.firstPorts ? /approved exact interface/ : /not driven/i);
+      } else if (data.phase.endsWith("/draft") && !data.phase.startsWith("architecture/") && interfaceOptions.firstPorts) {
+        args.ports = interfaceOptions.firstPorts;
+      }
     } else if (last?.source.kind === 'user') { assert.equal(options.tools.some(tool => ['prepare_spec_document_creation', 'prepare_architecture_review', 'prepare_spec_proposal'].includes(tool.name)), false, 'Spec has no legacy mutation tools'); assert.match(options.messages.filter(message => message.role === 'system').flatMap(message => message.content).filter(block => block.type === 'text').map(block => block.text).join('\n'), /flow_create_empty_spec|flow_add_component/, 'Native complete prompts must expose the available flow guidance'); name = toolName; args = { title, request: 'Create ' + component + ' with ports, description, narrative and functional SystemVerilog.' }; }
     if (name) {
       yield { type: 'block-start', index: 0, blockType: 'tool-call' };
@@ -128,11 +133,36 @@ for (const policy of ['automatic', 'review']) for (const preset of ['focused', '
       try {
         const sessions = ['source', ...state.listBindings(true).map(binding => binding.sessionId)];
         const flows = sessions.flatMap(id => ctx.flows.list({ kind: 'host', sessionId: SessionId(id) }));
-        await writeFile(`/tmp/spec-flow-diag-${preset}-${policy}.json`, JSON.stringify({ flows, decisions: state.database.prepare('SELECT * FROM flow_decision_outbox').all(), requests: runtime.adapter.requests.map(request => ({ tools: request.tools?.map(tool => tool.name), last: request.messages.at(-1) })) }, null, 2));
+        await writeFile(join(tmpdir(), `spec-flow-diag-${preset}-${policy}.json`), JSON.stringify({ flows, decisions: state.database.prepare('SELECT * FROM flow_decision_outbox').all(), requests: runtime.adapter.requests.map(request => ({ tools: request.tools?.map(tool => tool.name), last: request.messages.at(-1) })) }, null, 2));
       } finally { state.close(); }
     }
     throw error;
   } finally { if (ctx) await ctx.fiber.dispose(); if (owner) await owner.close(); await rm(directory, { recursive: true, force: true }); }
+});
+
+for (const invalidDraft of [
+  { name: "undriven output", firstBody: "wire unused = &{a,b};" },
+  { name: "changed port ID", firstPorts: ports.map(port => port.name === "sum" ? { ...port, name: "sum_out" } : port) },
+]) test(`a rejected Component preview gets one repair before submission for ${invalidDraft.name}`, { timeout: 60000 }, async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'spec-flow-repair-'));
+  let serviceProcess, runtime;
+  try {
+    serviceProcess = await service(directory, 'automatic');
+    runtime = await boot(directory, serviceProcess.url);
+    runtime.directory = directory;
+    const source = (await runtime.ctx.agents.create({ sessionId: SessionId('source'),
+      meta: { agentPreset: 'focused' }, agentOptions: { provider: 'mock', model: 'mock' } })).agent;
+    script(runtime, 'flow_create_spec_with_component', 'Repair adder', 'repair_adder', false,
+      invalidDraft);
+    const complete = await approve(runtime, await start(runtime, source), 'automatic');
+    assert.equal(complete.usage.requests, 3);
+    assert.equal(complete.result.state, 'applied');
+    assert.equal(complete.nodes.filter(node => node.id.endsWith('/repair')).length, 1);
+  } finally {
+    if (runtime) await runtime.ctx.fiber.dispose();
+    if (serviceProcess) await serviceProcess.close();
+    await rm(directory, { recursive: true, force: true });
+  }
 });
 
 test('explicit architecture revision reuses a confirmed Spec after authoring failed', { timeout: 60000 }, async () => {
@@ -502,8 +532,7 @@ async function edited(runtime, destination, { componentId, documentId, structura
     const args = phase.phase.startsWith('architecture/') ? {
       title: 'Add a port to the existing Component', components: [], designs: [], interfaces: [], concrete_configuration: {},
     } : {
-      supported: true, unsupported_reason: null, ...(stale ? { base_source_revision_hash: 'sha256:' + '1'.repeat(64) } : {}),
-      title: 'Refine the saved Component', summary: 'Refine its description.', rationale: 'Requested edit.',
+      ...(stale ? { base_source_revision_hash: 'sha256:' + '1'.repeat(64) } : {}),
       operations: [{ operation_id: 'describe', type: 'set_entity_metadata', entity, description: 'Revised by the explicit edit flow.' },
         ...(structural ? [{ operation_id: 'extra', type: 'upsert_component_port', component: entity, port: { name: 'enable', family: 'wire', direction: 'in' } }] : [])],
     };

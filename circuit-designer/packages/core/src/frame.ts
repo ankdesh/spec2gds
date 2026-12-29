@@ -70,10 +70,10 @@ export function normalizeSideOrders(
     if (placement) bySide[placement.side].push(terminal);
   }
   const next: Record<string, TerminalPlacement> = { ...placements };
-  for (const [side, items] of Object.entries(bySide) as Array<[TerminalPlacement["side"], CircuitTerminalView[]]>) {
+  for (const items of Object.values(bySide)) {
     items.sort((a, b) => (next[a.id]?.order ?? 0) - (next[b.id]?.order ?? 0) || a.id.localeCompare(b.id));
     items.forEach((item, index) => {
-      next[item.id] = { side, order: index, locked: next[item.id]?.locked ?? false };
+      next[item.id] = { ...placements[item.id]!, order: index };
     });
   }
   return next;

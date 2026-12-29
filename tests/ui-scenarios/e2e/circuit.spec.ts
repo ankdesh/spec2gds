@@ -9,6 +9,10 @@ async function menu(page: Page, name: string, action: string | RegExp): Promise<
   await page.getByRole("menuitem", { name, exact: true }).click();
   await page.getByRole("menuitem", typeof action === "string" ? { name: action, exact: true } : { name: action }).click();
 }
+async function approveSharedInterfaceChange(page: Page): Promise<void> {
+  const approval = page.getByRole("dialog", { name: "Approve shared Component interface changes?" });
+  await approval.getByRole("button", { name: "Approve and save to Spec" }).click();
+}
 async function localComponent(page: Page, name: string): Promise<void> {
   await menu(page, "Components", "Add new component");
   await page.getByLabel("Name", { exact: true }).fill(name);
@@ -134,6 +138,7 @@ test("@component-topology child Design navigation opens the shared implementatio
   await back.click();
   await expect(dirtyDialog).toBeVisible();
   await dirtyDialog.getByRole("button", { name: "Save & go back", exact: true }).click();
+  await approveSharedInterfaceChange(page);
   await expect(title("u_left")).toBeVisible();
   const saved = await stack.snapshot();
   expect(saved.source_revision_hash).not.toBe(snapshot.source_revision_hash);
@@ -361,6 +366,7 @@ test("@component-topology port popup editing applies to the Design and all local
   await circuitTerminal(page, "leaf0:irq_in").click();
   await expect(editor).toBeHidden();
   await circuitButton(page, "Save to Spec").click();
+  await approveSharedInterfaceChange(page);
   await expect(page.locator(".notice")).toContainText("Changes saved to the source");
   const saved = await stack.snapshot();
   const parent = saved.components.find((item: any) => item.ref.entity_id === before.component_compositions[0].component.entity_id);
@@ -1690,6 +1696,7 @@ test("@component-topology multi-level hierarchy Back to parent preserves stack, 
   const dirtyDialog = page.getByRole("dialog", { name: "Unsaved changes in child Design", exact: true });
   await expect(dirtyDialog).toBeVisible();
   await dirtyDialog.getByRole("button", { name: "Save & go back", exact: true }).click();
+  await approveSharedInterfaceChange(page);
 
   // Returned to Level 1 (Mid): updated u_inner port is visible from post-save parent reload, and Back to parent remains available!
   await expect(circuitTerminal(page, "u_inner:leaf_extra")).toBeVisible();

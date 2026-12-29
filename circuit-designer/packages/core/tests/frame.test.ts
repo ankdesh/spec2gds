@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CIRCUIT_FRAME_HEADER_HEIGHT, circuitFrameGeometry, circuitTerminalPoint, computePortDropTarget, createEmptyCircuitDocument, effectiveCircuitTerminalPlacements, projectDocument, renderCircuitSvg, simpleDocumentFixture } from "../src/index";
+import { CIRCUIT_FRAME_HEADER_HEIGHT, circuitFrameGeometry, circuitTerminalPoint, computePortDropTarget, createEmptyCircuitDocument, effectiveCircuitTerminalPlacements, normalizeSideOrders, projectDocument, renderCircuitSvg, simpleDocumentFixture } from "../src/index";
 
 describe("Component and Design frames", () => {
   it("shows an empty frame without adding hardware or changing the document", () => {
@@ -51,6 +51,16 @@ describe("Component and Design frames", () => {
     expect(points[1].x).toBe(box.x + box.width);
     expect(points[2].y).toBe(box.y + CIRCUIT_FRAME_HEADER_HEIGHT);
     expect(points[3].y).toBe(box.y + box.height);
+  });
+
+  it("compacts port order without changing explicit offsets", () => {
+    const document = createEmptyCircuitDocument("offset");
+    document.design.boundary_terminals = [{ id: "input", label: "input", direction: "input", width: 1 }];
+    const graph = projectDocument(document);
+    const saved = { "boundary:input": { side: "EAST" as const, order: 4, locked: true, offset: 0.7 } };
+    expect(normalizeSideOrders(graph.terminals, saved)).toEqual({
+      "boundary:input": { ...saved["boundary:input"], order: 0 },
+    });
   });
 
   it("fits many ports with readable spacing and stable geometry", () => {

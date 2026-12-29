@@ -540,5 +540,6 @@ def test_catalog_provenance_projects_onto_appearance_and_variants() -> None:
     }
     mux_inst = next(inst for inst in projection.document["design"]["instances"] if inst["label"] == "mux0")
     variant_comp = next(comp for comp in projection.document["components"] if comp["id"] == mux_inst["component_id"])
+    assert (variant_comp["origin"], variant_comp["editable"]) == ("local", True)
     assert variant_comp["appearance"]["properties"]["functional_component_id"] == "multiplexer"
     assert variant_comp["appearance"]["properties"]["functional_status"] == "reported_pass"

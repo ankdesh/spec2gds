@@ -3,7 +3,7 @@ import { DEFAULT_PROVIDER, resolveLiveScenarioEnvironment } from "../focused-lis
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
-import { createWriteStream, existsSync, readdirSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, cpSync, rmSync } from "node:fs";
+import { createWriteStream, existsSync, globSync, readdirSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, cpSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
@@ -455,6 +455,15 @@ async function run(): Promise<void> {
         await expect.poll(async () => {
           const flow = conversation.locator(".s2g-flow-approval").last();
           if (await flow.count()) assertEvaluationCreationFlow(await flow.getAttribute("data-s2g-flow-definition"), await flow.getAttribute("data-s2g-flow-status"), await flow.getAttribute("data-s2g-flow-error"));
+          const modelSessions = join(isolated, "assistant-state/harness-dsh-ui/sessions");
+          for (const file of globSync("**/session.v4.jsonl", { cwd: modelSessions })) {
+            for (const line of readFileSync(join(modelSessions, file), "utf8").split("\n").slice(0, -1)) {
+              if (!line.includes('"ask_user_question"')) continue;
+              const event = JSON.parse(line);
+              assert.ok(event.type !== "tool/call" || event.data?.name !== "ask_user_question",
+                "Evaluation creation asked for clarification before presenting the architecture.");
+            }
+          }
           return architectureCard.isVisible();
         }, { timeout: 60_000 }).toBe(true);
         const approvalResponse = conversation.waitForResponse(response => response.request().method() === "POST"

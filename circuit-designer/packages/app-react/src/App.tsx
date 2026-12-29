@@ -1135,7 +1135,7 @@ export function App({
     setSourceBusy(true);
     let savedAndShouldReturn = false;
     try {
-      const saved = await saveDraft(disposition);
+      const saved = await saveDraft(disposition, () => save(disposition, openInstanceName, returnAfterSave));
       if (saved && openInstanceName !== undefined) {
         const instance = saved.document.design.instances.find(item => item.label === openInstanceName);
         if (instance) await openSavedComponent(saved.document, instance.id);
@@ -1155,7 +1155,10 @@ export function App({
     }
   }
 
-  async function saveDraft(disposition?: "retain_narrative" | "remove"): Promise<CircuitSnapshot | undefined> {
+  async function saveDraft(
+    disposition: "retain_narrative" | "remove" | undefined,
+    retrySave: () => Promise<void>,
+  ): Promise<CircuitSnapshot | undefined> {
     const draft = draftRef.current;
     const saveLeaseId = lease?.lease_id ?? sourceSaveRef.current?.leaseId;
     if (!snapshot || !backend || !saveLeaseId || !draft) return;
@@ -1165,14 +1168,15 @@ export function App({
     }
     if (sourceBinding) {
       if (!editingFsm && !sourceBinding.writable) return;
-      if (!editingFsm && (!layout || layoutGraphRef.current !== graph)) {
+      // Retry the reviewed batch even if the canvas has since recalculated its layout.
+      const retry = sourceSaveRef.current?.version === draftChangeRef.current ? sourceSaveRef.current : undefined;
+      if (!retry && !editingFsm && (!layout || layoutGraphRef.current !== graph)) {
         setSaveError("Wait for the circuit layout to finish, then save again.");
         setMessage("Wait for the visible circuit layout before saving to the source.");
         return;
       }
       // Persist the actual visible geometry alongside semantic edits. Generated
       // layout is not source state until it joins this revision-guarded save batch.
-      const retry = sourceSaveRef.current?.version === draftChangeRef.current ? sourceSaveRef.current : undefined;
       const materialize: CircuitOperation[] = retry || editingFsm || !layout ? [] : [
         // Layout settings also give a blank Design a valid source-save batch.
         { operation_id: operationId("save_layout"), type: "set_layout_settings", direction: layout.layout.direction, grid_size: draft.document.layout.grid_size },
@@ -1238,7 +1242,7 @@ export function App({
             setConfirmation(undefined);
             if (pendingSave.version !== draftChangeRef.current || sourceSaveRef.current !== pendingSave) return;
             sourceSaveRef.current = { ...pendingSave, sharedInterfaceApproval: approval.revision };
-            void save();
+            void retrySave();
           },
           onCancel: () => { sourceSaveRef.current = undefined; },
         });

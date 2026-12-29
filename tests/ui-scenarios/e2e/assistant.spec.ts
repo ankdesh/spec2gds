@@ -77,6 +77,12 @@ test("fits and expands a stored 64-bit adder proposal", async ({ page }) => {
 
   await page.goto("http://assistant.test/");
   const comparison = page.getByRole("region", { name: "Circuit schematic comparison" });
+  const showChanges = async () => {
+    await expect(page.getByRole("heading", { name: "Add 64-bit wrapper" })).toBeVisible();
+    await expect(comparison).toHaveCount(0);
+    await page.getByText("Show changes", { exact: true }).click();
+  };
+  await showChanges();
   const after = comparison.locator(":scope > .s2g-diff").getByRole("img", { name: "After Circuit schematic" });
   await expect(comparison.getByText("No circuit elements")).toBeVisible();
   await expect.poll(() => after.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
@@ -108,14 +114,17 @@ test("fits and expands a stored 64-bit adder proposal", async ({ page }) => {
   await expect(expand).toBeFocused();
 
   await page.reload();
+  await showChanges();
   await expect(after).toBeVisible();
 
   review.preview.base_document = candidate;
   await page.reload();
+  await showChanges();
   await expect(comparison.locator(":scope > .s2g-diff").getByRole("img")).toHaveCount(2);
 
   review.preview.base_document = undefined;
   await page.reload();
+  await showChanges();
   await expect(comparison.getByText("Schematic unavailable")).toBeVisible();
   await expect(after).toBeVisible();
 });
