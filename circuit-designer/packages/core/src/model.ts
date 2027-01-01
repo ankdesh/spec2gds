@@ -43,6 +43,7 @@ export interface CircuitTerminalView {
   kind: "interface" | "port" | "boundary_interface" | "boundary_port";
   direction?: "in" | "out" | "inout";
   width: number | string;
+  wire_range?: string;
   role?: string;
   struct_type?: string;
   member_of?: string;
@@ -164,6 +165,7 @@ export function projectDocument(document: CircuitDocument, revision = "draft"): 
         : terminal.direction === "output" ? "out" as const
           : "inout" as const,
       width: terminal.width,
+      ...(terminal.wire_range ? { wire_range: terminal.wire_range } : {}),
       ...(terminal.struct_type ? { struct_type: terminal.struct_type } : {}),
       ...(terminal.member_of ? { member_of: `${instance.id}:${terminal.member_of}` } : {}),
       ...(terminal.struct_members ? { struct_members: terminal.struct_members } : {}),
@@ -177,6 +179,7 @@ export function projectDocument(document: CircuitDocument, revision = "draft"): 
       : terminal.direction === "output" ? "out" as const
         : "inout" as const,
     width: terminal.width,
+    ...(terminal.wire_range ? { wire_range: terminal.wire_range } : {}),
     ...(terminal.struct_type ? { struct_type: terminal.struct_type } : {}),
     ...(terminal.member_of ? { member_of: `boundary:${terminal.member_of}` } : {}),
     ...(terminal.struct_members ? { struct_members: terminal.struct_members } : {}),

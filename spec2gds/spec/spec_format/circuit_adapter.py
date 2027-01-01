@@ -239,7 +239,13 @@ def _project_port(port, ids, shapes):
     terminal_id = ids.get(port.name, "port")
     shape = shapes.get(port.name)
     if not port.members:
-        return [_terminal(replace(port, width=shape["width"] if shape else port.width), terminal_id)]
+        terminal = _terminal(replace(port, width=shape["width"] if shape else port.width), terminal_id)
+        if shape and shape["left"] is not None and (shape["right"] != 0 or shape["left"] < 0):
+            terminal["wire_range"] = f"[{shape['left']}:{shape['right']}]"
+        elif isinstance(port.width, str) and (bounds := re.fullmatch(r"\[(-?[0-9]+):(-?[0-9]+)\]", port.width)):
+            if int(bounds[2]) != 0 or int(bounds[1]) < 0:
+                terminal["wire_range"] = port.width
+        return [terminal]
     direction = _DIRECTION[port.direction]
     members = shape["members"]
     base = {"id": terminal_id, "label": port.name, "width": shape["width"], "direction": direction, "category": "port",

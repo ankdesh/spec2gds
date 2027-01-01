@@ -1885,10 +1885,11 @@ test("@smoke @circuit-reports reopens a stale route and persists the recovered r
   await expect(childPage.locator(".react-flow__edge")).toHaveCount(2);
 });
 
-async function addTestBoundaryPort(page: Page, name: string, width: string): Promise<void> {
+async function addTestBoundaryPort(page: Page, name: string, width: string, direction = "input"): Promise<void> {
   await page.getByRole("button", { name: "Add port to Design", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Add port", exact: true });
   await dialog.getByLabel("Name", { exact: true }).fill(name);
+  await dialog.getByRole("combobox", { name: "Direction", exact: true }).selectOption(direction);
   await dialog.getByLabel("Wire width or range", { exact: true }).fill(width);
   await dialog.getByRole("button", { name: "Add port", exact: true }).click();
 }
@@ -1946,4 +1947,59 @@ test("@component-topology exposes Component ports with an internal Design", asyn
   await editor.getByRole("button", { name: "Apply" }).click();
   await circuitButton(page, "Cancel changes").click();
   await expect(ports).toContainText("data_in");
+});
+
+test("bus operations preview, undo, save, and reopen exact port ranges", async ({ page, stack }) => {
+  const snapshot = await sourceDesign(stack);
+  const design = snapshot.designs[0].ref;
+  await launch(page, stack, "design", design.entity_id);
+  await menu(page, "Edit", "Begin editing");
+  for (const [name, width] of [["a", "4"], ["b", "4"], ["pattern", "2"], ["bus", "8"], ["offset_bus", "7:4"]]) {
+    await addTestBoundaryPort(page, name, width);
+  }
+  for (const [name, width] of [["packed_word", "8"], ["repeated_word", "6"], ["hi", "4"], ["lo", "4"]]) {
+    await addTestBoundaryPort(page, name, width, "output");
+  }
+
+  async function openBus(name: string, values: Record<string, string>) {
+    await menu(page, "Connect", name);
+    const dialog = page.getByRole("dialog", { name, exact: true });
+    for (const [field, port] of Object.entries(values)) {
+      await dialog.getByRole("combobox", { name: field, exact: true }).selectOption(`boundary:${port}`);
+    }
+    return dialog;
+  }
+
+  const concatenate = await openBus("Concatenate", { "Source 1": "a", "Source 2": "b", Destination: "packed_word" });
+  await expect(concatenate.getByRole("listitem").first()).toContainText(/packed_word\[7:4\] ← .*a\[3:0\]/);
+  await concatenate.getByRole("button", { name: "Apply" }).click();
+  await menu(page, "Edit", /^Undo\b/);
+  await expect(page.locator(".react-flow__edge")).toHaveCount(0);
+  await menu(page, "Edit", /^Redo\b/);
+  await expect(page.locator(".react-flow__edge")).toHaveCount(2);
+
+  const replicate = await openBus("Replicate", { Source: "pattern", Destination: "repeated_word" });
+  await expect(replicate.getByRole("alert")).toContainText("fill the destination bus");
+  await expect(replicate.getByRole("button", { name: "Apply" })).toBeDisabled();
+  await replicate.getByLabel("Copies").fill("3");
+  await expect(replicate.getByRole("listitem")).toHaveCount(3);
+  await replicate.getByRole("button", { name: "Apply" }).click();
+
+  const split = await openBus("Split", { Source: "bus", "Destination 1": "hi", "Destination 2": "lo" });
+  await expect(split.getByRole("listitem").first()).toContainText(/hi\[3:0\] ← .*bus\[7:4\]/);
+  await split.getByRole("button", { name: "Apply" }).click();
+  await circuitButton(page, "Save to Spec").click();
+  await expect(page.locator(".notice")).toContainText("Changes saved to the source");
+  const connections = (await stack.snapshot()).designs[0].connections;
+  expect(connections).toHaveLength(5);
+  const replication = connections.find((connection: { external_ports: { port_name: string }[] }) =>
+    connection.external_ports.some(port => port.port_name === "pattern"));
+  expect(replication.external_ports.filter((port: { port_name: string }) => port.port_name === "repeated_word"))
+    .toEqual([4, 2, 0].map(lsb => expect.objectContaining({ slice: { lsb, width: 2 } })));
+  await launch(page, stack, "design", design.entity_id);
+  await menu(page, "Edit", "Begin editing");
+  const reopened = await openBus("Split", { Source: "bus", "Destination 1": "hi", "Destination 2": "lo" });
+  await expect(reopened.getByText("These ranges are already connected.")).toBeVisible();
+  await expect(reopened.getByRole("combobox", { name: "Source", exact: true }).locator('option[value="boundary:offset_bus"]')).toHaveCount(0);
+  await expect(reopened.getByRole("button", { name: "Apply" })).toBeDisabled();
 });

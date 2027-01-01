@@ -126,9 +126,6 @@ def _rtl_package(
       <ipxact:internalPortReference componentInstanceRef="u0" portRef="din"/>
       <ipxact:externalPortReference portRef="ingress"/>
       <ipxact:externalPortReference portRef="egress"/>
-    </ipxact:portReferences></ipxact:adHocConnection>
-    <ipxact:adHocConnection><ipxact:name>pad_boundary</ipxact:name><ipxact:portReferences>
-      <ipxact:internalPortReference componentInstanceRef="u0" portRef="pad"/>
       <ipxact:externalPortReference portRef="pad"/>
     </ipxact:portReferences></ipxact:adHocConnection>"""
     else:
@@ -412,7 +409,7 @@ def test_sv_bodies_survive_activity_snapshot_and_render_with_v2_provenance(
         (lambda: _rtl_package(mismatch=True), "design_rtl_top", ("incompatible ranges",)),
         (lambda: _rtl_package(multiple_driver=True), "design_rtl_top", ("multiple ordinary drivers",)),
         (lambda: _rtl_package(reused_endpoint=True), "design_rtl_top", ("reuses endpoint",)),
-        (lambda: _rtl_package(multiple_boundary=True), "design_rtl_top", ("multiple external",)),
+        (lambda: _rtl_package(multiple_boundary=True), "design_rtl_top", ("bidirectional endpoint with multiple external",)),
     ],
 )
 def test_preflight_aggregates_fatal_topology_without_output(
@@ -556,3 +553,79 @@ def test_extracted_project_lints_and_runs_with_required_verilator(tmp_path: Path
 def test_unknown_top_level_boundary_is_rejected_in_source():
     with pytest.raises(ValueError, match="root_in"):
         SpecRevision.from_package(_rtl_package(top_boundary=True))
+
+
+@pytest.mark.extensive
+def test_generated_bus_connections_preserve_bit_order_and_fanout(tmp_path: Path) -> None:
+    package = SpecPackage.create("bus_operations")
+    ports = (
+        ("a", "in", 4), ("b", "in", 4), ("packed_word", "out", 8),
+        ("pattern", "in", 2), ("repeated_word", "out", 6),
+        ("bus", "in", 8), ("hi", "out", 4), ("lo", "out", 4),
+    )
+    port_xml = "".join(_wire_port(name, direction, left=str(width - 1), right="0")
+                       for name, direction, width in ports)
+    component = package.add_document(
+        "component", _xml("component", "component_bus_ops", "bus_ops",
+                          f"<ipxact:model><ipxact:ports>{port_xml}</ipxact:ports></ipxact:model>"),
+    )
+
+    def reference(port: str, bounds: tuple[int, int] | None) -> str:
+        part = (
+            f"<ipxact:partSelect><ipxact:range><ipxact:left>{bounds[0]}</ipxact:left>"
+            f"<ipxact:right>{bounds[1]}</ipxact:right></ipxact:range></ipxact:partSelect>"
+            if bounds is not None else ""
+        )
+        return f'<ipxact:externalPortReference portRef="{port}">{part}</ipxact:externalPortReference>'
+
+    nets = {
+        "concat_a": [("a", None), ("packed_word", (7, 4))],
+        "concat_b": [("b", None), ("packed_word", (3, 0))],
+        "repeat": [("pattern", None), ("repeated_word", (5, 4)),
+                   ("repeated_word", (3, 2)), ("repeated_word", (1, 0))],
+        "split_hi": [("bus", (7, 4)), ("hi", None)],
+        "split_lo": [("bus", (3, 0)), ("lo", None)],
+    }
+    connection_xml = "".join(
+        f"<ipxact:adHocConnection><ipxact:name>{name}</ipxact:name><ipxact:portReferences>"
+        + "".join(reference(port, bounds) for port, bounds in endpoints)
+        + "</ipxact:portReferences></ipxact:adHocConnection>"
+        for name, endpoints in nets.items()
+    )
+    design = package.add_document(
+        "design", _xml("design", "design_bus_ops", "bus_ops_design",
+                       f"<ipxact:adHocConnections>{connection_xml}</ipxact:adHocConnections>"),
+    )
+    component_ref = EntityRef(document_id=package.manifest.document_id, entity_id=component.entity_id, entity_kind="component")
+    design_ref = EntityRef(document_id=package.manifest.document_id, entity_id=design.entity_id, entity_kind="design")
+    package.manifest = package.manifest.model_copy(update={
+        "component_compositions": [ComponentComposition(component=component_ref, internal_design=design_ref)],
+    })
+    revision = SpecRevision.from_package(package)
+    result = invoke_activity(
+        _registry(), "rtl.generate", ActivitySnapshot.create(revision, component_ref),
+        LocalActivityScratchDirectory(tmp_path),
+    )
+    output = tmp_path / result.report["output_path"]
+    testbench = tmp_path / "bus_test.sv"
+    testbench.write_text("""
+module bus_test;
+    wire [7:0] packed_word;
+    wire [5:0] repeated_word;
+    wire [3:0] hi, lo;
+    bus_ops dut(.a(4'hA), .b(4'h3), .packed_word(packed_word),
+        .pattern(2'b10), .repeated_word(repeated_word), .bus(8'hA3), .hi(hi), .lo(lo));
+    initial begin
+        #1;
+        if (packed_word !== 8'hA3 || repeated_word !== 6'b101010 || {hi, lo} !== 8'hA3)
+            $fatal(1, "Bus operation returned the wrong bits");
+        $finish;
+    end
+endmodule
+""")
+    subprocess.run(
+        ["verilator", "--binary", "--timing", "--top-module", "bus_test", "--Mdir", "obj",
+         str(output / "rtl/components/bus_ops.sv"), str(testbench)],
+        cwd=tmp_path, check=True, timeout=90,
+    )
+    subprocess.run([str(tmp_path / "obj/Vbus_test")], cwd=tmp_path, check=True, timeout=30)

@@ -25,6 +25,7 @@ export * from "./timing";
 export * from "./theme";
 export * from "./naming";
 export * from "./connections";
+export * from "./bus-connections";
 export * from "./frame";
 export * from "./presentation";
 

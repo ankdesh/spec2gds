@@ -32,6 +32,7 @@ import {
   MIN_INSTANCE_WIDTH,
   normalizeSideOrders,
   requiredSideLength,
+  planBusConnection,
   planConnection,
   ConnectionChoiceRequired,
   type CircuitDocument,
@@ -93,6 +94,7 @@ import { CircuitSystemVerilogPanel, type SystemVerilogPanelState } from "./Circu
 import { CircuitSidebar, type CircuitPanel } from "./CircuitSidebar";
 import { CircuitPortsPanel } from "./CircuitPortsPanel";
 import { CircuitMenuBar } from "./CircuitMenuBar";
+import { CircuitBusDialog, type BusConnectionKind } from "./CircuitBusDialog";
 import { CircuitBoundaryPortDialog, CircuitConfirmationDialog, CircuitImplementationDialog, CircuitReplaceWithSvDialog, CircuitReturnToParentDialog, CircuitSvDispositionDialog, CircuitDialogs, FsmTransitionDialog, type CircuitDialogId } from "./CircuitDialogs";
 import { buildCreateAndPlaceOperations, computeNewInstanceGeometry } from "./component-placement";
 import { shouldRunDynamicAutoLayout } from "./layout-presets";
@@ -173,6 +175,7 @@ export function App({
   const theme = useMemo(() => hostTheme ?? getCircuitTheme(preferences.ui.theme_id), [hostTheme, preferences.ui.theme_id]);
   const [preferenceStatus, setPreferenceStatus] = useState<"loading" | "saved" | "saving" | "error">("loading");
   const [dialog, setDialog] = useState<CircuitDialogId>();
+  const [busDialog, setBusDialog] = useState<{ kind: BusConnectionKind; initialPort?: string }>();
   const [confirmation, setConfirmation] = useState<{
     title: string;
     message: string;
@@ -1672,6 +1675,18 @@ export function App({
     else createNet(from, to, "", 0, 0);
   }
 
+  // Keep the current placement and unrelated routes when adding connections.
+  function connectionGeometry(current: CircuitDocument): CircuitOperation[] {
+    return layout ? [
+      ...Object.entries(layout.layout.node_geometry).filter(([id]) => current.design.instances.some(item => item.id === id))
+        .map(([id, value]): CircuitOperation => ({ operation_id: operationId("connection_geometry"), type: "set_instance_geometry", instance_id: id, geometry: value })),
+      ...Object.entries(layout.layout.terminal_placements).filter(([id, value]) => value.locked === true && graph?.terminals.some(item => item.id === id))
+        .map(([id, value]): CircuitOperation => ({ operation_id: operationId("connection_placement"), type: "set_terminal_placement", terminal_key: id, placement: value })),
+      ...Object.entries(layout.layout.net_routes).filter(([id]) => current.design.nets.some(item => item.id === id))
+        .map(([id, value]): CircuitOperation => ({ operation_id: operationId("connection_route"), type: "set_net_route", net_id: id, route: value })),
+  ] : [];
+  }
+
   function applyConnection(endpoints: NetEndpoint[], id: string, label: string, selectedNetId?: string): boolean {
     if (!document) return false;
     try {
@@ -1689,17 +1704,7 @@ export function App({
         const route = layout?.layout.net_routes[operation.net_id];
         if (route?.vertices.some(item => item.locked) || route?.segments.some(item => item.locked)) throw new Error("Unlock this net's route before adding an endpoint.");
       }
-      // Freeze the visible placement and unrelated routes before changing
-      // topology. Otherwise an automatic layout can move the whole diagram.
-      const geometry: CircuitOperation[] = layout ? [
-        ...Object.entries(layout.layout.node_geometry).filter(([id]) => document.design.instances.some(item => item.id === id))
-          .map(([id, value]): CircuitOperation => ({ operation_id: operationId("connection_geometry"), type: "set_instance_geometry", instance_id: id, geometry: value })),
-        ...Object.entries(layout.layout.terminal_placements).filter(([id, value]) => value.locked === true && graph?.terminals.some(item => item.id === id))
-          .map(([id, value]): CircuitOperation => ({ operation_id: operationId("connection_placement"), type: "set_terminal_placement", terminal_key: id, placement: value })),
-        ...Object.entries(layout.layout.net_routes).filter(([id]) => document.design.nets.some(item => item.id === id))
-          .map(([id, value]): CircuitOperation => ({ operation_id: operationId("connection_route"), type: "set_net_route", net_id: id, route: value })),
-      ] : [];
-      const error = applyDraftOperations([...geometry, operation], operation.type === "connect_endpoint" ? "Endpoint added to the existing net." : `Created net “${label}”.`);
+      const error = applyDraftOperations([...connectionGeometry(document), operation], operation.type === "connect_endpoint" ? "Endpoint added to the existing net." : `Created net “${label}”.`);
       if (error) { showConnectionError(error); return false; }
       setConnectionError("");
       setSelection([{ kind: "net", id: operation.type === "connect_endpoint" ? operation.net_id : id }]);
@@ -2946,6 +2951,9 @@ export function App({
       case "select-all": return Boolean(graph);
       case "clear-selection": return Boolean(graph);
       case "center-selection": return Boolean(selection.length || (invocation.target && invocation.target.kind !== "canvas"));
+      case "concatenate-bus":
+      case "replicate-bus":
+      case "split-bus":
       case "open-connect": return Boolean(canEditCircuit);
       case "reroute-selected": return Boolean(canEditCircuit && contextualNetId && !contextualRouteLocked);
       case "lock-selected-route": return Boolean(canEditCircuit && contextualNetId && contextualRoute && !contextualRouteLocked);
@@ -3078,6 +3086,14 @@ export function App({
           requestAnimationFrame(() => canvasRef.current?.centerSelection());
         } else canvasRef.current?.centerSelection();
         return true;
+      case "concatenate-bus":
+      case "replicate-bus":
+      case "split-bus": {
+        const kind = actionId === "concatenate-bus" ? "concatenate" : actionId === "replicate-bus" ? "replicate" : "split";
+        const selectedPort = selection.find(item => item.kind === "boundary");
+        setBusDialog({ kind, initialPort: targetTerminalKey(invocation.target) ?? (selectedPort && `boundary:${selectedPort.id}`) });
+        return true;
+      }
       case "open-connect":
         setEndpointA(targetTerminalKey(invocation.target) ?? "");
         setEndpointB("");
@@ -3787,6 +3803,13 @@ export function App({
     {fsmTransitionDialog && document?.fsm && <FsmTransitionDialog states={document.fsm.graph.states}
       initialSource={fsmTransitionDialog.source} onClose={() => setFsmTransitionDialog(undefined)}
       onCreate={(source, target) => { if (addFsmTransition(source, target)) setFsmTransitionDialog(undefined); }} />}
+    {busDialog && document && <CircuitBusDialog {...busDialog} document={document} ports={terminals}
+      onClose={() => setBusDialog(undefined)} onApply={request => {
+        try {
+          const { operations } = planBusConnection(document, request, operationId("bus"));
+          return applyDraftOperations([...connectionGeometry(document), ...operations], "Connected bus ranges.");
+        } catch (error) { return connectionErrorMessage(document, error); }
+      }} />}
     <CircuitDialogs
       dialog={dialog}
       document={document}

@@ -411,8 +411,6 @@ class _Analyzer:
                         if shape:
                             connections.append(_Connection(connection, tuple(endpoints), shape))
                 continue
-            if len(connection.external_ports) > 1:
-                self.errors.append(f"{label} has multiple external boundary ports.")
             widths: list[int] = []
             for endpoint in endpoints:
                 shape = self.shapes.get((endpoint.component_id, endpoint.port.name)) or _port_shape(endpoint.port)
@@ -441,6 +439,8 @@ class _Analyzer:
                        if (endpoint.kind == "instance" and endpoint.port.direction == "out")
                        or (endpoint.kind == "boundary" and endpoint.port.direction == "in")]
             bidirectional = [endpoint for endpoint in endpoints if endpoint.port.direction == "inout"]
+            if len(connection.external_ports) > 1 and bidirectional:
+                self.errors.append(f"{label} uses a bidirectional endpoint with multiple external boundary ports.")
             if len(sources) > 1:
                 self.errors.append(f"{label} has multiple ordinary drivers.")
             elif not sources and not bidirectional:
@@ -678,6 +678,24 @@ class _Normalizer:
                 if guards:
                     label = local_pool.allocate(f"gen_{name}_compatibility", f"compatibility:{name}")
                     assignments.append(f'if ({" || ".join(guards)}) begin : {label} $error("Incompatible packed struct connection {name}"); end')
+                continue
+            if len(connection.source.external_ports) > 1:
+                assert parent is not None
+                name = connection_names[connection.source.name]
+                nets.append(_RtlNet(connection.source.name, name, connection.shape.text))
+                for endpoint in connection.endpoints:
+                    key = (endpoint.instance_name, endpoint.port.name)
+                    if endpoint.kind == "boundary":
+                        signal = self.port_names[(parent.ref.entity_id, endpoint.port.name)]
+                    elif endpoint.slice is not None:
+                        signal = expressions[key]
+                    else:
+                        expressions[key] = name
+                        continue
+                    shape = self.analysis.port_shapes.get((endpoint.component_id, endpoint.port.name))
+                    signal = _slice_expression(signal, endpoint.slice, shape)
+                    lhs, rhs = (name, signal) if _drives(endpoint) else (signal, name)
+                    assignments.append(f"assign {lhs} = {rhs};")
                 continue
             if connection.source.external_ports:
                 assert parent is not None

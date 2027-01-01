@@ -120,6 +120,8 @@ def test_projects_concrete_vector_ranges_as_numeric_widths(bounds, width) -> Non
     terminals = [terminal for component in document["components"] for terminal in component["terminals"]]
     assert [terminal["width"] for terminal in terminals] == [width, width]
     assert all(type(terminal["width"]) is int for terminal in terminals)
+    wire_range = None if bounds[1] == "0" else f"[{bounds[0]}:{bounds[1]}]"
+    assert [terminal.get("wire_range") for terminal in terminals] == [wire_range, wire_range]
 
 
 def test_reports_bus_interconnections_as_intentionally_omitted() -> None:

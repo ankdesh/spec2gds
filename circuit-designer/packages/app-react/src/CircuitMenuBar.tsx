@@ -16,7 +16,7 @@ const menus: MenuDefinition[] = [
   { id: "components", label: "Components", entries: [action("open-component-catalog"), action("create-local-component"), action("review-proposals")] },
   { id: "instances", label: "Instances", entries: [action("place-instance"), action("open-child-design"), action("toggle-pin-instance")] },
   { id: "selection", label: "Selection", entries: [action("select-all"), action("clear-selection"), action("center-selection")] },
-  { id: "connect", label: "Connect", entries: [action("open-connect")] },
+  { id: "connect", label: "Connect", entries: [action("open-connect"), action("concatenate-bus"), action("replicate-bus"), action("split-bus")] },
   { id: "route", label: "Route", entries: [action("reroute-selected"), action("lock-selected-route"), action("unlock-selected-route"), { kind: "separator" }, action("arrange-all")] },
   { id: "timing", label: "Timing", entries: [action("add-cycle-edge"), action("open-clock-settings"), action("open-timing-analysis"), { kind: "separator" }, action("edit-cycle-edge"), action("lock-cycle-edge"), action("unlock-cycle-edge"), action("delete-cycle-edge")] },
   { id: "view", label: "View", entries: [action("toggle-inspector"), action("toggle-timing-overlay"), { kind: "separator" }, { kind: "submenu", id: "pan", label: "Pan", entries: [action("pan-up"), action("pan-left"), action("pan-down"), action("pan-right")] }, action("zoom-in"), action("zoom-out"), { kind: "separator" }, action("center-selection"), action("fit-circuit")] },

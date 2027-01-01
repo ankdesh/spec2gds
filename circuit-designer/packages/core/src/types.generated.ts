@@ -271,6 +271,7 @@ export interface TerminalDefinition {
   label: NonEmptyString;
   direction: "input" | "output" | "inout";
   width: number | string;
+  wire_range?: string;
   category?: "port" | "interface";
   struct_type?: string;
   struct_bindings?: {
@@ -332,6 +333,7 @@ export interface BoundaryTerminal {
   label: NonEmptyString;
   direction: "input" | "output" | "inout";
   width: number | string;
+  wire_range?: string;
   category?: "port" | "interface";
   struct_type?: string;
   struct_bindings?: {

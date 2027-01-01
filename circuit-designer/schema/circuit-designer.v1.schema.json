@@ -597,6 +597,10 @@
             }
           ]
         },
+        "wire_range": {
+          "type": "string",
+          "minLength": 1
+        },
         "category": {
           "enum": [
             "port",
@@ -722,6 +726,10 @@
               "minLength": 1
             }
           ]
+        },
+        "wire_range": {
+          "type": "string",
+          "minLength": 1
         },
         "category": {
           "enum": [

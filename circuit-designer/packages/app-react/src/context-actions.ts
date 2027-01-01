@@ -157,7 +157,8 @@ export function buildCircuitContextMenu(options: CircuitContextMenuOptions): Cir
   const portCommands: CircuitMenuEntry<CircuitCommandId>[] = options.terminalConnected
     ? [contextAction("select-connected-net"), contextAction("disconnect-port")]
     : [action("open-connect", "New connection…")];
-  portCommands.push(separator, contextAction("move-port"), placementMenu(options));
+  portCommands.push(action("concatenate-bus", "Concatenate"), action("replicate-bus", "Replicate"),
+    action("split-bus", "Split"), separator, contextAction("move-port"), placementMenu(options));
   if (target.kind === "boundary" || target.parent.kind === "boundary") {
     portCommands.push(separator, contextAction("delete-boundary-terminal"));
   }
