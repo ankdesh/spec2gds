@@ -16,7 +16,7 @@ from spec2gds.spec.spec_format.circuit_adapter import (
 from spec2gds.spec.spec_format.circuit_layouts import DesignCircuitLayoutV1, load_design_layout, upsert_design_layout
 from spec2gds.spec.spec_format.ir import ConnectionIR, InstanceIR, PortEndpointIR, SpecRevision
 from spec2gds.spec.spec_format.testing import _xml
-from spec2gds.spec.spec_format.transactions import DeleteConnection, SpecEditTransaction, UpsertConnection, UpsertInstance
+from spec2gds.spec.spec_format.transactions import DeleteConnection, SetDesignInterface, SpecEditTransaction, UpsertConnection, UpsertInstance
 
 
 def _direct_revision(*, connect_structured: bool = False, symbolic_slice: bool = False, bounds: tuple[str, str] = ("DATA_WIDTH-1", "0")) -> SpecRevision:
@@ -187,6 +187,8 @@ def test_round_trips_source_semantic_layout_and_numeric_slices() -> None:
     candidate["layout"]["instance_geometry"]["source0"] = {
         "x": 40, "y": 60, "width": 180, "height": 100, "pinned": True,
     }
+    ranges = {"sink0:data": [{"name": "payload", "lsb": 1, "width": 2}]}
+    candidate["layout"]["named_wire_ranges"] = ranges
     for endpoint in candidate["design"]["nets"][0]["endpoints"]:
         endpoint["slice"] = {"lsb": 1, "width": 2}
     operations = compile_circuit_sync_operations(revision, projection, candidate)
@@ -201,6 +203,7 @@ def test_round_trips_source_semantic_layout_and_numeric_slices() -> None:
         result.revision, "design_direct", session_document_id=session_id, include_catalog=True
     )
     assert refreshed.document["layout"]["instance_geometry"]["source0"]["x"] == 40
+    assert refreshed.document["layout"]["named_wire_ranges"] == ranges
     assert refreshed.document["document_id"] == session_id
 
     package = result.revision.to_package()
@@ -212,6 +215,32 @@ def test_round_trips_source_semantic_layout_and_numeric_slices() -> None:
     package.files[layout_path] = json.dumps(malformed).encode()
     with pytest.raises(SpecValidationError, match="Invalid circuit layouts"):
         package.require_valid()
+
+
+def test_saves_new_packed_type_and_converted_boundary_together() -> None:
+    revision = _direct_revision(bounds=("3", "0"))
+    design = revision.designs[0].ref
+    added = SpecEditTransaction(revision.source_revision_hash, (
+        SetDesignInterface(design, ({"name": "word", "direction": "in", "range": "7:0"},), ()),
+    )).apply(revision)
+    assert added.revision is not None, added.diagnostics
+    revision = added.revision
+    projection = project_design_to_circuit(revision, "design_direct", include_catalog=True)
+    candidate = copy.deepcopy(projection.document)
+    [word] = candidate["design"]["boundary_terminals"]
+    word.update(struct_type="word_t", struct_bindings={}, struct_members=[
+        {"name": "header", "left": 3, "right": 0}, {"name": "payload", "left": 3, "right": 0},
+    ])
+    candidate["struct_types"] = {"word_t": {"name": "word_t", "parameters": [], "members": [
+        {"name": "header", "range": "3:0", "description": ""},
+        {"name": "payload", "range": "3:0", "description": ""},
+    ]}}
+    operations = compile_circuit_sync_operations(revision, projection, candidate)
+    saved = SpecEditTransaction(revision.source_revision_hash, operations).apply(revision)
+    assert saved.revision is not None, saved.diagnostics
+    reopened = project_design_to_circuit(saved.revision, "design_direct", include_catalog=True).document
+    assert reopened["struct_types"]["word_t"] == candidate["struct_types"]["word_t"]
+    assert [port["label"] for port in reopened["design"]["boundary_terminals"]] == ["word", "word.header", "word.payload"]
 
 
 def test_round_trips_multi_sink_net_without_splitting_its_identity() -> None:

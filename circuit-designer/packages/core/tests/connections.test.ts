@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CircuitDraft, ConnectionChoiceRequired, planConnection, sameConnectionEndpoint, simpleDocumentFixture, type NetEndpoint } from "../src/index";
+import { applyOperations, CircuitDraft, ConnectionChoiceRequired, planBusConnection, planConnection, sameConnectionEndpoint, simpleDocumentFixture, type CircuitOperation, type NetEndpoint } from "../src/index";
 
 const pin = (instance_id: string): NetEndpoint => ({ kind: "instance", instance_id, terminal_id: "data" });
 const options = { operationId: "connect", netId: "new_net", label: "new net" };
@@ -89,5 +89,45 @@ describe("manual connection planning", () => {
     document.design.nets.push({ id: "other", label: "other", endpoints: [pin("producer_1"), pin("consumer_1")] });
     expect(() => planConnection(document, [pin("producer_0"), pin("consumer_1")], options)).toThrow(/different nets/);
     expect(() => planConnection(document, [pin("consumer_1")], { ...options, existingNetId: "data" })).toThrow(/more than one net/);
+  });
+});
+
+const boundary = (terminal_id: string): NetEndpoint => ({ kind: "boundary", terminal_id });
+
+describe("bus range planning", () => {
+  it("preserves gaps between explicit Concatenate offsets and rejects overlap", () => {
+    const document = simpleDocumentFixture();
+    document.design.boundary_terminals = [
+      { id: "a", label: "a", direction: "input", width: 8 },
+      { id: "c", label: "c", direction: "input", width: 8 },
+      { id: "b", label: "b", direction: "output", width: 32 },
+    ];
+    const request = { kind: "concatenate" as const, sources: [boundary("a"), boundary("c")], target: boundary("b") };
+    const planned = planBusConnection(document, { ...request, destinationOffsets: [16, 0] }, "concatenate");
+    expect(planned.mappings.map(map => map.target.slice)).toEqual([{ lsb: 16, width: 8 }, { lsb: 0, width: 8 }]);
+    expect(planned.operations).toHaveLength(2);
+    expect(() => planBusConnection(document, { ...request, destinationOffsets: [4, 0] }, "overlap")).toThrow(/overlap/);
+  });
+
+  it("converts an exact wire slice to a packed member and rejects a change that would lose a connection", () => {
+    const document = simpleDocumentFixture();
+    document.design.boundary_terminals = [
+      { id: "data", label: "data", direction: "input", width: 8 },
+      { id: "sink", label: "sink", direction: "output", width: 4 },
+    ];
+    document.design.nets = [{ id: "part", label: "part", endpoints: [
+      { ...boundary("data"), slice: { lsb: 4, width: 4 } }, boundary("sink"),
+    ] }];
+    const operations: CircuitOperation[] = [{ type: "convert_boundary_port", operation_id: "split", terminal_id: "data", type_id: "data_t",
+      ranges: [{ name: "header", lsb: 4, width: 4 }, { name: "payload", lsb: 0, width: 4 }],
+    }];
+    const result = applyOperations(document, operations);
+    expect(result.candidate?.design.nets[0].endpoints).toEqual([boundary("data_header"), boundary("sink")]);
+    expect(result.candidate?.struct_types?.data_t.members.map(member => member.name)).toEqual(["header", "payload"]);
+    document.design.nets[0].endpoints[0].slice = { lsb: 2, width: 4 };
+    const rejected = applyOperations(document, operations);
+    expect(rejected.candidate).toBeUndefined();
+    expect(rejected.diagnostics[0].message).toContain("Connection part");
+    expect(document.design.boundary_terminals[0].struct_type).toBeUndefined();
   });
 });

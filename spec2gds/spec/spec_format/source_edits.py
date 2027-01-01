@@ -122,7 +122,9 @@ def add_component_port(root: etree._Element, value: dict[str, typing.Any]) -> No
     ports.append(_build_port(normalized))
 
 
-def update_component_port(root: etree._Element, *, name: str, value: dict[str, typing.Any]) -> None:
+def update_component_port(
+    root: etree._Element, *, name: str, value: dict[str, typing.Any], convert_wire_to_structured: bool = False,
+) -> None:
     """Replace editable fields while preserving a port's name, family, and order."""
     normalized_name = name.strip()
     if not normalized_name:
@@ -134,7 +136,9 @@ def update_component_port(root: etree._Element, *, name: str, value: dict[str, t
     if existing is None or ports is None:
         raise KeyError(f"Unknown component port: {normalized_name}")
     existing_family = _port_family(existing)
-    if existing_family != normalized["family"]:
+    if existing_family != normalized["family"] and not (
+        convert_wire_to_structured and existing_family == "wire" and normalized["family"] == "structured"
+    ):
         raise ValueError("Port family cannot be changed by update_component_port.")
     index = list(ports).index(existing)
     ports.remove(existing)

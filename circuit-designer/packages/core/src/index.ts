@@ -26,6 +26,7 @@ export * from "./theme";
 export * from "./naming";
 export * from "./connections";
 export * from "./bus-connections";
+export { namedWireRangeIssue } from "./port-ranges";
 export * from "./frame";
 export * from "./presentation";
 

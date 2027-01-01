@@ -183,6 +183,7 @@ class UpdateComponentPort:
     name: str
     port: ComponentPortInput
     allow_composite: bool = False
+    convert_wire_to_structured: bool = False
 
 
 @dataclass(frozen=True)
@@ -709,7 +710,8 @@ def _apply_operation(package: SpecPackage, operation: EditOperation) -> EntityRe
         package.add_document("component", _serialize(root))
     elif isinstance(operation, UpdateComponentPort):
         root = _editable_component_root(package, operation.component, allow_composite=operation.allow_composite)
-        update_component_port(root, name=operation.name, value=_port_input_mapping(operation.port))
+        update_component_port(root, name=operation.name, value=_port_input_mapping(operation.port),
+                              convert_wire_to_structured=operation.convert_wire_to_structured)
         _edit_port_binding(package, operation.component.entity_id, operation.name, operation.port)
         package.add_document("component", _serialize(root))
     elif isinstance(operation, RenameComponentPort):
@@ -1126,6 +1128,7 @@ def _rename_instance(package: SpecPackage, operation: RenameInstance) -> None:
         upsert_design_layout(package, layout.model_copy(update={
             "instance_geometry": geometry,
             "terminal_placements": {rename_key(key): value for key, value in layout.terminal_placements.items()},
+            "named_wire_ranges": {rename_key(key): value for key, value in layout.named_wire_ranges.items()},
             "label_geometry": {rename_key(key): value for key, value in layout.label_geometry.items()},
             "net_routes": routes,
         }))
@@ -1229,6 +1232,7 @@ def _rename_component_port(package: SpecPackage, operation: RenameComponentPort)
                         vertex["terminal_id"] = replacements[terminal_id]
             upsert_design_layout(package, layout.model_copy(update={
                 "terminal_placements": rename_keys(layout.terminal_placements),
+                "named_wire_ranges": rename_keys(layout.named_wire_ranges),
                 "label_geometry": rename_keys(layout.label_geometry),
                 "net_routes": routes,
             }))
@@ -1303,6 +1307,7 @@ def _delete_component_port(package: SpecPackage, operation: DeleteComponentPort)
             layout = DesignCircuitLayoutV1.model_validate_json(data)
             upsert_design_layout(package, layout.model_copy(update={
                 "terminal_placements": {key: value for key, value in layout.terminal_placements.items() if key not in removed_keys},
+                "named_wire_ranges": {key: value for key, value in layout.named_wire_ranges.items() if key not in removed_keys},
                 "label_geometry": {key: value for key, value in layout.label_geometry.items() if key not in removed_keys},
             }))
         if timing_data is not None and entry.entity_id in internal_design_ids:
@@ -1670,6 +1675,7 @@ def _rename_design_boundaries(package, operation):
                     vertex["terminal_id"] = keys[vertex["terminal_id"]]
         upsert_design_layout(package, layout.model_copy(update={
             "terminal_placements": {keys.get(k, k): v for k, v in layout.terminal_placements.items()},
+            "named_wire_ranges": {keys.get(k, k): v for k, v in layout.named_wire_ranges.items()},
             "label_geometry": {keys.get(k, k): v for k, v in layout.label_geometry.items()}, "net_routes": routes}))
     timing_data = package.files.get(f"annotations/circuit-timing/{operation.design.entity_id}.json")
     if timing_data:
@@ -1689,6 +1695,7 @@ def _prune_design_boundaries(package, design, removed):
         layout = DesignCircuitLayoutV1.model_validate_json(data)
         upsert_design_layout(package, layout.model_copy(update={
             "terminal_placements": {k: v for k, v in layout.terminal_placements.items() if k not in keys},
+            "named_wire_ranges": {k: v for k, v in layout.named_wire_ranges.items() if k not in keys},
             "label_geometry": {k: v for k, v in layout.label_geometry.items() if k not in keys}}))
     data = package.files.get(f"annotations/circuit-timing/{design.entity_id}.json")
     if data:

@@ -123,6 +123,12 @@ def _validate_layout_shapes(layout: "DesignCircuitLayoutV1") -> None:
         raise ValueError("Circuit layout collapsed_struct_ports entries must be unique.")
 
 
+class NamedWireRange(StrictModel):
+    name: str = pydantic.Field(pattern=r"^[A-Za-z_][A-Za-z0-9_]*$")
+    lsb: int = pydantic.Field(ge=0, strict=True)
+    width: int = pydantic.Field(gt=0, strict=True)
+
+
 class DesignCircuitLayoutV1(StrictModel):
     """Persisted layout keyed by source instance, port, and connection names."""
 
@@ -135,6 +141,7 @@ class DesignCircuitLayoutV1(StrictModel):
     net_routes: dict[str, dict[str, typing.Any]] = pydantic.Field(default_factory=dict)
     label_geometry: dict[str, dict[str, typing.Any]] = pydantic.Field(default_factory=dict)
     collapsed_struct_ports: list[str] = pydantic.Field(default_factory=list)
+    named_wire_ranges: dict[str, list[NamedWireRange]] = pydantic.Field(default_factory=dict)
 
     def reconcile_routes(self, connections: typing.Iterable[ConnectionIR]) -> DesignCircuitLayoutV1:
         """Keep routes whose physical terminals still belong to the current net."""
@@ -181,6 +188,15 @@ class DesignCircuitLayoutV1(StrictModel):
 
         finite(self.model_dump(mode="python"))
         _validate_layout_shapes(self)
+        for key, ranges in self.named_wire_ranges.items():
+            _validate_semantic_terminal_key(key)
+            names: set[str] = set()
+            end = 0
+            for selection in sorted(ranges, key=lambda item: item.lsb):
+                if selection.name in names or selection.lsb < end:
+                    raise ValueError(f"Circuit layout named ranges for {key} must be distinct and nonoverlapping.")
+                names.add(selection.name)
+                end = selection.lsb + selection.width
         encoded = json.dumps(self.model_dump(mode="json"), separators=(",", ":")).encode()
         if len(encoded) > LAYOUT_MAX_BYTES:
             raise ValueError("Circuit layout exceeds the 2 MiB limit.")
@@ -206,7 +222,10 @@ def load_design_layout(revision: typing.Any, design: EntityRef) -> DesignCircuit
 def upsert_design_layout(package: typing.Any, layout: DesignCircuitLayoutV1) -> None:
     """Write one canonical annotation and register its namespace atomically."""
     path = layout_path(layout.design.entity_id)
-    data = (json.dumps(layout.model_dump(mode="json"), indent=2, sort_keys=True) + "\n").encode()
+    payload = layout.model_dump(mode="json")
+    if not layout.named_wire_ranges:
+        payload.pop("named_wire_ranges")
+    data = (json.dumps(payload, indent=2, sort_keys=True) + "\n").encode()
     if len(data) > LAYOUT_MAX_BYTES:
         raise ValueError("Circuit layout exceeds the 2 MiB limit.")
     package.files[path] = data

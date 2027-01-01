@@ -6,7 +6,7 @@ import type { CircuitDocument, CircuitOperation, NetEndpoint } from "./types.gen
 type BusSlice = { lsb: number; width: number };
 
 export type BusConnection =
-  | { kind: "concatenate"; sources: NetEndpoint[]; target: NetEndpoint }
+  | { kind: "concatenate"; sources: NetEndpoint[]; target: NetEndpoint; destinationOffsets?: number[] }
   | { kind: "replicate"; source: NetEndpoint; copies: number; target: NetEndpoint }
   | { kind: "split"; source: NetEndpoint; targets: NetEndpoint[] };
 
@@ -68,7 +68,24 @@ export function planBusConnection(document: CircuitDocument, request: BusConnect
       if (request.sources.length < 2) throw new Error("Choose at least two sources.");
       sources = request.sources;
     }
-    const ranges = allocateRanges(bus, sources.map(source => selection(source, true).width));
+    const widths = sources.map(source => selection(source, true).width);
+    let ranges: BusSlice[];
+    if (request.kind === "concatenate" && request.destinationOffsets) {
+      if (request.destinationOffsets.length !== sources.length) throw new Error("Choose a destination offset for each source.");
+      ranges = request.destinationOffsets.map((lsb, index) => {
+        const width = widths[index];
+        if (!Number.isSafeInteger(lsb) || lsb < bus.lsb || lsb + width > bus.lsb + bus.width) {
+          throw new Error(`The range for source ${index + 1} must fit the destination.`);
+        }
+        return { lsb, width };
+      });
+      const ordered = ranges.slice().sort((a, b) => a.lsb - b.lsb);
+      if (ordered.some((range, index) => index > 0 && ordered[index - 1].lsb + ordered[index - 1].width > range.lsb)) {
+        throw new Error("Choose destination ranges that do not overlap.");
+      }
+    } else {
+      ranges = allocateRanges(bus, widths);
+    }
     sources.forEach((source, index) => {
       mappings.push({ source, target: { ...request.target, slice: ranges[index] } });
     });

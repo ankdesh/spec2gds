@@ -1,5 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useState } from "react";
 import type { TerminalDefinition } from "@spec2gds/circuit-core";
+import { CircuitAnchoredPopover } from "./CircuitAnchoredPopover";
 
 export type PortFields = Pick<TerminalDefinition, "label" | "direction"> & { width: string };
 
@@ -48,62 +49,12 @@ export function CircuitPortEditor({ terminal, componentName, anchor, onApply, on
   onApply: (fields: PortFields) => string | undefined;
   onClose: (restoreFocus: boolean) => void;
 }) {
-  const popupRef = useRef<HTMLElement>(null);
-  const closeRef = useRef(onClose);
-  closeRef.current = onClose;
-
-  function position() {
-    const popup = popupRef.current;
-    if (!popup?.parentElement || !anchor.isConnected) return;
-    const canvas = popup.parentElement.getBoundingClientRect();
-    const port = anchor.getBoundingClientRect();
-    const gap = 8;
-    const left = Math.max(canvas.left, 0) + gap;
-    const top = Math.max(canvas.top, 0) + gap;
-    const right = Math.min(canvas.right, window.innerWidth) - gap;
-    const bottom = Math.min(canvas.bottom, window.innerHeight) - gap;
-    popup.style.maxWidth = `${Math.max(right - left, 0)}px`;
-    popup.style.maxHeight = `${Math.max(bottom - top, 0)}px`;
-    const { offsetWidth: width, offsetHeight: height } = popup;
-    const x = port.right + gap + width <= right ? port.right + gap : port.left - width - gap;
-    popup.style.left = `${Math.max(left, Math.min(right - width, x)) - canvas.left}px`;
-    popup.style.top = `${Math.max(top, Math.min(bottom - height, port.top)) - canvas.top}px`;
-  }
-
-  useLayoutEffect(position);
-  useEffect(() => {
-    const popup = popupRef.current;
-    if (!popup?.parentElement) return;
-    const observer = new ResizeObserver(position);
-    observer.observe(popup);
-    observer.observe(popup.parentElement);
-    window.addEventListener("resize", position);
-    window.addEventListener("scroll", position, true);
-    const outside = (event: PointerEvent) => {
-      if (event.target instanceof Node && !popup.contains(event.target) && !anchor.contains(event.target)) closeRef.current(false);
-    };
-    window.addEventListener("pointerdown", outside, true);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener("resize", position);
-      window.removeEventListener("scroll", position, true);
-      window.removeEventListener("pointerdown", outside, true);
-    };
-  }, [anchor]);
-
-  return <section className="circuit-port-popup" role="dialog" aria-label="Edit port" ref={popupRef}
-    onKeyDown={event => {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      event.stopPropagation();
-      onClose(true);
-    }}>
-    <h2>Edit port</h2>
+  return <CircuitAnchoredPopover title="Edit port" anchor={anchor} onClose={onClose}>
     {componentName && <p>This change applies to every instance of {componentName}.</p>}
     <CircuitPortEditorForm terminal={terminal} autoFocus onCancel={() => onClose(true)} onApply={fields => {
       const error = onApply(fields);
       if (!error) onClose(true);
       return error;
     }} />
-  </section>;
+  </CircuitAnchoredPopover>;
 }

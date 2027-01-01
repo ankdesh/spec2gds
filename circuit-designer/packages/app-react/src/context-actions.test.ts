@@ -23,7 +23,7 @@ describe("Circuit Designer context menu composition", () => {
       target: { kind: "terminal", terminalId: "preview:data", parent: { kind: "node", id: "preview" } },
       inspectorOpen: false,
       interfacePreview: true,
-    }))).toEqual(["edit-interface-port", "delete-interface-port"]);
+    }))).toEqual(["edit-interface-port", "duplicate-port", "delete-interface-port"]);
   });
 
   test("offers a direct delete action for an Instance", () => {
@@ -65,5 +65,6 @@ describe("Circuit Designer context menu composition", () => {
     expect(free).toContain("move-port");
     expect(free).toEqual(expect.arrayContaining(["terminal-side-north", "terminal-side-east", "terminal-move-earlier", "terminal-lock-placement", "terminal-reset-placement"]));
     expect(connectedBoundary).toEqual(expect.arrayContaining(["select-connected-net", "disconnect-port", "terminal-unlock-placement", "delete-boundary-terminal"]));
+    expect(connectedBoundary).toEqual(expect.arrayContaining(["replicate-bus", "split-port", "duplicate-port"]));
   });
 });

@@ -19,6 +19,8 @@ export type FsmGuard =
       terms: FsmGuard[];
     };
 export type CircuitOperation =
+  | SetNamedWireRangesOperation
+  | ConvertBoundaryPortOperation
   | AddComponentOperation
   | UpdateComponentOperation
   | RemoveComponentOperation
@@ -391,6 +393,9 @@ export interface CircuitLayout {
     [k: string]: LabelGeometry;
   };
   collapsed_struct_ports?: string[];
+  named_wire_ranges?: {
+    [k: string]: NamedWireRange[];
+  };
 }
 export interface NodeGeometry {
   x: number;
@@ -430,6 +435,11 @@ export interface LabelGeometry {
   x: number;
   y: number;
   anchor?: "start" | "middle" | "end";
+}
+export interface NamedWireRange {
+  name: string;
+  lsb: number;
+  width: number;
 }
 export interface CircuitTimingV1 {
   schema_version: 1;
@@ -579,6 +589,22 @@ export interface CircuitOperationBatch {
    * @minItems 1
    */
   operations: [CircuitOperation, ...CircuitOperation[]];
+}
+export interface SetNamedWireRangesOperation {
+  operation_id: NonEmptyString;
+  type: "set_named_wire_ranges";
+  terminal_key: NonEmptyString;
+  ranges: NamedWireRange[];
+}
+export interface ConvertBoundaryPortOperation {
+  operation_id: NonEmptyString;
+  type: "convert_boundary_port";
+  terminal_id: Slug;
+  type_id: string;
+  /**
+   * @minItems 2
+   */
+  ranges: [NamedWireRange, NamedWireRange, ...NamedWireRange[]];
 }
 export interface OperationBase {
   operation_id: NonEmptyString;

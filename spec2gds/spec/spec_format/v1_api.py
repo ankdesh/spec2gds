@@ -84,6 +84,7 @@ from spec2gds.spec.spec_format.circuit_adapter import (
     CircuitProjection,
     CircuitDesignerConnectionError,
     compile_circuit_sync_operations,
+    external_boundary_references,
     compile_component_interface_operations,
     project_source_to_circuit,
     projected_component_id,
@@ -1467,10 +1468,13 @@ def create_app(require_designer_approval: bool | None = None, *, require_human_a
         if not component:
             return {}
         mapped = {physical for interface in component.interfaces for _, physical in interface.port_maps}
+        uses = external_boundary_references(revision, component, projection.editable_design_id) if projection.parent_component_id else {}
         ports = [
             {"name": port.name, "direction": port.direction, "width": port.width,
              "restriction": ("Mapped by a bus interface. Edit in Spec Editor." if port.name in mapped
-                             else "This port type cannot be edited in Circuit Designer." if not port.connectable else None)}
+                             else "This port type cannot be edited in Circuit Designer." if not port.connectable else None),
+             **({"structured_conversion_restriction": f"This port is used by {', '.join(dict.fromkeys(uses[port.name]))}."}
+                if port.name in uses else {})}
             for port in component.ports
         ]
         return {

@@ -23,13 +23,22 @@ export function CircuitBusDialog({ kind, document, ports, initialPort, onClose, 
   const [source, setSource] = useState(startsAtSource ? initialPort! : "");
   const [target, setTarget] = useState(startsAtDestination ? initialPort! : "");
   const startsInList = kind === "concatenate" ? startsAtSource : kind === "split" && startsAtDestination;
-  const [rows, setRows] = useState([startsInList ? initialPort! : "", ""]);
+  const [rows, setRows] = useState([{ port: startsInList ? initialPort! : "", offset: "" }, { port: "", offset: "" }]);
   const [offset, setOffset] = useState("0");
   const [width, setWidth] = useState("");
   const [copies, setCopies] = useState("2");
   const [applyError, setApplyError] = useState<string>();
   const widthOf = (id: string) => busPortWidth(wires.find(port => port.id === id)?.width) ?? 0;
   const whole = (id: string) => connectionEndpoint(id, 0, 0);
+  const rowWidths = rows.map(row => widthOf(row.port));
+  const totalWidth = rowWidths.reduce((total, bits) => total + bits, 0);
+  let nextOffset = totalWidth;
+  const offsets = rowWidths.map(bits => (nextOffset -= bits));
+  const sourceWidth = width === "" ? widthOf(source) - Number(offset) : Number(width);
+  const validSlice = Number.isSafeInteger(Number(offset)) && Number(offset) >= 0
+    && Number.isSafeInteger(sourceWidth) && sourceWidth > 0 && Number(offset) + sourceWidth <= widthOf(source);
+  const validCopies = Number.isSafeInteger(Number(copies)) && Number(copies) > 0;
+  const requiredWidth = kind === "replicate" ? sourceWidth * Number(copies) : totalWidth;
   const label = (endpoint: NetEndpoint) => {
     const port = wires.find(item => item.id === endpointTerminalKey(endpoint));
     return connectionSelectionLabel(port ? circuitTerminalLabel(document, port.id) : endpointTerminalKey(endpoint), undefined,
@@ -39,17 +48,21 @@ export function CircuitBusDialog({ kind, document, ports, initialPort, onClose, 
   let request: BusConnection | undefined;
   let preview: ReturnType<typeof planBusConnection> | undefined;
   let error: string | undefined;
-  const ready = kind === "replicate" ? source && target : rows.every(Boolean) && (kind === "split" ? source : target);
-  if (ready) {
+  const missing = kind !== "concatenate" && !source ? "Choose a source port."
+    : kind !== "concatenate" && !validSlice ? "Select a source range that fits the port."
+    : kind === "replicate" && !validCopies ? "Enter a positive whole number of copies."
+    : kind !== "replicate" && rows.some(row => !row.port) ? `Choose all ${kind === "split" ? "destination" : "source"} ports.`
+    : kind !== "split" && !target ? "Choose a destination port." : undefined;
+  if (!missing) {
     try {
-      const sourceWidth = width === "" ? widthOf(source) - Number(offset) : Number(width);
-      if (kind !== "concatenate" && (!Number.isSafeInteger(sourceWidth) || sourceWidth < 1)) {
-        throw new Error("Enter a positive width for the selected range.");
+      if (kind === "concatenate") {
+        request = { kind, sources: rows.map(row => whole(row.port)), target: whole(target),
+          destinationOffsets: rows.map((row, index) => row.offset === "" ? offsets[index] : Number(row.offset)) };
+      } else {
+        const sourceEndpoint = connectionEndpoint(source, Number(offset), sourceWidth, widthOf(source));
+        request = kind === "split" ? { kind, source: sourceEndpoint, targets: rows.map(row => whole(row.port)) }
+          : { kind, source: sourceEndpoint, copies: Number(copies), target: whole(target) };
       }
-      const sourceEndpoint = connectionEndpoint(source, Number(offset), sourceWidth, widthOf(source));
-      if (kind === "split") request = { kind, source: sourceEndpoint, targets: rows.map(whole) };
-      else if (kind === "replicate") request = { kind, source: sourceEndpoint, copies: Number(copies), target: whole(target) };
-      else request = { kind, sources: rows.map(whole), target: whole(target) };
       preview = planBusConnection(document, request, "bus_preview");
     } catch (cause) { error = connectionErrorMessage(document, cause); }
   }
@@ -61,6 +74,8 @@ export function CircuitBusDialog({ kind, document, ports, initialPort, onClose, 
     </select></label>;
   const rowName = kind === "split" ? "Destination" : "Source";
   const rowPorts = kind === "split" ? destinations : sources;
+  const compatibleDestinations = destinations.some(port => kind === "replicate"
+    ? widthOf(port.id) === requiredWidth : widthOf(port.id) >= requiredWidth);
 
   return <CircuitModal title={labels[kind]} onClose={onClose}>
     <form className="circuit-dialog__form" onSubmit={event => {
@@ -79,10 +94,18 @@ export function CircuitBusDialog({ kind, document, ports, initialPort, onClose, 
       </>}
       {kind === "replicate" && <label>Copies<input type="number" min="1" required value={copies}
         onChange={event => { setApplyError(undefined); setCopies(event.target.value); }} /></label>}
-      {kind !== "replicate" && <fieldset>
+      {kind !== "replicate" && <fieldset className="circuit-bus-rows">
         <legend>{rowName}s, most significant first</legend>
-        {rows.map((row, index) => <div key={index}>
-          {portSelect(`${rowName} ${index + 1}`, row, rowPorts, id => setRows(current => current.map((item, i) => i === index ? id : item)))}
+        {kind === "split" && <p>Destinations take consecutive bits from the high end of the selected source range.</p>}
+        {kind === "concatenate" && <p>Leave offsets blank to pack adjacent ranges from bit 0. Set an offset to move a source.</p>}
+        {rows.map((row, index) => <div key={index} className="circuit-bus-row">
+          {portSelect(`${rowName} ${index + 1}`, row.port, rowPorts, id => setRows(current => current.map((item, i) => i === index ? { ...item, port: id } : item)))}
+          {kind === "concatenate" && <label>Destination offset {index + 1}<input type="number" min="0" value={row.offset}
+            placeholder={String(offsets[index])} onChange={event => {
+              const offset = event.target.value;
+              setApplyError(undefined);
+              setRows(current => current.map((item, i) => i === index ? { ...item, offset } : item));
+            }} /></label>}
           <button type="button" disabled={index === 0} aria-label={`Move ${rowName.toLowerCase()} ${index + 1} up`} onClick={() => {
             setApplyError(undefined);
             setRows(current => {
@@ -94,9 +117,12 @@ export function CircuitBusDialog({ kind, document, ports, initialPort, onClose, 
           <button type="button" disabled={rows.length <= 2} aria-label={`Remove ${rowName.toLowerCase()} ${index + 1}`}
             onClick={() => { setApplyError(undefined); setRows(current => current.filter((_, i) => i !== index)); }}>Remove</button>
         </div>)}
-        <button type="button" onClick={() => { setApplyError(undefined); setRows(current => [...current, ""]); }}>Add {rowName.toLowerCase()}</button>
+        <button type="button" onClick={() => { setApplyError(undefined); setRows(current => [...current, { port: "", offset: "" }]); }}>Add {rowName.toLowerCase()}</button>
       </fieldset>}
       {kind !== "split" && portSelect("Destination", target, destinations, setTarget)}
+      {kind !== "split" && requiredWidth > 0 && <p>{kind === "replicate" ? "Required destination width" : "Minimum destination width"} is {requiredWidth} bits.
+        {!compatibleDestinations && " No receiving port has a compatible width."}</p>}
+      {missing && <p role="status">{missing}</p>}
       {(error || applyError) && <p role="alert">{error ?? applyError}</p>}
       {preview && <ul aria-label="Connection preview">{preview.mappings.map(({ source, target }, index) =>
         <li key={index}>{label(target)} ← {label(source)}</li>)}</ul>}

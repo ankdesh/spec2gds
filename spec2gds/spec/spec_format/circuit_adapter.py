@@ -396,6 +396,11 @@ def _project_layout(revision: SpecRevision, design: EntityRef, source_map: Circu
         for source_key in stored.collapsed_struct_ports
         if (circuit_key := _terminal_circuit_key(source_key, source_map))
     ]
+    named_ranges = {
+        circuit_key: [selection.model_dump(mode="json") for selection in ranges]
+        for source_key, ranges in stored.named_wire_ranges.items()
+        if (circuit_key := _terminal_circuit_key(source_key, source_map))
+    }
     return {
         "grid_size": stored.grid_size,
         "direction": stored.direction,
@@ -404,6 +409,7 @@ def _project_layout(revision: SpecRevision, design: EntityRef, source_map: Circu
         "net_routes": net_routes,
         "label_geometry": label_geometry,
         **({"collapsed_struct_ports": collapsed_struct_ports} if collapsed_struct_ports else {}),
+        **({"named_wire_ranges": named_ranges} if named_ranges else {}),
     }
 
 
@@ -943,6 +949,11 @@ def _semantic_layout(
         net_routes=routes,
         label_geometry=labels,
         collapsed_struct_ports=collapsed,
+        named_wire_ranges={
+            source_key: ranges
+            for key, ranges in layout.get("named_wire_ranges", {}).items()
+            if (source_key := _terminal_source_key(key, source_map))
+        },
     )
 
 
@@ -1028,6 +1039,25 @@ def compile_component_interface_operations(revision, projection, candidate):
     return tuple(operations)
 
 
+def external_boundary_references(revision, component, design_id):
+    """Find uses of Component boundaries outside the Circuit draft's Design."""
+    references: dict[str, list[str]] = {}
+    for design in revision.designs:
+        if design.ref.entity_id == design_id:
+            continue
+        instances = {item.name for item in design.instances if item.component_vlnv == component.vlnv}
+        for connection in design.connections:
+            if connection.kind != "ad_hoc":
+                continue
+            for endpoint in connection.port_endpoints:
+                if endpoint.instance_name in instances:
+                    references.setdefault(endpoint.port_name, []).append(f"{design.vlnv}:{connection.name}")
+    for interface in component.interfaces:
+        for _, physical in interface.port_maps:
+            references.setdefault(physical, []).append(interface.name)
+    return references
+
+
 def compile_circuit_sync_operations(
     revision: SpecRevision,
     projection: CircuitProjection,
@@ -1049,6 +1079,7 @@ def compile_circuit_sync_operations(
         DeleteInstance,
         RenameComponentPort,
         RenameInstance,
+        SetStructCatalogue,
         UpdateComponentPort,
         UpsertCircuitLayout,
         UpsertCircuitTiming,
@@ -1067,6 +1098,21 @@ def compile_circuit_sync_operations(
     design = next(item for item in revision.designs if item.ref.entity_id == design_id)
     design_ref = design.ref
     operations: list[typing.Any] = []
+    base_types = projection.document.get("struct_types", {})
+    candidate_types = candidate.get("struct_types", {})
+    if any(candidate_types.get(key) != value for key, value in base_types.items()):
+        raise CircuitAdapterError("Edit existing packed struct types in Spec Editor.")
+    added_types = {key: value for key, value in candidate_types.items() if key not in base_types}
+    if added_types:
+        original_boundaries = {item["id"]: item for item in projection.document["design"]["boundary_terminals"]}
+        converted_types = {
+            item.get("struct_type") for item in candidate["design"]["boundary_terminals"]
+            if item["id"] in original_boundaries and not original_boundaries[item["id"]].get("struct_type")
+        }
+        if not added_types.keys() <= converted_types or any(key != value.get("name") for key, value in added_types.items()):
+            raise CircuitAdapterError("New packed struct types must be used by a converted Design port.")
+        catalogue = revision.struct_catalogue.model_dump(mode="json")
+        operations.append(SetStructCatalogue({**catalogue["types"], **added_types}, catalogue["parameters"]))
 
     base_components = {item["id"]: item for item in projection.document["components"]}
     candidate_components = {item["id"]: item for item in candidate["components"]}
@@ -1215,22 +1261,15 @@ def compile_circuit_sync_operations(
                       if key in base_boundaries and base_boundaries[key] != term["label"])))
     if owner is not None:
         owner_ports = {item.name: item for item in owner.ports}
+        external = external_boundary_references(revision, owner, design_id)
         for terminal_id, old_name in base_boundaries.items():
             terminal = candidate_boundaries.get(terminal_id)
+            outside = external.get(old_name)
             if terminal is None:
-                outside = [
-                    f"{other.vlnv}:{connection.name}"
-                    for other in revision.designs if other.ref.entity_id != design_id
-                    for connection in other.connections if connection.kind == "ad_hoc"
-                    for endpoint in connection.port_endpoints
-                    for instance in other.instances
-                    if endpoint.instance_name == instance.name and instance.component_vlnv == owner.vlnv and endpoint.port_name == old_name
-                ]
-                mapped = [interface.name for interface in owner.interfaces if any(physical == old_name for _, physical in interface.port_maps)]
-                if outside or mapped:
+                if outside:
                     raise CircuitAdapterError(
                         f"Boundary port {old_name} is referenced outside this design and cannot be deleted: "
-                        + ", ".join([*outside, *mapped])
+                        + ", ".join(outside)
                     )
                 operations.append(DeleteComponentPort(owner.ref, old_name))
                 continue
@@ -1246,8 +1285,14 @@ def compile_circuit_sync_operations(
             projected = next(t for t in projection.document["design"]["boundary_terminals"] if t["id"] == terminal_id)
             if terminal.get("struct_type"):
                 value = replace(_port_input(terminal), description=source_port.description)
+                converting = not source_port.members
+                if converting:
+                    if outside:
+                        raise CircuitAdapterError(f"Boundary port {old_name} cannot be converted while used by {', '.join(outside)}.")
+                    if terminal["width"] != projected["width"] or direction != source_port.direction:
+                        raise CircuitAdapterError("Structured conversion must preserve the port width and direction.")
                 if (direction, value.type_id, value.bindings) != (source_port.direction, source_port.type_id, source_port.bindings):
-                    operations.append(UpdateComponentPort(owner.ref, active_name, value, True))
+                    operations.append(UpdateComponentPort(owner.ref, active_name, value, True, convert_wire_to_structured=converting))
                 continue
             if source_port.members:
                 raise CircuitAdapterError("A structured port cannot be converted to a wire.")

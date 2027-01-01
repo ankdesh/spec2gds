@@ -5,6 +5,7 @@ import type { CircuitSourceCatalogAdapter } from "./adapters";
 import { CatalogProvenance } from "./CatalogProvenance";
 import type { PortFields } from "./CircuitPortEditor";
 import { connectionSelectionLabel, connectionIssue } from "./connection-input";
+import { CircuitAnchoredPopover, type PopoverAnchor } from "./CircuitAnchoredPopover";
 
 export type CircuitDialogId = "connect" | "catalog" | "place-instance" | "new-component" | "proposals" | "clock-settings" | "timing-analysis" | "cycle-edge" | "getting-started" | "about";
 
@@ -206,10 +207,12 @@ export function CircuitReplaceWithSvDialog({ componentName, existingKind, onCanc
   </CircuitModal>;
 }
 
-export function CircuitBoundaryPortDialog({ defaultName, identifierPattern, fsm = false, types, initial, editableName = false, onCancel, onCreate }: {
+export function CircuitBoundaryPortDialog({ defaultName, identifierPattern, fsm = false, types, initial, editableName = false, anchor, host, onCancel, onCreate }: {
   defaultName: string;
   identifierPattern?: string;
-  onCancel: () => void;
+  onCancel: (restoreFocus?: boolean) => void;
+  anchor?: PopoverAnchor;
+  host?: HTMLElement;
   fsm?: boolean;
   types?: CircuitDocument["struct_types"];
   initial?: CircuitDocument["design"]["boundary_terminals"][number];
@@ -222,7 +225,8 @@ export function CircuitBoundaryPortDialog({ defaultName, identifierPattern, fsm 
   const [bindings, setBindings] = useState(initial?.struct_bindings ?? {});
   const [width, setWidth] = useState(String(initial?.width ?? 1));
   const [error, setError] = useState("");
-  return <CircuitModal onClose={onCancel} title={initial ? (initial.struct_type ? "Edit structured port" : "Edit port") : "Add port"}>
+  const title = initial ? (initial.struct_type ? "Edit structured port" : "Edit port") : "Add port";
+  const form = (
     <form onSubmit={(event) => {
       event.preventDefault();
       if (typeId && direction === "inout") {
@@ -231,9 +235,9 @@ export function CircuitBoundaryPortDialog({ defaultName, identifierPattern, fsm 
       }
       const failure = onCreate(name, direction, width, typeId ? { struct_type: typeId, struct_bindings: bindings } : undefined);
       if (failure) setError(failure);
-      else onCancel();
+      else onCancel(true);
     }}>
-      <div className="circuit-dialog__form">
+      <div className="circuit-dialog__form circuit-port-editor-form">
         <label>{fsm ? "Port ID" : "Name"}<input autoFocus required readOnly={!!initial && !editableName} value={name} pattern={identifierPattern} onChange={event => setName(event.target.value)} /></label>
         <label>Direction<select value={direction} onChange={event => setDirection(event.target.value as typeof direction)}><option value="input">Input</option><option value="output">Output</option>{!fsm && <option value="inout">In/out</option>}</select></label>
         {!fsm && !!Object.keys(types ?? {}).length && <label>Port type<select value={typeId} onChange={event => {
@@ -248,9 +252,12 @@ export function CircuitBoundaryPortDialog({ defaultName, identifierPattern, fsm 
         </> : <label>{fsm ? "Wire width" : "Wire width or range"}<input required value={width} onChange={event => setWidth(event.target.value)} /></label>}
         {error && <p role="alert">{error}</p>}
       </div>
-      <div className="circuit-dialog__actions"><button type="button" onClick={onCancel}>Cancel</button><button type="submit">{initial ? "Update draft" : "Add port"}</button></div>
+      <div className="circuit-dialog__actions"><button type="button" onClick={() => onCancel(true)}>Cancel</button><button type="submit">{initial ? "Update draft" : "Add port"}</button></div>
     </form>
-  </CircuitModal>;
+  );
+  return anchor && host
+    ? <CircuitAnchoredPopover title={title} anchor={anchor} host={host} onClose={onCancel}>{form}</CircuitAnchoredPopover>
+    : <CircuitModal onClose={() => onCancel(true)} title={title}>{form}</CircuitModal>;
 }
 
 const portDirectionLabel = { input: "Input", output: "Output", inout: "In/out" };
@@ -388,6 +395,18 @@ export function CircuitDialogs(props: CircuitDialogsProps) {
     const fromWidth = terminalBitWidth(a?.width);
     const toWidth = terminalBitWidth(b?.width);
     const width = props.sliceWidth || (existing ? netWidth : fromWidth === toWidth ? fromWidth : undefined);
+    const namedRanges = (endpoint: string, label: string, onOffset: (value: number) => void) => {
+      const ranges = (props.document?.layout.named_wire_ranges?.[endpoint] ?? [])
+        .filter(range => range.lsb + range.width <= (terminalBitWidth(props.terminals.find(port => port.id === endpoint)?.width) ?? 0));
+      return ranges.length > 0 && <label>{label}<select value="" onChange={event => {
+        const range = ranges.find(item => item.name === event.target.value);
+        if (!range) return;
+        onOffset(range.lsb);
+        props.onSliceWidthChange(range.width);
+      }}><option value="">Choose a named range</option>
+        {ranges.map(range => <option key={range.name} value={range.name}>{connectionSelectionLabel(range.name, undefined, range.lsb, range.width)}</option>)}
+      </select></label>;
+    };
     const from = existing ? net?.label || net?.id : a && connectionSelectionLabel(a.label || a.id, a.width, props.sliceLsb, props.sliceWidth);
     const to = b && connectionSelectionLabel(b.label || b.id, b.width, props.sliceLsbB, props.sliceWidth);
     const selectionIssue = connectionIssue(props.document, props.terminals, props.endpointA, props.endpointB, props.sliceLsb, props.sliceLsbB, props.sliceWidth, props.existingNetId);
@@ -430,7 +449,11 @@ export function CircuitDialogs(props: CircuitDialogsProps) {
           if (!open) { props.onSliceLsbChange(0); props.onSliceLsbBChange(0); props.onSliceWidthChange(0); }
         }}><summary>Advanced: connect selected bits</summary>
           <p>Offsets start at bit 0. Use width 0 for whole ports. Bit selections must have the same width.</p>
-          {advanced && <div className="slice-row">{!existing && <label>LSB for A<input min="0" type="number" value={props.sliceLsb} onChange={(event) => props.onSliceLsbChange(Number(event.target.value))} /></label>}<label>LSB for B<input min="0" type="number" value={props.sliceLsbB} onChange={(event) => props.onSliceLsbBChange(Number(event.target.value))} /></label><label>Width (0=full)<input min="0" type="number" value={props.sliceWidth} onChange={(event) => props.onSliceWidthChange(Number(event.target.value))} /></label></div>}
+          {advanced && <>
+            {!existing && namedRanges(props.endpointA, "Named source range", props.onSliceLsbChange)}
+            {namedRanges(props.endpointB, "Named destination range", props.onSliceLsbBChange)}
+            <div className="slice-row">{!existing && <label>LSB for A<input min="0" type="number" value={props.sliceLsb} onChange={(event) => props.onSliceLsbChange(Number(event.target.value))} /></label>}<label>LSB for B<input min="0" type="number" value={props.sliceLsbB} onChange={(event) => props.onSliceLsbBChange(Number(event.target.value))} /></label><label>Width (0=full)<input min="0" type="number" value={props.sliceWidth} onChange={(event) => props.onSliceWidthChange(Number(event.target.value))} /></label></div>
+          </>}
         </details>
         {from && to && <output aria-label="Connection mapping" aria-live="polite">{from} → {to} · {typeof width === "number" ? `${width} ${width === 1 ? "bit" : "bits"}` : "whole ports"}</output>}
         {selectionIssue && <p role="status" aria-label="Connection guidance">{selectionIssue}</p>}

@@ -7,6 +7,8 @@ export type CircuitContextCommandId =
   | "delete-instance"
   | "edit-interface-port"
   | "delete-interface-port"
+  | "duplicate-port"
+  | "split-port"
   | "move-port"
   | "add-bend-here"
   | "remove-bend"
@@ -32,12 +34,15 @@ export interface CircuitActionInvocation {
   target?: CircuitCanvasContextTarget;
   clientPoint?: { x: number; y: number };
   circuitPoint?: { x: number; y: number };
+  trigger?: HTMLElement;
 }
 
 const labels: Record<CircuitContextCommandId, string> = {
   "delete-instance": "Delete Instance",
   "edit-interface-port": "Edit port…",
   "delete-interface-port": "Delete port…",
+  "duplicate-port": "Duplicate port",
+  "split-port": "Split…",
   "move-port": "Move port",
   "add-bend-here": "Add bend here",
   "remove-bend": "Remove bend",
@@ -116,7 +121,7 @@ export function buildCircuitContextMenu(options: CircuitContextMenuOptions): Cir
   const history = [action("undo", "Undo"), action("redo", "Redo")];
   if (options.interfacePreview) {
     if (target.kind === "terminal") return [
-      contextAction("edit-interface-port"), contextAction("delete-interface-port"),
+      contextAction("edit-interface-port"), contextAction("duplicate-port"), contextAction("delete-interface-port"),
     ];
     return [
       action("begin-edit", "Begin editing"), action("add-boundary-port", "Add port…"),
@@ -185,7 +190,7 @@ export function buildCircuitContextMenu(options: CircuitContextMenuOptions): Cir
     ? [contextAction("select-connected-net"), contextAction("disconnect-port")]
     : [action("open-connect", "New connection…")];
   portCommands.push(action("concatenate-bus", "Concatenate"), action("replicate-bus", "Replicate"),
-    action("split-bus", "Split"), separator, contextAction("move-port"), placementMenu(options));
+    contextAction("split-port"), contextAction("duplicate-port"), separator, contextAction("move-port"), placementMenu(options));
   if (target.kind === "boundary" || target.parent.kind === "boundary") {
     portCommands.push(separator, contextAction("delete-boundary-terminal"));
   }

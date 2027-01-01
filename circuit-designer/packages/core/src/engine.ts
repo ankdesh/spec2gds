@@ -17,7 +17,8 @@ import type {
   NetEndpoint,
   NodeGeometry,
 } from "./types.generated";
-import { clone, emptyLayout, endpointKey, endpointTerminalKey, terminalBitWidth, validateDocumentSemantics } from "./model";
+import { clone, emptyLayout, endpointKey, endpointTerminalKey, projectDocument, terminalBitWidth, validateDocumentSemantics } from "./model";
+import { convertBoundaryPort, namedWireRangeIssue } from "./port-ranges";
 import { cleanHumanName } from "./naming";
 import { DEFAULT_CLOCK_DOMAIN_ID, effectiveCircuitTiming } from "./timing";
 import { createPrimitiveComponent, isPrimitiveTemplate } from "./primitives";
@@ -130,7 +131,10 @@ function removeInstance(document: CircuitDocument, id: string, cascade: boolean,
   }));
   delete document.layout.instance_geometry[id];
   if (document.timing) delete document.timing.subject_domain_overrides[`instance:${id}`];
-  for (const key of terminalKeys) delete document.layout.terminal_placements[key];
+  for (const key of terminalKeys) {
+    delete document.layout.terminal_placements[key];
+    if (document.layout.named_wire_ranges) delete document.layout.named_wire_ranges[key];
+  }
   for (const net of connected) delete document.layout.net_routes[net.id];
   return [];
 }
@@ -187,7 +191,9 @@ function updateComponent(
   }
   for (const instanceId of affectedInstances) {
     for (const terminalId of removedTerminals) {
-      delete document.layout.terminal_placements[`${instanceId}:${terminalId}`];
+      const key = `${instanceId}:${terminalId}`;
+      delete document.layout.terminal_placements[key];
+      if (document.layout.named_wire_ranges) delete document.layout.named_wire_ranges[key];
     }
   }
   return [];
@@ -225,6 +231,23 @@ function applyOne(document: CircuitDocument, operation: CircuitOperation, option
     case "add_boundary_terminal":
       if (document.design.boundary_terminals.some((item) => item.id === operation.terminal.id)) return [error("duplicate_boundary_terminal", `Boundary terminal already exists: ${operation.terminal.id}`, id)];
       document.design.boundary_terminals.push(clone(operation.terminal)); return [];
+    case "set_named_wire_ranges": {
+      const port = projectDocument(document).terminals.find(item => item.id === operation.terminal_key);
+      const width = terminalBitWidth(port?.width);
+      if (!port || !width || port.struct_type || port.member_of || port.wire_range
+        || (port.kind !== "port" && port.kind !== "boundary_port")) {
+        return [error("invalid_wire_port", "Choose a zero-based wire port with a known width.", id)];
+      }
+      const issue = namedWireRangeIssue(operation.ranges, width);
+      if (issue) return [error("invalid_wire_range", issue, id)];
+      const saved = document.layout.named_wire_ranges ??= {};
+      if (operation.ranges.length) document.layout.named_wire_ranges = { ...saved, [port.id]: clone(operation.ranges) };
+      else delete saved[port.id];
+      return [];
+    }
+    case "convert_boundary_port":
+      try { convertBoundaryPort(document, operation); return []; }
+      catch (cause) { return [error("invalid_port_conversion", cause instanceof Error ? cause.message : String(cause), id)]; }
     case "update_boundary_terminal": {
       const current = document.design.boundary_terminals.find((item) => item.id === operation.terminal.id);
       if (!current) return [error("unknown_boundary_terminal", `Unknown boundary terminal: ${operation.terminal.id}`, id)];
@@ -255,6 +278,7 @@ function applyOne(document: CircuitDocument, operation: CircuitOperation, option
         endpoints: net.endpoints.filter((endpoint) => endpoint.kind !== "boundary" || endpoint.terminal_id !== operation.terminal_id) as CircuitNet["endpoints"],
       }));
       delete document.layout.terminal_placements[`boundary:${operation.terminal_id}`];
+      if (document.layout.named_wire_ranges) delete document.layout.named_wire_ranges[`boundary:${operation.terminal_id}`];
       if (document.timing) {
         delete document.timing.subject_domain_overrides[`boundary:${operation.terminal_id}`];
         document.timing.clock_domains = document.timing.clock_domains.map((domain) =>

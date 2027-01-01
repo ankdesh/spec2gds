@@ -354,7 +354,7 @@ test("@component-topology port popup editing applies to the Design and all local
   const picker = catalog.getByRole("combobox", { name: "Component", exact: true });
   await expect(picker).toBeFocused();
   await picker.selectOption({ label: "Local Buffer" });
-  await expect(catalog.getByTestId("circuit-canvas")).toContainText("input");
+  await expect(catalog.getByRole("region", { name: "Component ports" }).getByRole("listitem")).toContainText("input");
   await catalog.getByText("Instance options", { exact: true }).click();
   await catalog.getByLabel("Instance name (optional)").fill("buffer_copy");
   await catalog.getByRole("button", { name: /Place/ }).click();
@@ -461,7 +461,7 @@ test("@component-topology connection rejection feedback works for literal ranges
   await addLocalPort(page, "output", "output", "8");
   await submitComponent(page).click();
   await circuitButton(page, "Add port to Design").click();
-  let dialog = page.getByRole("dialog", { name: "Add port", exact: true });
+  const dialog = page.getByRole("dialog", { name: "Add port", exact: true });
   await dialog.getByLabel("Wire width or range").fill("7:0");
   await dialog.getByRole("button", { name: "Add port", exact: true }).click();
   await circuitButton(page, "Fit circuit").click();
@@ -477,9 +477,8 @@ test("@component-topology connection rejection feedback works for literal ranges
   await expect(error).toBeHidden();
   await boundary.dragTo(page.locator(".react-flow__pane"), { targetPosition: { x: 24, y: 24 } });
   await expect(error).toBeHidden();
-  const notice = page.locator(".notice");
-  const connectFromGuidance = notice.getByRole("button", { name: "Connect ports", exact: true });
-  await expect(connectFromGuidance).toBeHidden();
+  const rangePicker = page.getByRole("dialog", { name: "Connect port range", exact: true });
+  await expect(rangePicker).toBeHidden();
 
   for (const input of ["drag", "keyboard"]) {
     if (input === "drag") {
@@ -488,18 +487,13 @@ test("@component-topology connection rejection feedback works for literal ranges
       await boundary.press("Enter");
       await sink.press("Enter");
     }
-    await expect(notice).toContainText(/Boundary · port.*probe\.input.*different widths.*8 bits → 16 bits/i);
+    await expect(rangePicker).toContainText(/Boundary · port.*connects to 8 bits of probe\.input/i);
     await expect(page.getByRole("dialog", { name: "Edit port", exact: true })).toBeHidden();
     await expect(page.locator(".react-flow__edge")).toHaveCount(0);
-    await connectFromGuidance.click();
-    dialog = page.getByRole("dialog", { name: "Connect ports", exact: true });
-    await expect(dialog.getByLabel("From port")).toHaveValue("boundary:port");
-    await expect(dialog.getByLabel("To port")).toHaveValue("probe:input");
-    await expect(dialog.getByLabel("Width (0=full)")).toBeVisible();
-    await expect(dialog.getByRole("status", { name: "Connection guidance" })).toContainText("8 bits → 16 bits");
-    await expect(dialog.getByRole("button", { name: "Connect", exact: true })).toBeDisabled();
-    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
-    await expect(connectFromGuidance).toBeHidden();
+    await expect(rangePicker.getByLabel("Destination start bit")).toHaveAttribute("max", "8");
+    await expect(rangePicker.getByRole("button", { name: "Apply", exact: true })).toBeDisabled();
+    await rangePicker.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(rangePicker).toBeHidden();
   }
   await boundary.click();
   const editor = page.getByRole("dialog", { name: "Edit port", exact: true });
@@ -1806,26 +1800,37 @@ test("@circuit-reports explains unequal widths and connects equal widths or expl
   await launch(page, stack, "design", design.entity_id);
   await menu(page, "Edit", "Begin editing");
   await addTestBoundaryPort(page, "narrow", "8");
+  await addTestBoundaryPort(page, "other", "8");
   await addTestBoundaryPort(page, "wide", "16");
 
   const pulse = (id: string) => page.locator(`[data-terminal-id="${id}"]`).press("Enter");
   await pulse("boundary:wide");
   await pulse("u_receiver:full");
   await expect(page.locator(".react-flow__edge")).toHaveCount(1);
-  await pulse("boundary:narrow");
-  await pulse("u_receiver:din");
+  await circuitTerminal(page, "boundary:narrow").dragTo(circuitTerminal(page, "u_receiver:din"));
   const notice = page.locator(".notice");
-  await expect(notice).toContainText(/narrow.*din.*8 bits → 16 bits/);
+  const dialog = page.getByRole("dialog", { name: "Connect port range" });
+  const offset = dialog.getByLabel("Destination start bit");
+  const apply = dialog.getByRole("button", { name: "Apply", exact: true });
+  await expect(dialog).toHaveAttribute("data-pointer", /left|right|top|bottom/);
   await expect(page.locator(".react-flow__edge")).toHaveCount(1);
-  await notice.getByRole("button", { name: "Connect ports" }).click();
-  const dialog = page.getByRole("dialog", { name: "Connect ports" });
-  await expect(dialog.getByLabel("From port")).toHaveValue("boundary:narrow");
-  await expect(dialog.getByLabel("To port")).toHaveValue("u_receiver:din");
-  await expect(dialog.getByRole("button", { name: "Connect", exact: true })).toBeDisabled();
-  await dialog.getByLabel("LSB for B").fill("8");
-  await dialog.getByLabel("Width (0=full)").fill("8");
-  await dialog.getByRole("button", { name: "Connect", exact: true }).click();
+  await expect(apply).toBeDisabled();
+  await offset.fill("9");
+  await expect(dialog.getByRole("alert")).toContainText("0 to 8");
+  await offset.fill("8");
+  await expect(dialog.getByLabel("Connection preview")).toContainText("[15:8]");
+  await apply.click();
   await expect(page.locator(".react-flow__edge")).toHaveCount(2);
+  await circuitTerminal(page, "boundary:other").dragTo(circuitTerminal(page, "u_receiver:din"));
+  await offset.fill("4");
+  await expect(dialog.getByRole("alert")).toContainText("overlap");
+  await expect(apply).toBeDisabled();
+  await offset.press("Escape");
+  await expect(page.locator(".react-flow__edge")).toHaveCount(2);
+  await circuitTerminal(page, "boundary:other").dragTo(circuitTerminal(page, "u_receiver:din"));
+  await offset.fill("0");
+  await apply.click();
+  await expect(page.locator(".react-flow__edge")).toHaveCount(3);
   await page.getByRole("button", { name: "Save to Spec", exact: true }).click();
   await expect(notice).toContainText("Changes saved to the source");
   const specPage = await page.context().newPage();
@@ -1833,6 +1838,7 @@ test("@circuit-reports explains unequal widths and connects equal widths or expl
   const rows = specPage.getByRole("region", { name: "Ad-hoc connections" }).getByRole("row");
   await expect(rows.filter({ hasText: "u_receiver.full" })).toContainText("16 bits");
   await expect(rows.filter({ hasText: "u_receiver.din[15:8]" })).toContainText("8 bits");
+  await expect(rows.filter({ hasText: "u_receiver.din[7:0]" })).toContainText("8 bits");
 });
 
 
@@ -1981,10 +1987,10 @@ test("bus operations preview, undo, save, and reopen exact port ranges", async (
   const design = snapshot.designs[0].ref;
   await launch(page, stack, "design", design.entity_id);
   await menu(page, "Edit", "Begin editing");
-  for (const [name, width] of [["a", "4"], ["b", "4"], ["pattern", "2"], ["bus", "8"], ["offset_bus", "7:4"]]) {
+  for (const [name, width] of [["a", "4"], ["b", "4"], ["pattern", "32"], ["bus", "8"], ["offset_bus", "7:4"]]) {
     await addTestBoundaryPort(page, name, width);
   }
-  for (const [name, width] of [["packed_word", "8"], ["repeated_word", "6"], ["hi", "4"], ["lo", "4"]]) {
+  for (const [name, width] of [["packed_word", "16"], ["repeated_word", "64"], ["hi", "4"], ["lo", "4"]]) {
     await addTestBoundaryPort(page, name, width, "output");
   }
 
@@ -1999,17 +2005,28 @@ test("bus operations preview, undo, save, and reopen exact port ranges", async (
 
   const concatenate = await openBus("Concatenate", { "Source 1": "a", "Source 2": "b", Destination: "packed_word" });
   await expect(concatenate.getByRole("listitem").first()).toContainText(/packed_word\[7:4\] ← .*a\[3:0\]/);
+  await concatenate.getByLabel("Destination offset 1").fill("2");
+  await expect(concatenate.getByRole("alert")).toContainText("do not overlap");
+  await concatenate.getByLabel("Destination offset 1").fill("12");
+  await expect(concatenate.getByRole("listitem").first()).toContainText(/packed_word\[15:12\] ← .*a\[3:0\]/);
   await concatenate.getByRole("button", { name: "Apply" }).click();
   await menu(page, "Edit", /^Undo\b/);
   await expect(page.locator(".react-flow__edge")).toHaveCount(0);
   await menu(page, "Edit", /^Redo\b/);
   await expect(page.locator(".react-flow__edge")).toHaveCount(2);
 
-  const replicate = await openBus("Replicate", { Source: "pattern", Destination: "repeated_word" });
-  await expect(replicate.getByRole("alert")).toContainText("fill the destination bus");
+  const replicate = await openBus("Replicate", { Source: "pattern" });
+  await replicate.getByRole("combobox", { name: "Destination", exact: true }).selectOption("");
+  await expect(replicate.getByText("Required destination width is 64 bits.")).toBeVisible();
+  await expect(replicate.getByRole("status")).toContainText("Choose a destination port.");
   await expect(replicate.getByRole("button", { name: "Apply" })).toBeDisabled();
+  await replicate.getByRole("combobox", { name: "Destination", exact: true }).selectOption("boundary:repeated_word");
   await replicate.getByLabel("Copies").fill("3");
-  await expect(replicate.getByRole("listitem")).toHaveCount(3);
+  await expect(replicate.getByRole("alert")).toContainText("fill the destination bus");
+  await expect(replicate.getByText("No receiving port has a compatible width.", { exact: false })).toBeVisible();
+  await expect(replicate.getByRole("button", { name: "Apply" })).toBeDisabled();
+  await replicate.getByLabel("Copies").fill("2");
+  await expect(replicate.getByRole("listitem")).toHaveCount(2);
   await replicate.getByRole("button", { name: "Apply" }).click();
 
   const split = await openBus("Split", { Source: "bus", "Destination 1": "hi", "Destination 2": "lo" });
@@ -2019,14 +2036,82 @@ test("bus operations preview, undo, save, and reopen exact port ranges", async (
   await expect(page.locator(".notice")).toContainText("Changes saved to the source");
   const connections = (await stack.snapshot()).designs[0].connections;
   expect(connections).toHaveLength(5);
+  expect(connections.flatMap(connection => connection.external_ports)
+    .filter(port => port.port_name === "packed_word").map(port => port.slice?.lsb).sort((a, b) => a - b)).toEqual([0, 12]);
   const replication = connections.find((connection: { external_ports: { port_name: string }[] }) =>
     connection.external_ports.some(port => port.port_name === "pattern"));
   expect(replication.external_ports.filter((port: { port_name: string }) => port.port_name === "repeated_word"))
-    .toEqual([4, 2, 0].map(lsb => expect.objectContaining({ slice: { lsb, width: 2 } })));
+    .toEqual([32, 0].map(lsb => expect.objectContaining({ slice: { lsb, width: 32 } })));
   await launch(page, stack, "design", design.entity_id);
   await menu(page, "Edit", "Begin editing");
   const reopened = await openBus("Split", { Source: "bus", "Destination 1": "hi", "Destination 2": "lo" });
   await expect(reopened.getByText("These ranges are already connected.")).toBeVisible();
   await expect(reopened.getByRole("combobox", { name: "Source", exact: true }).locator('option[value="boundary:offset_bus"]')).toHaveCount(0);
   await expect(reopened.getByRole("button", { name: "Apply" })).toBeDisabled();
+});
+
+test("Circuit Designer keeps the action row stable and saves named ranges and structured members", async ({ page, stack }) => {
+  const snapshot = await sourceDesign(stack);
+  const design = snapshot.designs[0].ref;
+  await launch(page, stack, "design", design.entity_id);
+  const row = page.locator('[aria-label="Circuit view controls"]');
+  const begin = row.getByRole("button", { name: "Begin editing", exact: true });
+  const add = row.getByRole("button", { name: "Add port to Design", exact: true });
+  await expect(add).toBeDisabled();
+  await add.focus();
+  await expect(row.getByRole("tooltip", { name: "Select Begin editing first." })).toBeVisible();
+  await begin.click();
+  await expect(begin).toBeDisabled();
+  await expect(add).toBeEnabled();
+  await add.click();
+  const addPort = page.getByRole("dialog", { name: "Add port", exact: true });
+  await expect(addPort).toHaveAttribute("data-pointer", /left|right|top|bottom/);
+  await addPort.getByLabel("Name", { exact: true }).fill("data");
+  await addPort.getByLabel("Wire width or range").fill("8");
+  await addPort.getByRole("button", { name: "Add port", exact: true }).click();
+  await addTestBoundaryPort(page, "sink", "4", "output");
+
+  const portMenu = page.getByRole("menu", { name: "Circuit context menu" });
+  const data = circuitTerminal(page, "boundary:data");
+  async function openSplit() {
+    await data.click({ button: "right" });
+    await portMenu.getByRole("menuitem", { name: "Split…", exact: true }).click();
+    return page.getByRole("dialog", { name: "Split port", exact: true });
+  }
+  const names = await openSplit();
+  await names.getByLabel("Range ID").nth(0).fill("header");
+  await names.getByLabel("Range ID").nth(1).fill("payload");
+  await expect(names.getByLabel("Bit ranges")).toContainText("header [7:4]");
+  await names.getByRole("button", { name: "Apply" }).click();
+  await circuitButton(page, "Save to Spec").click();
+  await expect(page.locator(".notice")).toContainText("Changes saved to the source");
+
+  await launch(page, stack, "design", design.entity_id);
+  await begin.click();
+  await circuitButton(page, "Connect ports").click();
+  const connect = page.getByRole("dialog", { name: "Connect ports", exact: true });
+  await connect.getByLabel("From port").selectOption("boundary:data");
+  await connect.getByLabel("To port").selectOption("boundary:sink");
+  await connect.getByText("Advanced: connect selected bits").click();
+  await connect.getByLabel("Named source range").selectOption("header");
+  await connect.getByRole("button", { name: "Connect", exact: true }).click();
+  await expect(page.locator(".react-flow__edge")).toHaveCount(1);
+
+  await data.click({ button: "right" });
+  await portMenu.getByRole("menuitem", { name: "Duplicate port", exact: true }).click();
+  await expect(circuitTerminal(page, "boundary:data_copy")).toBeVisible();
+  await expect(page.locator(".react-flow__edge")).toHaveCount(1);
+
+  const convert = await openSplit();
+  await convert.getByLabel("Split option").selectOption("structured");
+  await expect(convert.getByText(/Connections to update/)).toBeVisible();
+  await convert.getByRole("button", { name: "Apply" }).click();
+  await circuitButton(page, "Save to Spec").click();
+  await expect(page.locator(".notice")).toContainText("Changes saved to the source");
+  const saved = (await stack.snapshot()).designs[0];
+  expect(saved.connections).toHaveLength(1);
+  expect(saved.connections[0].external_ports).toContainEqual(expect.objectContaining({ port_name: "data", member_id: "header" }));
+  await launch(page, stack, "design", design.entity_id);
+  await expect(circuitTerminal(page, "boundary:data_copy")).toBeVisible();
+  await expect(page.locator(".react-flow__edge")).toHaveCount(1);
 });

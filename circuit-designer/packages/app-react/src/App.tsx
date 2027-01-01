@@ -33,6 +33,7 @@ import {
   normalizeSideOrders,
   requiredSideLength,
   planBusConnection,
+  busPortWidth,
   planConnection,
   ConnectionChoiceRequired,
   type CircuitDocument,
@@ -86,6 +87,10 @@ import {
 } from "./circuit-files";
 import { parseBoundaryPortWidth, portConnectionError } from "./boundary-port-input";
 import { CircuitPortEditor, CircuitPortEditorForm, type PortFields } from "./CircuitPortEditor";
+import { CircuitWireRangePopover, type WireRangeRequest } from "./CircuitWireRangePopover";
+import { CircuitSplitPortPopover } from "./CircuitSplitPortPopover";
+import type { PopoverAnchor } from "./CircuitAnchoredPopover";
+import { CircuitActionButton } from "./CircuitActionButton";
 import { browserRandomUuid } from "./browser-id";
 import { connectionEndpoint, connectionErrorMessage, wholePortWidthIssue } from "./connection-input";
 import { ActionSettingsPage } from "./ActionSettingsPage";
@@ -207,7 +212,9 @@ export function App({
   const activeSvEdit = systemVerilog?.edit;
   const svDirty = Boolean(activeSvEdit && (systemVerilog?.pending || systemVerilog?.pendingReplaceExisting || systemVerilog?.content !== (systemVerilog?.target.section?.content ?? "")));
   const [portDialogOpen, setPortDialogOpen] = useState(false);
+  const [portFormAnchor, setPortFormAnchor] = useState<PopoverAnchor>();
   const [portEditor, setPortEditor] = useState<{ key: string; anchor: HTMLElement; documentId: string }>();
+  const [splitPort, setSplitPort] = useState<{ key: string; anchor: HTMLElement }>();
   const [editingBoundaryStruct, setEditingBoundaryStruct] = useState<string>();
   const [sourceBusy, setSourceBusy] = useState(false);
   const [editingBusy, setEditingBusy] = useState(false);
@@ -235,7 +242,8 @@ export function App({
   const [saveError, setSaveError] = useState("");
   useEffect(() => {
     setSaveError(""); setSaved(false); setActivePanel("inspector"); setFsmSelection(undefined); setFsmIssues([]);
-    setPortEditor(undefined); setCanvasConnectionError("");
+    setPortEditor(undefined); setPortFormAnchor(undefined); setPortDialogOpen(false);
+    setSplitPort(undefined); setWireRange(undefined); setCanvasConnectionError("");
   }, [snapshot?.document.document_id]);
   const [endpointA, setEndpointA] = useState("");
   const [endpointB, setEndpointB] = useState("");
@@ -243,6 +251,7 @@ export function App({
   const [existingNetId, setExistingNetId] = useState<string | undefined>();
   const [connectionError, setConnectionError] = useState("");
   const [connectionAdvice, setConnectionAdvice] = useState<{ documentId: string; from: string; to: string; message: string }>();
+  const [wireRange, setWireRange] = useState<WireRangeRequest>();
   const [connectionBitsOpen, setConnectionBitsOpen] = useState(false);
   const [canvasConnectionError, setCanvasConnectionError] = useState("");
   const [sliceLsb, setSliceLsb] = useState(0);
@@ -486,7 +495,13 @@ export function App({
   const fsmPorts = [...(document?.fsm_interface?.ports ?? []), ...(document?.fsm?.new_ports ?? [])];
   const canAddFsmPort = canEditFsm && Boolean(document?.fsm);
   const authoredInterfacePorts = (sourceBinding?.metadata as {
-    component_interface_ports?: Array<{ name: string; direction: string; width: number | string; restriction?: string | null }>;
+    component_interface_ports?: Array<{
+      name: string;
+      direction: string;
+      width: number | string;
+      restriction?: string | null;
+      structured_conversion_restriction?: string;
+    }>;
   } | undefined)?.component_interface_ports ?? [];
   const canEditInterface = Boolean(lease && sourceBinding?.interfacePreview && sourceBinding.capabilities.includes("component-interface") && !sourceBusy && !sourceSaveRef.current);
   const [interfacePortEdit, setInterfacePortEdit] = useState<{ terminal?: TerminalDefinition }>();
@@ -1600,8 +1615,18 @@ export function App({
     return undefined;
   }
 
-  function openAddPort(): void {
-    executeCircuitAction({ commandId: "add-boundary-port", source: "toolbar" });
+  function openAddPort(trigger?: HTMLElement): void {
+    executeCircuitAction({ commandId: "add-boundary-port", source: "toolbar", trigger });
+  }
+
+  function closeAnchoredPortForm(close: () => void, restoreFocus = true): void {
+    close();
+    setPortFormAnchor(undefined);
+    if (restoreFocus) {
+      const trigger = portFormAnchor instanceof HTMLElement ? portFormAnchor
+        : appRef.current?.querySelector<HTMLElement>('[data-testid="circuit-canvas"]');
+      if (trigger?.isConnected) requestAnimationFrame(() => trigger.focus({ preventScroll: true }));
+    }
   }
 
   function editablePort(key: string): { terminal: TerminalDefinition; component?: ComponentDefinition } | undefined {
@@ -1648,6 +1673,47 @@ export function App({
     } catch (error) { return error instanceof Error ? error.message : String(error); }
   }
 
+  function duplicatePortTarget(key: string | undefined): { terminal: TerminalDefinition; component?: ComponentDefinition } | undefined {
+    if (!key) return;
+    if (interfaceComponent) {
+      const terminal = previewPort(key);
+      return canEditInterface && terminal && !portRestriction(terminal) ? { terminal, component: interfaceComponent } : undefined;
+    }
+    const target = editablePort(key);
+    return target && !target.terminal.member_of ? target : undefined;
+  }
+
+  function duplicatePort(key: string | undefined): boolean {
+    const target = duplicatePortTarget(key);
+    if (!document || !target) return false;
+    const { terminal, component } = target;
+    const ports = component?.terminals ?? document.design.boundary_terminals;
+    const id = uniqueSlug(`${terminal.label.replace(/[^A-Za-z0-9_]/g, "_")}_copy`, ports.flatMap(port => [port.id, port.label]));
+    const copy = { ...terminal, id, label: id };
+    const used = new Set([...ports.map(port => port.id), id]);
+    const members = ports.filter(port => port.member_of === terminal.id).map(member => {
+      const label = `${copy.label}${member.label.slice(terminal.label.length)}`;
+      const memberId = uniqueSlug(label, used);
+      used.add(memberId);
+      return { ...member, id: memberId, label, member_of: id };
+    });
+    const operations: CircuitOperation[] = component ? [{
+      type: "update_component", operation_id: operationId("duplicate_port"),
+      component: { ...component, terminals: [...ports, copy, ...members] },
+    }] : [copy, ...members].map(port => ({ type: "add_boundary_terminal", operation_id: operationId("duplicate_port"), terminal: port }));
+    if (!mutateBatch(operations, `Duplicated port ${terminal.label} as ${copy.label}.`)) return false;
+    if (!component) setSelection([{ kind: "boundary", id }]);
+    maybeScheduleDynamicAutoLayout("Duplicated port");
+    return true;
+  }
+
+  function splittablePort(key: string | undefined) {
+    const port = terminals.find(item => item.id === key);
+    const width = busPortWidth(port?.width, port?.wire_range);
+    return port && width && width > 1 && !port.struct_type && !port.member_of
+      && (port.kind === "boundary_port" || port.kind === "port") ? { port, width } : undefined;
+  }
+
   function closePortEditor(restoreFocus: boolean): void {
     const anchor = portEditor?.anchor;
     setPortEditor(undefined);
@@ -1673,15 +1739,47 @@ export function App({
   }
 
   function connectOnCanvas(from: string, to: string): void {
-    if (!document) return;
+    if (!document || !canEditCircuit) return;
     const describe = (id: string) => {
       const terminal = graph?.terminals.find(item => item.id === id);
       return terminal && { ...terminal, label: circuitTerminalLabel(document, id) };
     };
-    const issue = wholePortWidthIssue(describe(from), describe(to));
+    const first = describe(from);
+    const second = describe(to);
+    const issue = wholePortWidthIssue(first, second);
+    if (issue && first && second && !first.struct_type && !second.struct_type && !first.member_of && !second.member_of
+      && [first.kind, second.kind].every(kind => kind === "port" || kind === "boundary_port")) {
+      const drives = (port: typeof first) => port.direction === "inout" || port.direction === (port.node_id ? "out" : "in");
+      const receives = (port: typeof first) => port.direction === (port.node_id ? "in" : "out");
+      const [driver, receiver] = drives(first) ? [first, second] : [second, first];
+      const width = busPortWidth(driver.width, driver.wire_range);
+      const destinationWidth = busPortWidth(receiver.width, receiver.wire_range);
+      if (!drives(driver) || !receives(receiver)) {
+        setConnectionAdvice(undefined);
+        showConnectionError("Choose a driving source port and a receiving destination port.");
+        return;
+      }
+      const anchor = canvasPortAnchor(receiver.id);
+      if (width && destinationWidth && width < destinationWidth && anchor) {
+        setConnectionAdvice(undefined);
+        setPortEditor(undefined);
+        setWireRange({ from: driver.id, to: receiver.id, width, destinationWidth, anchor });
+        return;
+      }
+    }
     setConnectionAdvice(issue ? { documentId: document.document_id, from, to, message: issue } : undefined);
     if (issue) { setMessage(issue); setCanvasConnectionError(""); }
     else createNet(from, to, "", 0, 0);
+  }
+
+  function canvasPortAnchor(key: string): HTMLElement | undefined {
+    return appRef.current?.querySelector<HTMLElement>(`[data-terminal-id="${CSS.escape(key)}"]`) ?? undefined;
+  }
+
+  function closeWireRange(restoreFocus: boolean): void {
+    const anchor = wireRange?.anchor;
+    setWireRange(undefined);
+    if (restoreFocus && anchor?.isConnected) requestAnimationFrame(() => anchor.focus({ preventScroll: true }));
   }
 
   // Keep the current placement and unrelated routes when adding connections.
@@ -3017,6 +3115,8 @@ export function App({
       case "replicate-bus":
       case "split-bus":
       case "open-connect": return Boolean(canEditCircuit);
+      case "duplicate-port": return Boolean(duplicatePortTarget(targetTerminalKey(invocation.target)));
+      case "split-port": return Boolean(canEditCircuit && !interfaceComponent && splittablePort(targetTerminalKey(invocation.target)));
       case "reroute-selected": return Boolean(canEditCircuit && contextualNetId && !contextualRouteLocked);
       case "lock-selected-route": return Boolean(canEditCircuit && contextualNetId && contextualRoute && !contextualRouteLocked);
       case "unlock-selected-route": return Boolean(canEditCircuit && contextualNetId && contextualRoute && contextualRouteLocked);
@@ -3142,6 +3242,16 @@ export function App({
         setMovingPort(undefined);
         setSelection([]);
         return true;
+      case "duplicate-port": return duplicatePort(targetTerminalKey(invocation.target));
+      case "split-port": {
+        const key = targetTerminalKey(invocation.target);
+        const anchor = key && canvasPortAnchor(key);
+        if (!key || !anchor) return false;
+        setPortEditor(undefined);
+        setWireRange(undefined);
+        setSplitPort({ key, anchor });
+        return true;
+      }
       case "center-selection":
         if (invocation.source === "context-menu" && contextRequest?.selection.length) {
           setSelection(contextRequest.selection);
@@ -3226,12 +3336,15 @@ export function App({
         return true;
       case "disconnect-port": return disconnectContextTerminal(invocation.target);
       case "add-boundary-port":
+        setPortFormAnchor(invocation.clientPoint ?? invocation.trigger
+          ?? (globalThis.document.activeElement instanceof HTMLElement ? globalThis.document.activeElement : undefined));
         if (interfaceComponent) setInterfacePortEdit({});
         else setPortDialogOpen(true);
         return true;
       case "edit-interface-port": {
         const terminal = previewPort(targetTerminalKey(invocation.target));
         if (!terminal) return false;
+        setPortFormAnchor(canvasPortAnchor(targetTerminalKey(invocation.target) ?? "") ?? invocation.clientPoint);
         setInterfacePortEdit({ terminal });
         return true;
       }
@@ -3272,12 +3385,20 @@ export function App({
 
   const editedPort = portEditor?.documentId === document?.document_id && portEditor
     ? editablePort(portEditor.key) : undefined;
+  const splitTarget = splitPort && splittablePort(splitPort.key);
   useEffect(() => {
     if (!editedPort || dialog || portDialogOpen || contextRequest || confirmation || activePage !== "canvas") setPortEditor(undefined);
   }, [Boolean(editedPort), dialog, portDialogOpen, contextRequest, confirmation, activePage]);
 
   useEffect(() => {
-    if (activePage !== "canvas" || dialog || portDialogOpen || interfacePortEdit || portEditor || fsmTransitionDialog || confirmation || implementationChoice) return;
+    if (!canEditCircuit || dialog || portDialogOpen || contextRequest || confirmation || activePage !== "canvas") {
+      setWireRange(undefined);
+      setSplitPort(undefined);
+    }
+  }, [canEditCircuit, dialog, portDialogOpen, contextRequest, confirmation, activePage]);
+
+  useEffect(() => {
+    if (activePage !== "canvas" || dialog || portDialogOpen || interfacePortEdit || portEditor || splitPort || wireRange || fsmTransitionDialog || confirmation || implementationChoice) return;
     const runShortcut = (event: KeyboardEvent) => {
       const target = event.target;
       if (target instanceof Element && target.closest(".circuit-sv-editor")) return;
@@ -3290,7 +3411,7 @@ export function App({
     };
     window.addEventListener("keydown", runShortcut);
     return () => window.removeEventListener("keydown", runShortcut);
-  }, [actionBindings, activePage, dialog, portDialogOpen, interfacePortEdit, portEditor, fsmTransitionDialog, confirmation, implementationChoice]);
+  }, [actionBindings, activePage, dialog, portDialogOpen, interfacePortEdit, portEditor, splitPort, wireRange, fsmTransitionDialog, confirmation, implementationChoice]);
 
   function actionForMouseShortcut(mouse: MouseShortcut): CircuitActionId | undefined {
     return circuitActionDefinitions.find((action) => actionBindings[action.id].mouse === mouse)?.id;
@@ -3349,6 +3470,11 @@ export function App({
     : draftRef.current && !lease ? "Download or discard the preserved draft first."
     : remoteLease && !lease ? "This circuit is in use. Select Take over editing to continue."
     : !isCommandEnabled({ commandId: "begin-edit", source: "menubar" }) && !lease ? sourceBinding?.message ?? "Request edit access from Spec Editor." : undefined;
+  const portFormHost = appRef.current?.querySelector<HTMLElement>(editingFsm ? ".fsm-canvas" : ".canvas-surface") ?? undefined;
+  const editUnavailable = sourceBusy || editingBusy ? "Wait for the current action to finish."
+    : !lease ? "Select Begin editing first." : sourceBinding?.message ?? "Editing is unavailable in this view.";
+  const toolbarIssue = (commandId: CircuitCommandId, reason = editUnavailable) =>
+    isCommandEnabled({ commandId, source: "toolbar" }) ? undefined : reason;
   const closeSidebar = () => {
     setPreferences(current => ({ ...current, ui: { ...current.ui, inspector_open: false } }));
     requestAnimationFrame(() => appRef.current?.querySelector<HTMLButtonElement>('[aria-label="Panels"]')?.focus());
@@ -3387,7 +3513,6 @@ export function App({
           toolsEnabled={Boolean(snapshot) && !systemVerilog && !lease && !draftRef.current && !recovering}
           onRunTool={runTool}
         />
-        {snapshot && !lease && !systemVerilog && <button className="primary" type="button" disabled={!!startDisabledReason} aria-describedby="editing-guidance" onClick={() => void unlock()}>{editingBusy ? "Starting…" : "Begin editing"}</button>}
       </div>
       <button
         aria-label={`Switch theme (currently ${theme.id === "obsidian" ? "Dark" : "Light"})`}
@@ -3486,53 +3611,64 @@ export function App({
       <div className="stage">
         <div className="stage-tools">
         <div className="canvas-actions" aria-label="Circuit view controls">
-          {!systemVerilog && parentRefreshNeeded && snapshot && <button type="button" disabled={sourceBusy} onClick={() => {
+          {snapshot && !systemVerilog && <CircuitActionButton className="primary"
+            unavailable={lease ? "Editing is already active." : startDisabledReason}
+            onClick={() => void unlock()}>{editingBusy ? "Starting…" : "Begin editing"}</CircuitActionButton>}
+          {!systemVerilog && parentRefreshNeeded && snapshot && <CircuitActionButton unavailable={sourceBusy ? "Wait for the current action to finish." : undefined} onClick={() => {
             setSourceBusy(true);
             void refreshSystemVerilogParent(snapshot.document.document_id)
               .catch(reason => setMessage(String(reason)))
               .finally(() => setSourceBusy(false));
-          }}>Open latest source</button>}
-          {parents.length > 0 && <button type="button" disabled={sourceBusy || editingBusy || recovering}
-            onClick={() => void returnToParent()}>Back to parent</button>}
-          {interfaceComponent && <button type="button" disabled={!canEditInterface} onClick={openAddPort}>Add port</button>}
+          }}>Open latest source</CircuitActionButton>}
+          {parents.length > 0 && <CircuitActionButton unavailable={sourceBusy || editingBusy || recovering ? "Wait for the current action to finish." : undefined}
+            onClick={() => void returnToParent()}>Back to parent</CircuitActionButton>}
+          {interfaceComponent && <CircuitActionButton unavailable={canEditInterface ? undefined : editUnavailable}
+            onClick={event => openAddPort(event.currentTarget)}>Add port</CircuitActionButton>}
           {showComponentImplementationSection && <div className="canvas-actions__section canvas-actions__section--separated" role="group" aria-label="Component implementation">
-            {canCreateInternalDesign && <button type="button" disabled={!!startDisabledReason || Boolean(draftRef.current?.dirty)} aria-describedby="editing-guidance" onClick={() => void createInternalDesign(true)}>{sourceBusy ? "Preparing…" : "Add Circuit"}</button>}
-            {mayCreateFsm && !editingFsm && <button type="button"
-              disabled={!isCommandEnabled({ commandId: "create-fsm", source: "toolbar" })}
-              onClick={() => executeCircuitAction({ commandId: "create-fsm", source: "toolbar" })}>Add FSM</button>}
-            {canOpenSystemVerilog && !systemVerilog && <button type="button"
-              disabled={!isCommandEnabled({ commandId: "open-systemverilog", source: "toolbar" })}
-              onClick={() => executeCircuitAction({ commandId: "open-systemverilog", source: "toolbar" })}>{systemVerilogButtonLabel}</button>}
+            {canCreateInternalDesign && <CircuitActionButton unavailable={startDisabledReason ?? (draftRef.current?.dirty ? "Save or cancel the current changes first." : undefined)}
+              onClick={() => void createInternalDesign(true)}>{sourceBusy ? "Preparing…" : "Add Circuit"}</CircuitActionButton>}
+            {mayCreateFsm && !editingFsm && <CircuitActionButton
+              unavailable={toolbarIssue("create-fsm", hasChanges ? "Save or cancel the current changes first." : editUnavailable)}
+              onClick={() => executeCircuitAction({ commandId: "create-fsm", source: "toolbar" })}>Add FSM</CircuitActionButton>}
+            {canOpenSystemVerilog && !systemVerilog && <CircuitActionButton
+              unavailable={toolbarIssue("open-systemverilog", hasChanges ? "Save or cancel the current changes first." : editUnavailable)}
+              onClick={() => executeCircuitAction({ commandId: "open-systemverilog", source: "toolbar" })}>{systemVerilogButtonLabel}</CircuitActionButton>}
           </div>}
           {editingFsm && document?.fsm && ([
             ["add-fsm-state", "Add state"], ["add-fsm-transition", "Add transition"],
             ["arrange-all", "Arrange"], ["fit-circuit", "Fit FSM"], ["toggle-inspector", "Panels"],
-          ] as const).map(([commandId, label]) => <button key={commandId} type="button"
+          ] as const).map(([commandId, label]) => <CircuitActionButton key={commandId}
             className={commandId === "add-fsm-state" ? "primary" : undefined}
             aria-expanded={commandId === "toggle-inspector" ? inspectorOpen : undefined}
-            disabled={!isCommandEnabled({ commandId, source: "toolbar" })}
-            onClick={() => executeCircuitAction({ commandId, source: "toolbar" })}>{label}</button>)}
-          {!editingFsm && lease && !sourceBinding?.interfacePreview && <>
-            <button type="button" disabled={!canEditCircuit} onClick={() => executeCircuitAction({ commandId: "create-local-component", source: "toolbar" })}>Add new component</button>
-            <button className="primary" type="button" disabled={!isCommandEnabled({ commandId: "place-instance", source: "toolbar" })} onClick={() => executeCircuitAction({ commandId: "place-instance", source: "toolbar" })}>Place Instance</button>
-            {boundaryPortsAvailable && <button type="button" aria-label="Add port to Design" disabled={!canAddBoundaryPort} onClick={openAddPort}>Add port</button>}
-            <button type="button" disabled={!canEditCircuit || terminals.length < 2} onClick={() => executeCircuitAction({ commandId: "open-connect", source: "menubar" })}>Connect ports</button>
+            unavailable={toolbarIssue(commandId, commandId === "add-fsm-transition" && canEditFsm ? "Add a state first." : editUnavailable)}
+            onClick={() => executeCircuitAction({ commandId, source: "toolbar" })}>{label}</CircuitActionButton>)}
+          {!editingFsm && !systemVerilog && !sourceBinding?.interfacePreview && <>
+            <CircuitActionButton unavailable={toolbarIssue("create-local-component")}
+              onClick={() => executeCircuitAction({ commandId: "create-local-component", source: "toolbar" })}>Add new component</CircuitActionButton>
+            <CircuitActionButton className="primary" unavailable={toolbarIssue("place-instance", canEditCircuit ? "Add a Component first." : editUnavailable)}
+              onClick={() => executeCircuitAction({ commandId: "place-instance", source: "toolbar" })}>Place Instance</CircuitActionButton>
+            <CircuitActionButton aria-label="Add port to Design" unavailable={canAddBoundaryPort ? undefined : addPortDisabledReason}
+              onClick={event => openAddPort(event.currentTarget)}>Add port</CircuitActionButton>
+            <CircuitActionButton unavailable={!canEditCircuit ? editUnavailable : terminals.length < 2 ? "Add at least two ports first." : undefined}
+              onClick={() => executeCircuitAction({ commandId: "open-connect", source: "toolbar" })}>Connect ports</CircuitActionButton>
           </>}
-          {editingFsm && document?.fsm && lease && <button type="button" aria-label="Add port to FSM" disabled={!canAddFsmPort} onClick={openAddPort}>Add port</button>}
+          {editingFsm && document?.fsm && <CircuitActionButton aria-label="Add port to FSM" unavailable={canAddFsmPort ? undefined : editUnavailable}
+            onClick={event => openAddPort(event.currentTarget)}>Add port</CircuitActionButton>}
           {!systemVerilog && <div className="canvas-actions__draft" role="group" aria-label="Draft controls">
-            {lease && <button type="button" disabled={sourceBusy}
-              onClick={() => executeCircuitAction({ commandId: "cancel-changes", source: "toolbar" })}>Cancel changes</button>}
-            <button
+            <CircuitActionButton unavailable={toolbarIssue("cancel-changes", !lease && !draftRef.current ? "There is no open draft." : editUnavailable)}
+              onClick={() => executeCircuitAction({ commandId: "cancel-changes", source: "toolbar" })}>Cancel changes</CircuitActionButton>
+            <CircuitActionButton
               className="primary"
-              disabled={!hasChanges || !isCommandEnabled({ commandId: "save-document", source: "toolbar" })}
+              unavailable={!hasChanges ? "There are no changes to save." : toolbarIssue("save-document", sourceConflict ? "Review the save conflict first." : layoutProgress ? "Wait for layout to finish." : editUnavailable)}
               aria-describedby="save-destination"
               onClick={() => executeCircuitAction({ commandId: "save-document", source: "toolbar" })}
-              type="button"
-            >{savingRef.current ? "Saving…" : saveLabel}</button>
+            >{savingRef.current ? "Saving…" : saveLabel}</CircuitActionButton>
             <span id="save-destination" className="sr-only">{sourceBinding ? "Save this draft to the linked Spec." : "Commit changes and download the circuit file."}</span>
           </div>}
-          {!editingFsm && <><button className="canvas-actions__view-start" type="button" disabled={!layout} onClick={() => executeCircuitAction({ commandId: "fit-circuit", source: "menubar" })}>Fit circuit</button>
-          <button type="button" disabled={!canEditCircuit || !layout || Boolean(layoutProgress)} onClick={() => executeCircuitAction({ commandId: "arrange-all", source: "menubar" })}>Arrange</button>
+          {!editingFsm && <><CircuitActionButton className="canvas-actions__view-start" unavailable={!layout ? "Wait for the circuit layout to finish." : undefined}
+            onClick={() => executeCircuitAction({ commandId: "fit-circuit", source: "toolbar" })}>Fit circuit</CircuitActionButton>
+          <CircuitActionButton unavailable={!canEditCircuit ? editUnavailable : !layout || layoutProgress ? "Wait for the circuit layout to finish." : undefined}
+            onClick={() => executeCircuitAction({ commandId: "arrange-all", source: "toolbar" })}>Arrange</CircuitActionButton>
           {!systemVerilog && <button type="button" aria-label="Panels" aria-expanded={inspectorOpen} onClick={() => {
             if (inspectorOpen) closeSidebar();
             else setPreferences(current => ({ ...current, ui: { ...current.ui, inspector_open: true } }));
@@ -3546,8 +3682,9 @@ export function App({
           const component = interfaceComponent;
           const port = interfacePortEdit.terminal;
           return <CircuitBoundaryPortDialog key={port?.id ?? "new"} defaultName="" initial={port} editableName
+            anchor={portFormAnchor} host={portFormHost}
             identifierPattern={sourceIdentifierPattern} types={document.struct_types}
-            onCancel={() => setInterfacePortEdit(undefined)} onCreate={(name, direction, width, binding) => {
+            onCancel={restore => closeAnchoredPortForm(() => setInterfacePortEdit(undefined), restore)} onCreate={(name, direction, width, binding) => {
               try {
                 const label = cleanHumanName(name);
                 if (!isSourceIdentifier(label)) return "Enter a valid port ID.";
@@ -3629,12 +3766,14 @@ export function App({
             onEditPort={(key, anchor) => {
               const preview = previewPort(key);
               if (preview && canEditInterface && !portRestriction(preview)) {
+                setPortFormAnchor(anchor);
                 setInterfacePortEdit({ terminal: preview });
                 return;
               }
               const target = editablePort(key);
               if (!document || !target) return;
               if (target.terminal.struct_type && key.startsWith("boundary:")) {
+                setPortFormAnchor(anchor);
                 setEditingBoundaryStruct(target.terminal.id);
                 return;
               }
@@ -3670,6 +3809,21 @@ export function App({
           {portEditor && editedPort && <CircuitPortEditor key={portEditor.key} anchor={portEditor.anchor}
             terminal={editedPort.terminal} componentName={editedPort.component?.label}
             onApply={fields => applyPortEdit(portEditor.key, fields)} onClose={closePortEditor} />}
+          {wireRange && document && canEditCircuit && <CircuitWireRangePopover key={`${wireRange.from}:${wireRange.to}`}
+            request={wireRange} document={document} ports={terminals} onClose={closeWireRange}
+            onApply={offset => createNet(wireRange.from, wireRange.to, "", 0, wireRange.width, offset)} />}
+          {splitPort && splitTarget && document && canEditCircuit && <CircuitSplitPortPopover key={splitPort.key}
+            document={document} portKey={splitPort.key} width={splitTarget.width} anchor={splitPort.anchor}
+            typeId={uniqueSlug(`${splitTarget.port.label.replace(/[^A-Za-z0-9_]/g, "_")}_t`, Object.keys(document.struct_types ?? {}))}
+            sourceBound={Boolean(sourceBinding)}
+            conversionIssue={!splitPort.key.startsWith("boundary:") || !boundaryPortsAvailable || splitTarget.port.direction === "inout"
+              ? "Structured conversion is available for editable input or output Design boundary ports."
+              : authoredInterfacePorts.find(port => port.name === splitTarget.port.label)?.structured_conversion_restriction}
+            onClose={restoreFocus => {
+              setSplitPort(undefined);
+              if (restoreFocus && splitPort.anchor.isConnected) requestAnimationFrame(() => splitPort.anchor.focus({ preventScroll: true }));
+            }} onApply={operation => applyDraftOperations([{ ...operation, operation_id: operationId("split_port") }],
+              operation.type === "convert_boundary_port" ? "Converted port to a packed struct." : "Saved named wire ranges in the draft.")} />}
           {canvasConnectionError && dialog !== "connect" && <div className="circuit-connection-error">
             <div role="alert"><strong>Cannot connect ports</strong><p>{canvasConnectionError}</p></div>
             <button type="button" aria-label="Dismiss connection error" onClick={() => setCanvasConnectionError("")}>×</button>
@@ -3787,7 +3941,10 @@ export function App({
             <dl>{Object.entries(selectedBoundary.struct_bindings ?? {}).map(([id, value]) => <div key={id}><dt>{id}</dt><dd>{value}</dd></div>)}</dl>
             <ol>{selectedBoundary.struct_members?.map(member => <li key={member.name}>{member.name}
               {member.left !== null && ` [${member.left}:${member.right}]`}</li>)}</ol>
-            <button type="button" disabled={!canEditCircuit} onClick={() => setEditingBoundaryStruct(selectedBoundary.id)}>Edit structured port</button>
+            <button type="button" disabled={!canEditCircuit} onClick={event => {
+              setPortFormAnchor(canvasPortAnchor(`boundary:${selectedBoundary.id}`) ?? event.currentTarget);
+              setEditingBoundaryStruct(selectedBoundary.id);
+            }}>Edit structured port</button>
           </> : !selectedBoundary.member_of ? <>
           <CircuitPortEditorForm key={JSON.stringify(selectedBoundary)} terminal={selectedBoundary}
             disabled={!editablePort(`boundary:${selectedBoundary.id}`)}
@@ -3951,10 +4108,11 @@ export function App({
     />}
     {portDialogOpen && <CircuitBoundaryPortDialog
       fsm={editingFsm}
+      anchor={portFormAnchor} host={portFormHost}
       defaultName={uniqueSlug("port", editingFsm ? fsmPorts.map(port => port.id) : document?.design.boundary_terminals.flatMap(item => [item.id, item.label]) ?? [])}
       identifierPattern={sourceIdentifierPattern}
-      types={sourceBinding ? document?.struct_types : undefined}
-      onCancel={() => setPortDialogOpen(false)}
+      types={sourceBinding && !editingFsm ? document?.struct_types : undefined}
+      onCancel={restore => closeAnchoredPortForm(() => setPortDialogOpen(false), restore)}
       onCreate={editingFsm ? addFsmPort : addBoundaryPort}
     />}
     {svChoice && <CircuitSvDispositionDialog targetLabel={svChoice.targetLabel} onCancel={() => setSvChoice(undefined)} onSave={(choice) => void save(choice, svChoice.openInstanceName, svChoice.returnToParent)} />}
@@ -4061,9 +4219,10 @@ export function App({
     />}
     {editingBoundaryStruct && document && <CircuitBoundaryPortDialog
       defaultName=""
+      anchor={portFormAnchor} host={portFormHost}
       types={document.struct_types}
       initial={document.design.boundary_terminals.find(item => item.id === editingBoundaryStruct)}
-      onCancel={() => setEditingBoundaryStruct(undefined)}
+      onCancel={restore => closeAnchoredPortForm(() => setEditingBoundaryStruct(undefined), restore)}
       onCreate={(_name, direction, _width, binding) => {
         const value = document.design.boundary_terminals.find(item => item.id === editingBoundaryStruct);
         if (!value || !binding) return "Select a structured boundary port.";

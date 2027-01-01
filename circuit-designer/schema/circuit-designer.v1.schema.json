@@ -432,7 +432,24 @@
             "minLength": 1
           },
           "uniqueItems": true
+        },
+        "named_wire_ranges": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": { "$ref": "#/$defs/NamedWireRange" }
+          }
         }
+      }
+    },
+    "NamedWireRange": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "lsb", "width"],
+      "properties": {
+        "name": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+        "lsb": { "type": "integer", "minimum": 0 },
+        "width": { "type": "integer", "minimum": 1 }
       }
     },
     "StringParameterDefinition": {
@@ -1976,8 +1993,33 @@
         }
       ]
     },
+    "SetNamedWireRangesOperation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["operation_id", "type", "terminal_key", "ranges"],
+      "properties": {
+        "operation_id": { "$ref": "#/$defs/NonEmptyString" },
+        "type": { "const": "set_named_wire_ranges" },
+        "terminal_key": { "$ref": "#/$defs/NonEmptyString" },
+        "ranges": { "type": "array", "items": { "$ref": "#/$defs/NamedWireRange" } }
+      }
+    },
+    "ConvertBoundaryPortOperation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["operation_id", "type", "terminal_id", "type_id", "ranges"],
+      "properties": {
+        "operation_id": { "$ref": "#/$defs/NonEmptyString" },
+        "type": { "const": "convert_boundary_port" },
+        "terminal_id": { "$ref": "#/$defs/Slug" },
+        "type_id": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+        "ranges": { "type": "array", "minItems": 2, "items": { "$ref": "#/$defs/NamedWireRange" } }
+      }
+    },
     "CircuitOperation": {
       "oneOf": [
+        { "$ref": "#/$defs/SetNamedWireRangesOperation" },
+        { "$ref": "#/$defs/ConvertBoundaryPortOperation" },
         {
           "$ref": "#/$defs/AddComponentOperation"
         },
