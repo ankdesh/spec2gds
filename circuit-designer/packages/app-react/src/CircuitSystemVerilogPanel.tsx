@@ -117,6 +117,7 @@ export function CircuitSystemVerilogPanel({
   onChange,
   onBegin,
   onSave,
+  matchesSaveShortcut,
   onCancel,
   onClose,
   onInterface,
@@ -133,6 +134,7 @@ export function CircuitSystemVerilogPanel({
   onChange(content: string): void;
   onBegin(): void;
   onSave(): void;
+  matchesSaveShortcut?(event: KeyboardEvent): boolean;
   onCancel(): void;
   onClose(): void;
   onInterface?: () => void;
@@ -286,6 +288,7 @@ export function CircuitSystemVerilogPanel({
         readOnly={!state.edit || state.blocked || Boolean(state.pending)}
         onCursorChange={setCursor}
         focusLocation={focusLocation}
+        matchesSaveShortcut={matchesSaveShortcut}
         onSaveShortcut={state.edit && !busy && !state.blocked && isDirty ? onSave : undefined}
       />
       <div className="circuit-sv-panel__statusbar" aria-live="polite">

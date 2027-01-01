@@ -930,3 +930,29 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
   cursor: not-allowed;
 }
 }
+
+.component-interface-ports {
+  grid-column: 1;
+  grid-row: 2;
+  align-self: start;
+  justify-self: end;
+  z-index: 5;
+  width: min(340px, 45%);
+  max-height: 85%;
+  overflow: auto;
+  padding: 12px;
+  background: var(--cd-surface);
+  color: var(--cd-text);
+  border: 1px solid var(--cd-border);
+}
+.component-interface-ports h2 { margin: 0 0 8px; font-size: 16px; }
+.component-interface-ports p { font-size: 13px; line-height: 1.5; }
+.component-interface-ports > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--cd-border);
+}
+.component-interface-ports > div span { flex: 1 1 100%; }

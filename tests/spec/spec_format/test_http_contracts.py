@@ -483,6 +483,10 @@ def test_shared_circuit_interface_requires_approval_before_atomic_save(client, t
     rejected = client.post("/circuit-designer/source/commit", json=request, headers=headers).json()
     assert rejected["diagnostics"][0]["code"] == "shared_interface_approval_required"
     assert path.read_bytes() == source
+    request["shared_interface_approval"] = "sha256:unreviewed"
+    rejected = client.post("/circuit-designer/source/commit", json=request, headers=headers).json()
+    assert rejected["diagnostics"][0]["code"] == "shared_interface_approval_required"
+    assert path.read_bytes() == source
     request["shared_interface_approval"] = approval["revision"]
     saved = client.post("/circuit-designer/source/commit", json=request, headers=headers).json()
     assert saved["accepted"], saved["diagnostics"]
@@ -515,3 +519,63 @@ def test_assistant_can_create_design_with_parameterized_boundary_ports():
     assert design.ports[0].range == "WIDTH-1:0"
     assert resolve_ports(design)["data"]["width"] == 32
     assert not revision.designs
+
+
+def test_component_preview_interface_is_atomic_and_requires_shared_approval(client, tmp_path, monkeypatch):
+    from spec2gds.spec.spec_format import v1_api
+
+    path = tmp_path / "component.spec"
+    write_test_package(path)
+    assert client.post("/documents/open", json={"path": str(path)}).is_success
+    published, registrations = [], []
+
+    def publish(document, **kwargs):
+        published.append(document)
+        return SimpleNamespace(document_id=document["document_id"], editor_url="http://127.0.0.1:6012", reused_session=False)
+
+    monkeypatch.setattr(v1_api, "publish_circuit_document", publish)
+    monkeypatch.setattr(v1_api, "register_circuit_source_binding", lambda *args, **kwargs: registrations.append(kwargs))
+    launch = client.post("/circuit-designer/launch", json={"entity_kind": "component", "entity_id": "component_leaf"})
+    assert launch.is_success, launch.text
+    binding = launch.json()["source_binding"]
+    assert not binding["writable"]
+    assert "component-interface" in binding["capabilities"]
+    candidate = published[0]
+    candidate["components"][0]["terminals"].append({
+        "id": "extra", "label": "extra", "direction": "input", "width": 1, "category": "port",
+    })
+    request = {"request_id": "preview_port", "base_source_revision_hash": binding["base_source_revision_hash"],
+               "candidate_document": candidate}
+    headers = {"Authorization": f"Bearer {registrations[0]['token']}"}
+    original = path.read_bytes()
+    import copy
+    invalid = copy.deepcopy(request)
+    invalid["candidate_document"]["design"]["instances"][0]["label"] = "unauthorized"
+    rejected = client.post("/circuit-designer/source/preview", json=invalid, headers=headers).json()
+    assert not rejected["accepted"]
+    assert path.read_bytes() == original
+    preview = client.post("/circuit-designer/source/preview", json=request, headers=headers).json()
+    assert preview["accepted"], preview["diagnostics"]
+    assert path.read_bytes() == original
+    approval = preview["shared_interface_approval"]["revision"]
+    rejected = client.post("/circuit-designer/source/commit", json=request, headers=headers).json()
+    assert not rejected["accepted"]
+    request["shared_interface_approval"] = approval
+    saved = client.post("/circuit-designer/source/commit", json=request, headers=headers).json()
+    assert saved["accepted"], saved["diagnostics"]
+    assert path.read_bytes() != original
+    assert any(port["label"] == "extra" for port in saved["document"]["components"][0]["terminals"])
+    assert any(port["name"] == "extra" for port in saved["binding"]["component_interface_ports"])
+    renamed = saved["document"]
+    next(port for port in renamed["components"][0]["terminals"] if port["label"] == "extra")["label"] = "renamed"
+    request = {"request_id": "rename_port", "base_source_revision_hash": saved["source_revision_hash"],
+               "candidate_document": renamed, "shared_interface_approval": approval}
+    rejected = client.post("/circuit-designer/source/commit", json=request, headers=headers).json()
+    assert rejected["diagnostics"][0]["code"] == "shared_interface_approval_required"
+    request["shared_interface_approval"] = rejected["shared_interface_approval"]["revision"]
+    committed = client.post("/circuit-designer/source/commit", json=request, headers=headers).json()
+    assert committed["accepted"], committed["diagnostics"]
+    assert any(port["label"] == "renamed" for port in committed["document"]["components"][0]["terminals"])
+    request["request_id"] = "stale_rename"
+    stale = client.post("/circuit-designer/source/commit", json=request, headers=headers).json()
+    assert stale["diagnostics"][0]["code"] == "source_revision_conflict"

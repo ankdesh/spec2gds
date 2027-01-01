@@ -84,6 +84,7 @@ from spec2gds.spec.spec_format.circuit_adapter import (
     CircuitProjection,
     CircuitDesignerConnectionError,
     compile_circuit_sync_operations,
+    compile_component_interface_operations,
     project_source_to_circuit,
     projected_component_id,
     publish_circuit_document,
@@ -121,6 +122,9 @@ from spec2gds.spec.spec_format.sections import SectionIR
 from spec2gds.spec.spec_format.transactions import (
     AddAsset,
     AddComponentPort,
+    UpdateComponentPort,
+    RenameComponentPort,
+    DeleteComponentPort,
     AddEntryDesign,
     ClearInternalDesign,
     CreateHardware,
@@ -1440,6 +1444,8 @@ def create_app(require_designer_approval: bool | None = None, *, require_human_a
             capabilities = ["fsm"] if has_fsm else list(_WRITABLE_DESIGN_CAPABILITIES)
         else:
             capabilities = ["create-internal-design", "create-fsm"] if can_create else []
+        if can_create:
+            capabilities.append("component-interface")
         if component_id is not None and permitted and "edit-systemverilog" not in capabilities:
             capabilities.append("edit-systemverilog")
         return writable, can_create, has_sv, capabilities
@@ -1450,12 +1456,28 @@ def create_app(require_designer_approval: bool | None = None, *, require_human_a
         if "fsm" in projection.document:
             return {"writable": editable, "capabilities": ["fsm", "edit-systemverilog"] if editable else [],
                     "message": "FSM implementation. Use Save to Spec to commit changes."}
-        return {"writable": False, "capabilities": ["create-internal-design", "create-fsm", "edit-systemverilog"] if editable else [],
+        return {"writable": False, "capabilities": ["create-internal-design", "create-fsm", "edit-systemverilog", "component-interface"] if editable else [],
                 "message": "Select Add Circuit, Add FSM, or Add SV to start." if editable else "Component interface preview."}
 
     def circuit_container_metadata(revision: SpecRevision, projection: typing.Any) -> dict[str, typing.Any]:
-        component = next((item for item in revision.components if item.ref.entity_id == projection.parent_component_id), None)
-        return {"enclosing_component": {"entity_id": component.ref.entity_id, "name": reference_name(revision, component.ref)}} if component else {}
+        component_id = projection.parent_component_id or (
+            projection.source_entity_id if projection.source_entity_kind == "component" else None
+        )
+        component = next((item for item in revision.components if item.ref.entity_id == component_id), None)
+        if not component:
+            return {}
+        mapped = {physical for interface in component.interfaces for _, physical in interface.port_maps}
+        ports = [
+            {"name": port.name, "direction": port.direction, "width": port.width,
+             "restriction": ("Mapped by a bus interface. Edit in Spec Editor." if port.name in mapped
+                             else "This port type cannot be edited in Circuit Designer." if not port.connectable else None)}
+            for port in component.ports
+        ]
+        return {
+            "component_interface_ports": ports,
+            **({"enclosing_component": {"entity_id": component.ref.entity_id, "name": reference_name(revision, component.ref)}}
+               if projection.parent_component_id else {}),
+        }
 
     def circuit_source_session(record: dict[str, typing.Any]) -> V1Session:
         """Keep a Circuit binding attached to its exact package, across other opens."""
@@ -1888,7 +1910,10 @@ def create_app(require_designer_approval: bool | None = None, *, require_human_a
             projection = circuit_source_projection(record)
             pending = record.get("pending_internal_design")
             staging = pending.stage(session.revision) if pending else session.revision
-            if "fsm_interface" in projection.document and not pending:
+            if (projection.editable_design_id is None and projection.source_entity_kind == "component"
+                and not pending and request.candidate_document.get("components") != projection.document.get("components")):
+                operations = compile_component_interface_operations(staging, projection, request.candidate_document)
+            elif "fsm_interface" in projection.document and not pending:
                 from .transactions import SetFsm
                 baseline = dict(projection.document)
                 before = baseline.pop("fsm", None)
@@ -1942,7 +1967,7 @@ def create_app(require_designer_approval: bool | None = None, *, require_human_a
                 return record, fail("source_sync_rejected", "The Spec service could not save this FSM. Check its layout and active implementation."), None
             return record, fail("source_sync_rejected", " · ".join(result.diagnostics)), None
         affected_interfaces = []
-        changed_ids = {op.component.entity_id for op in operations if isinstance(op, AddComponentPort)}
+        changed_ids = {op.component.entity_id for op in operations if isinstance(op, (AddComponentPort, UpdateComponentPort, RenameComponentPort, DeleteComponentPort))}
         for component in session.revision.components:
             if component.ref.entity_id not in changed_ids:
                 continue
@@ -1958,6 +1983,23 @@ def create_app(require_designer_approval: bool | None = None, *, require_human_a
                     f"{reference_name(session.revision, design.ref)} › {instance.name}"
                     for design, instance in uses
                 )
+                changed_ports = {
+                    op.old_name if isinstance(op, RenameComponentPort) else op.name
+                    for op in operations
+                    if isinstance(op, (UpdateComponentPort, RenameComponentPort, DeleteComponentPort))
+                    and op.component == component.ref
+                }
+                for design, instance in uses:
+                    if design.ref.entity_id == projection.editable_design_id:
+                        continue
+                    affected_interfaces.extend(
+                        f"{reference_name(session.revision, design.ref)} › {instance.name} › {connection.name}"
+                        for connection in design.connections
+                        if connection.kind == "ad_hoc" and any(
+                            endpoint.instance_name == instance.name and endpoint.port_name in changed_ports
+                            for endpoint in connection.port_endpoints
+                        )
+                    )
         authoritative = circuit_source_projection(record, result.revision)
         response = {
             "accepted": True,

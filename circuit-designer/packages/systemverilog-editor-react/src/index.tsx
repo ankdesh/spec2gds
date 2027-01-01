@@ -17,6 +17,7 @@ export function SystemVerilogCodeEditor({
   readOnly = false,
   colorScheme,
   onSaveShortcut,
+  matchesSaveShortcut,
   onCursorChange,
   focusLocation,
   className = "spec-sv-code-editor",
@@ -26,6 +27,7 @@ export function SystemVerilogCodeEditor({
   readOnly?: boolean;
   colorScheme?: SystemVerilogColorScheme;
   onSaveShortcut?(): void;
+  matchesSaveShortcut?(event: KeyboardEvent): boolean;
   onCursorChange?(position: { line: number; column: number }): void;
   focusLocation?: { line: number; column?: number; nonce: number };
   className?: string;
@@ -50,6 +52,8 @@ export function SystemVerilogCodeEditor({
   const themeMode = useRef(new Compartment());
   const onChangeRef = useRef(onChange);
   const onSaveRef = useRef(onSaveShortcut);
+  const matchesSaveRef = useRef(matchesSaveShortcut);
+  matchesSaveRef.current = matchesSaveShortcut;
   const onCursorRef = useRef(onCursorChange);
   onChangeRef.current = onChange;
   onSaveRef.current = onSaveShortcut;
@@ -65,10 +69,18 @@ export function SystemVerilogCodeEditor({
           basicSetup,
           themeMode.current.of(systemVerilogTheme(effectiveScheme)),
           readOnlyMode.current.of(EditorState.readOnly.of(readOnly)),
+          EditorView.domEventHandlers({
+            keydown(event) {
+              if (!matchesSaveRef.current?.(event) || !onSaveRef.current) return false;
+              event.preventDefault();
+              onSaveRef.current();
+              return true;
+            },
+          }),
           keymap.of([{
             key: "Mod-s",
             run: () => {
-              if (!onSaveRef.current) return false;
+              if (matchesSaveRef.current || !onSaveRef.current) return false;
               onSaveRef.current();
               return true;
             },

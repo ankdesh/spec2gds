@@ -410,7 +410,7 @@ function CircuitNodeView({ data, id, selected }: NodeProps<CircuitFlowNode>) {
       event.stopPropagation();
       data.onEditPort?.(terminal.id, event.currentTarget);
     };
-    const activateFromKeyboard = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    const activateFromKeyboard = (event: ReactKeyboardEvent<HTMLElement>) => {
       if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
         event.preventDefault();
         event.stopPropagation();
@@ -494,7 +494,20 @@ function CircuitNodeView({ data, id, selected }: NodeProps<CircuitFlowNode>) {
           onPointerMove={movePortDrag}
           onPointerUp={endPortDrag}
           onPointerCancel={endPortDrag}
-          onKeyDown={handlePortKeyDown}
+          onKeyDown={event => {
+            if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) activateFromKeyboard(event);
+            else handlePortKeyDown(event);
+          }}
+          onContextMenu={event => {
+            event.preventDefault();
+            event.stopPropagation();
+            data.onTerminalContextMenu({
+              kind: "terminal", terminalId: terminal.id,
+              parent: data.contextTarget.kind === "node"
+                ? { kind: "node", id: data.contextTarget.nodeId }
+                : { kind: "boundary", id: data.contextTarget.terminalId },
+            }, { clientPoint: { x: event.clientX, y: event.clientY }, focusTarget: event.currentTarget, keyboard: false });
+          }}
         >
           <span className="cd-node__port-name">{isCollapsedStruct ? terminal.label : shortLabel.slice(0, shortLabel.length - widthLabel.length)}</span>
           <span className="cd-node__port-width">{isCollapsedStruct ? ` [${terminal.struct_members?.length ?? ""}]` : widthLabel}</span>

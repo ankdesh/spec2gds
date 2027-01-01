@@ -481,6 +481,13 @@ export function App({
     document?.fsm_interface);
   const fsmPorts = [...(document?.fsm_interface?.ports ?? []), ...(document?.fsm?.new_ports ?? [])];
   const canAddFsmPort = canEditFsm && Boolean(document?.fsm);
+  const authoredInterfacePorts = (sourceBinding?.metadata as {
+    component_interface_ports?: Array<{ name: string; direction: string; width: number | string; restriction?: string | null }>;
+  } | undefined)?.component_interface_ports ?? [];
+  const enclosingInterface = Boolean(sourceBinding?.editableDesignId &&
+    (sourceBinding.metadata as { enclosing_component?: unknown } | undefined)?.enclosing_component && !sourceBinding.pendingInternalDesign);
+  const canEditInterface = Boolean(lease && sourceBinding?.interfacePreview && sourceBinding.capabilities.includes("component-interface") && !sourceBusy && !sourceSaveRef.current);
+  const [interfacePortId, setInterfacePortId] = useState<string>();
   const canEditCircuit = Boolean(!editingFsm && lease && (!sourceBinding || sourceBinding.writable) && !sourceBusy && !sourceSaveRef.current);
   const canImportCatalog = Boolean(source?.catalog && sourceBinding?.capabilities.includes("catalog-import"));
   const catalogImportBlockedReason = !canImportCatalog
@@ -831,7 +838,7 @@ export function App({
 
   function applyDraftOperations(operations: CircuitOperation[], success: string): string | undefined {
     const draft = draftRef.current;
-    if (!draft || !(operations.every(item => item.type === "set_fsm") ? canEditFsm : canEditCircuit) || savingRef.current) {
+    if (!draft || !(operations.every(item => item.type === "set_fsm") ? canEditFsm : canEditCircuit || (canEditInterface && operations.every(item => item.type === "update_component" && item.component.id === document?.components[0]?.id))) || savingRef.current) {
       const detail = sourceBinding && !sourceBinding.writable ? "Select Edit → Add Circuit before changing this Component." : "Begin editing before changing this circuit.";
       setMessage(detail);
       return detail;
@@ -1167,17 +1174,17 @@ export function App({
       return undefined;
     }
     if (sourceBinding) {
-      if (!editingFsm && !sourceBinding.writable) return;
+      if (!editingFsm && !sourceBinding.writable && !canEditInterface) return;
       // Retry the reviewed batch even if the canvas has since recalculated its layout.
       const retry = sourceSaveRef.current?.version === draftChangeRef.current ? sourceSaveRef.current : undefined;
-      if (!retry && !editingFsm && (!layout || layoutGraphRef.current !== graph)) {
+      if (!retry && !editingFsm && !sourceBinding.interfacePreview && (!layout || layoutGraphRef.current !== graph)) {
         setSaveError("Wait for the circuit layout to finish, then save again.");
         setMessage("Wait for the visible circuit layout before saving to the source.");
         return;
       }
       // Persist the actual visible geometry alongside semantic edits. Generated
       // layout is not source state until it joins this revision-guarded save batch.
-      const materialize: CircuitOperation[] = retry || editingFsm || !layout ? [] : [
+      const materialize: CircuitOperation[] = retry || editingFsm || sourceBinding.interfacePreview || !layout ? [] : [
         // Layout settings also give a blank Design a valid source-save batch.
         { operation_id: operationId("save_layout"), type: "set_layout_settings", direction: layout.layout.direction, grid_size: draft.document.layout.grid_size },
         ...Object.entries(layout.layout.node_geometry).map(([instanceId, geometry]) => ({
@@ -2916,7 +2923,7 @@ export function App({
       case "new-document": return !lease && !sourceBusy && !draftRef.current && !openingFile;
       case "open-document": return !sourceBusy && Boolean(snapshot) && !lease && !draftRef.current && !openingFile;
       case "save-document": if (systemVerilog) return svDirty && !systemVerilog.blocked && !sourceBusy;
-        return !sourceConflict && Boolean((canEditCircuit || canEditFsm && editingFsm || (sourceSaveRef.current && (editingFsm || sourceBinding?.writable))) && !sourceBusy && (!sourceBinding || editingFsm || (layout && layoutGraphRef.current === graph)));
+        return !sourceConflict && Boolean((canEditCircuit || canEditInterface || canEditFsm && editingFsm || (sourceSaveRef.current && (editingFsm || sourceBinding?.writable || sourceBinding?.interfacePreview))) && !sourceBusy && (!sourceBinding || editingFsm || canEditInterface || (layout && layoutGraphRef.current === graph)));
       case "cancel-changes": return Boolean(activeSvEdit || lease || draftRef.current) && !sourceBusy;
       case "download-json":
       case "export-svg":
@@ -2925,9 +2932,7 @@ export function App({
       case "create-internal-design": return Boolean(lease && source?.prepareInternalDesign && sourceBinding?.capabilities.includes("create-internal-design") && !sourceBinding.pendingInternalDesign && !sourceBusy);
       case "undo": return Boolean((canEditCircuit || canEditFsm) && draftRef.current?.canUndo);
       case "redo": return Boolean((canEditCircuit || canEditFsm) && draftRef.current?.canRedo);
-      case "delete-instance": return Boolean(contextualInstance && (canEditCircuit
-        || (!remoteLease && (!sourceBinding || sourceBinding.writable) && !sourceBinding?.interfacePreview
-          && isCommandEnabled({ commandId: "begin-edit", source: "context-menu" }))));
+      case "delete-instance": return Boolean(contextualInstance && canEditCircuit);
       case "move-port": return Boolean(canEditCircuit && terminal);
       case "delete-selection": return Boolean(canEditCircuit && (selection.length || (invocation.target && selectionItemForTarget(invocation.target))));
       case "open-component-catalog": return Boolean(document);
@@ -3023,13 +3028,7 @@ export function App({
       case "delete-instance": {
         if (!contextualInstance) return false;
         if (canEditCircuit) return deleteCurrentSelection(undefined, [{ kind: "node", id: contextualInstance.id }]);
-        void unlock(currentSnapshotRef.current, {
-          operation_id: operationId("remove"),
-          type: "remove_instance",
-          instance_id: contextualInstance.id,
-          cascade: true,
-        });
-        return true;
+        return false;
       }
       case "move-port": {
         const terminal = terminalContext(invocation.target);
@@ -3226,7 +3225,7 @@ export function App({
     : leaseLost ? "Editing access lost · Draft preserved"
     : sourceBinding?.pendingInternalDesign ? "Unsaved Design"
     : hasChanges ? "Unsaved changes"
-    : lease ? !editingFsm && sourceBinding?.interfacePreview ? "Editing · Component preview" : "Editing · No changes"
+    : lease ? !editingFsm && sourceBinding?.interfacePreview ? "Editing · Component interface" : "Editing · No changes"
     : saved ? "Saved" : !editingFsm && sourceBinding?.interfacePreview ? "Component preview" : sourceBinding && !sourceBinding.writable ? "Viewing · Read-only" : "Viewing";
   const canCreateInternalDesign = Boolean(!editingFsm && sourceBinding?.capabilities.includes("create-internal-design") && source?.prepareInternalDesign && !sourceBinding.pendingInternalDesign);
   const boundSourceEntity = (sourceBinding?.metadata as { source_entity?: { entity_kind?: string }; enclosing_component?: { entity_id?: string } } | undefined);
@@ -3386,9 +3385,9 @@ export function App({
           }}>Open latest source</button>}
           {parents.length > 0 && <button type="button" disabled={sourceBusy || editingBusy || recovering}
             onClick={() => void returnToParent()}>Back to parent</button>}
-          {!canCreateInternalDesign && snapshot && !lease && !systemVerilog && <button className="primary" type="button" disabled={!!startDisabledReason} aria-describedby="editing-guidance" onClick={() => void unlock()}>{editingBusy ? "Starting…" : "Begin editing"}</button>}
+          {snapshot && !lease && !systemVerilog && <button className="primary" type="button" disabled={!!startDisabledReason} aria-describedby="editing-guidance" onClick={() => void unlock()}>{editingBusy ? "Starting…" : "Begin editing"}</button>}
           {showComponentImplementationSection && <div className="canvas-actions__section canvas-actions__section--separated" role="group" aria-label="Component implementation">
-            {canCreateInternalDesign && <button type="button" disabled={!!startDisabledReason} aria-describedby="editing-guidance" onClick={() => void createInternalDesign(true)}>{sourceBusy ? "Preparing…" : "Add Circuit"}</button>}
+            {canCreateInternalDesign && <button type="button" disabled={!!startDisabledReason || Boolean(draftRef.current?.dirty)} aria-describedby="editing-guidance" onClick={() => void createInternalDesign(true)}>{sourceBusy ? "Preparing…" : "Add Circuit"}</button>}
             {mayCreateFsm && !editingFsm && <button type="button"
               disabled={!isCommandEnabled({ commandId: "create-fsm", source: "toolbar" })}
               onClick={() => executeCircuitAction({ commandId: "create-fsm", source: "toolbar" })}>Add FSM</button>}
@@ -3412,7 +3411,7 @@ export function App({
           </>}
           {editingFsm && document?.fsm && lease && <button type="button" aria-label="Add port to FSM" disabled={!canAddFsmPort} onClick={openAddPort}>Add port</button>}
           {!systemVerilog && <div className="canvas-actions__draft" role="group" aria-label="Draft controls">
-            {lease && (editingFsm || !sourceBinding?.interfacePreview) && <button type="button" disabled={sourceBusy}
+            {lease && <button type="button" disabled={sourceBusy}
               onClick={() => executeCircuitAction({ commandId: "cancel-changes", source: "toolbar" })}>Cancel changes</button>}
             <button
               className="primary"
@@ -3434,6 +3433,69 @@ export function App({
         {canCreateInternalDesign && !startDisabledReason && <p className="editing-guidance" id="editing-guidance">Create a private Design inside this Component. Use Save to Spec to keep it.</p>}
 
         </div>
+        {sourceBinding?.interfacePreview && !editingFsm && document?.components[0] && <section aria-label="Component ports" className="component-interface-ports">
+          <h2>Component interface · Ports</h2>
+          <p>Open a Design with Add Circuit to wire connections. Port changes apply to the shared Component.</p>
+          {authoredInterfacePorts.filter(port => port.restriction).map(port => <p key={port.name}>
+            {port.name} · {port.direction} · {String(port.width)}. {port.restriction}
+          </p>)}
+          {document.components[0].terminals.filter(port => !port.member_of).map(port => <div key={port.id}>
+            <span>{port.label} · {port.direction} · {String(port.width)}</span>
+            <button type="button" disabled={!canEditInterface} onClick={() => setInterfacePortId(port.id)}>Edit {port.label}</button>
+            <button type="button" disabled={!canEditInterface} onClick={() => {
+              const component = document.components[0];
+              applyDraftOperations([{ operation_id: operationId("port"), type: "update_component",
+                component: { ...component, terminals: component.terminals.filter(item => item.id !== port.id && item.member_of !== port.id) }, cascade: false }], "Port removal staged.");
+            }}>Delete {port.label}</button>
+          </div>)}
+          <button type="button" disabled={!canEditInterface} onClick={() => setInterfacePortId("new")}>Add port</button>
+          {canEditInterface && interfacePortId && (() => {
+            const component = document.components[0];
+            const port = component.terminals.find(item => item.id === interfacePortId);
+            return <CircuitBoundaryPortDialog key={interfacePortId} defaultName="" initial={port} editableName
+              identifierPattern={sourceIdentifierPattern} types={document.struct_types}
+              onCancel={() => setInterfacePortId(undefined)} onCreate={(name, direction, width, binding) => {
+                try {
+                  const label = cleanHumanName(name);
+                  if (!isSourceIdentifier(label)) return "Enter a valid port ID.";
+                  if (component.terminals.some(item => !item.member_of && item.id !== port?.id && item.label === label)) return "A port with this ID already exists.";
+                  const { struct_type: _type, struct_bindings: _bindings, struct_members: _members, ...base } = port ??
+                    { id: uniqueSlug(label, component.terminals.map(item => item.id)), label, direction, width: 1, category: "port" as const };
+                  const updated: TerminalDefinition = { ...base, label, direction,
+                    width: binding ? binding.struct_type : parseBoundaryPortWidth(width), ...binding,
+                    ...(binding && port?.struct_members && binding.struct_type === port.struct_type ? { struct_members: port.struct_members } : {}) };
+                  const terminals = port ? component.terminals.map(item => item.id === port.id ? updated : item) : [...component.terminals, updated];
+                  return applyDraftOperations([{ operation_id: operationId("port"), type: "update_component",
+                    component: { ...component, terminals }, cascade: false }], "Port change staged.");
+                } catch (error) { return String(error); }
+              }} />;
+          })()}
+        </section>}
+        {enclosingInterface && !editingFsm && document && <section aria-label="Component ports" className="component-interface-ports">
+          <h2>Component interface · Ports</h2>
+          <p>These ports belong to the enclosing Component. Connections and terminal placement belong to this Design.</p>
+          {[
+            ...authoredInterfacePorts.map(port => {
+              const original = snapshot?.document.design.boundary_terminals.find(item => !item.member_of && item.label === port.name);
+              const terminal = original && document.design.boundary_terminals.find(item => item.id === original.id);
+              return { ...port, terminal };
+            }).filter(port => port.restriction || port.terminal),
+            ...document.design.boundary_terminals.filter(item => !item.member_of &&
+              !snapshot?.document.design.boundary_terminals.some(original => original.id === item.id))
+              .map(terminal => ({ name: terminal.label, direction: terminal.direction, width: terminal.width, restriction: undefined, terminal })),
+          ].map(port => {
+            const terminal = port.terminal;
+            return <div key={terminal?.id ?? port.name}>
+              <span>{terminal?.label ?? port.name} · {terminal?.direction ?? port.direction} · {String(terminal?.width ?? port.width)}</span>
+              {port.restriction ? <p>{port.restriction}</p> : terminal && <button type="button" disabled={!canEditCircuit}
+                onClick={event => {
+                  if (terminal.struct_type) setEditingBoundaryStruct(terminal.id);
+                  else setPortEditor({ key: `boundary:${terminal.id}`, anchor: event.currentTarget, documentId: document.document_id });
+                }}>Edit {port.name}</button>}
+            </div>;
+          })}
+          <button type="button" disabled={!canAddBoundaryPort} onClick={openAddPort}>Add port</button>
+        </section>}
         {editingFsm ? document?.fsm
           ? <FsmEditor ref={fsmCanvasRef} key={document.document_id} value={document.fsm} editable={canEditFsm} wheelBindings={wheelBindings}
               componentName={document.components[0]?.label ?? document.design.label} ports={fsmPorts}
@@ -3536,6 +3598,7 @@ export function App({
         </div>}
       </div>
       {systemVerilog && snapshot ? <CircuitSystemVerilogPanel state={systemVerilog} busy={sourceBusy}
+        matchesSaveShortcut={event => keyboardEventMatches(event, actionBindings["save-document"].keyboard)}
         parentRefreshNeeded={parentRefreshNeeded}
         colorScheme={theme.color_scheme}
         component={document?.components.find(item => item.id === systemVerilog.target.component_id)

@@ -547,7 +547,9 @@ export class CircuitDesignerService {
     if (hasFsmEdit && (!fsmOnly || !capabilities.some(item => item === "fsm" || item === "create-fsm"))) {
       throw new CircuitBackendError("validation_failed", "Save FSM changes separately on an editable Component.");
     }
-    if (!stored.binding.writable && !(fsmOnly && capabilities.includes("create-fsm"))) {
+    const interfaceOnly = capabilities.includes("component-interface")
+      && body.batch.operations.every(item => item.type === "update_component");
+    if (!stored.binding.writable && !(fsmOnly && capabilities.includes("create-fsm")) && !interfaceOnly) {
       throw new CircuitBackendError("validation_failed", stored.binding.message ?? "Source projection is read-only.");
     }
     if (capabilities.includes("fsm") && !fsmOnly) {
@@ -582,7 +584,7 @@ export class CircuitDesignerService {
       throw new CircuitBackendError("lock_conflict", "The editing lease changed. Review the current lock before taking over.", [], { document_id: documentId, lease: current });
     }
     const stored = replacement ?? this.pendingSourceBindings.get(documentId) ?? this.sourceBinding(documentId);
-    if (!stored.binding.writable && !stored.binding.capabilities.some(item => item === "create-internal-design" || item === "create-fsm")) throw new CircuitBackendError("validation_failed", "This Circuit is read-only.");
+    if (!stored.binding.writable && !stored.binding.capabilities.some(item => item === "create-internal-design" || item === "create-fsm" || item === "component-interface")) throw new CircuitBackendError("validation_failed", "This Circuit is read-only.");
     const resolved = stored.binding.pending_internal_design
       ? await stored.provider.transition(stored.binding, "discard", `recover:${request.expected_lease_id}`)
       : await stored.provider.resolve(stored.binding);

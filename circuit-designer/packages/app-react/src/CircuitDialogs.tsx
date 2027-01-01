@@ -206,20 +206,21 @@ export function CircuitReplaceWithSvDialog({ componentName, existingKind, onCanc
   </CircuitModal>;
 }
 
-export function CircuitBoundaryPortDialog({ defaultName, identifierPattern, fsm = false, types, initial, onCancel, onCreate }: {
+export function CircuitBoundaryPortDialog({ defaultName, identifierPattern, fsm = false, types, initial, editableName = false, onCancel, onCreate }: {
   defaultName: string;
   identifierPattern?: string;
   onCancel: () => void;
   fsm?: boolean;
   types?: CircuitDocument["struct_types"];
   initial?: CircuitDocument["design"]["boundary_terminals"][number];
+  editableName?: boolean;
   onCreate: (name: string, direction: "input" | "output" | "inout", width: string, binding?: { struct_type: string; struct_bindings: Record<string, string> }) => string | undefined;
 }) {
   const [name, setName] = useState(initial?.label ?? defaultName);
   const [direction, setDirection] = useState<"input" | "output" | "inout">(initial?.direction ?? "input");
   const [typeId, setTypeId] = useState(initial?.struct_type ?? "");
   const [bindings, setBindings] = useState(initial?.struct_bindings ?? {});
-  const [width, setWidth] = useState("1");
+  const [width, setWidth] = useState(String(initial?.width ?? 1));
   const [error, setError] = useState("");
   return <CircuitModal onClose={onCancel} title={initial ? "Edit structured port" : "Add port"}>
     <form onSubmit={(event) => {
@@ -233,7 +234,7 @@ export function CircuitBoundaryPortDialog({ defaultName, identifierPattern, fsm 
       else onCancel();
     }}>
       <div className="circuit-dialog__form">
-        <label>{fsm ? "Port ID" : "Name"}<input autoFocus required readOnly={!!initial} value={name} pattern={identifierPattern} onChange={event => setName(event.target.value)} /></label>
+        <label>{fsm ? "Port ID" : "Name"}<input autoFocus required readOnly={!!initial && !editableName} value={name} pattern={identifierPattern} onChange={event => setName(event.target.value)} /></label>
         <label>Direction<select value={direction} onChange={event => setDirection(event.target.value as typeof direction)}><option value="input">Input</option><option value="output">Output</option>{!fsm && <option value="inout">In/out</option>}</select></label>
         {!fsm && !!Object.keys(types ?? {}).length && <label>Port type<select value={typeId} onChange={event => {
           setTypeId(event.target.value); setBindings({});

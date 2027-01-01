@@ -910,6 +910,12 @@ test("places an Instance port at the pointer and restores its position after reo
   await circuitButton(page, "Fit circuit").click();
   const node = page.locator('.react-flow__node[data-id="probe0"]');
   const port = circuitTerminal(page, "probe0:probe");
+  const label = node.locator(".cd-node__port-label").filter({ hasText: "probe" });
+  for (const target of [label, port]) {
+    await target.press("Shift+F10");
+    await expect(page.getByRole("menuitem", { name: "Move port" })).toBeEnabled();
+    await page.keyboard.press("Escape");
+  }
   await port.click({ button: "right" });
   await page.getByRole("menuitem", { name: "Move port" }).click();
   const bounds = (await node.boundingBox())!;
@@ -938,6 +944,12 @@ test("@component-topology replaces a deleted instance with another definition us
   snapshot = (await stack.commit([{ type: "upsert_instance", design: snapshot.designs[0].ref,
     instance: { name: "u_read", component_vlnv: first.vlnv } }], snapshot)).snapshot;
   await launch(page, stack, "design", snapshot.designs[0].ref.entity_id);
+  await page.locator('.react-flow__node[data-id="u_read"]').click({ button: "right" });
+  await expect(page.getByRole("menuitem", { name: "Delete Instance", exact: true })).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await page.locator('.react-flow__node[data-id="u_read"]').press("Delete");
+  await expect(page.locator(".react-flow__node")).toHaveCount(1);
+  await circuitButton(page, "Begin editing").click();
   await page.locator('.react-flow__node[data-id="u_read"]').click({ button: "right" });
   await page.getByRole("menuitem", { name: "Delete Instance", exact: true }).click();
   await expect(page.locator(".react-flow__node")).toHaveCount(0);
@@ -1886,3 +1898,52 @@ function seedRouteReport(stack: Stack, stale = false): void {
   const result = spawnSync(join(root, ".venv/bin/python"), [script, stack.path(), ...(stale ? ["--stale"] : [])], { env: stack.env, encoding: "utf8" });
   expect(result.status, result.stderr).toBe(0);
 }
+
+
+test("@component-topology edits Component ports without creating a Design", async ({ page, stack }) => {
+  const created = await stack.json("/documents/create", { path: stack.path(), document_id: "interface_draft" });
+  const snapshot = (await stack.commit([{ type: "create_entity", kind: "component", name: "Interface Component", entity_id: "interface_component" }], created)).snapshot;
+  await launch(page, stack, "component", "interface_component");
+  const ports = page.getByRole("region", { name: "Component ports" });
+  await expect(ports).toBeVisible();
+  await expect(ports.getByRole("button", { name: "Add port" })).toBeDisabled();
+  await circuitButton(page, "Begin editing").click();
+  await ports.getByRole("button", { name: "Add port" }).click();
+  const dialog = page.getByRole("dialog", { name: "Add port" });
+  await dialog.getByLabel("Name", { exact: true }).fill("data_in");
+  await dialog.getByRole("button", { name: "Add port" }).click();
+  await expect(ports).toContainText("data_in");
+  expect((await stack.snapshot()).source_revision_hash).toBe(snapshot.source_revision_hash);
+  await circuitButton(page, "Cancel changes").click();
+  await expect(ports).not.toContainText("data_in");
+  await circuitButton(page, "Begin editing").click();
+  await ports.getByRole("button", { name: "Add port" }).click();
+  await dialog.getByLabel("Name", { exact: true }).fill("data_in");
+  await dialog.getByRole("button", { name: "Add port" }).click();
+  await circuitButton(page, "Save to Spec").click();
+  await expect(page.locator(".notice")).toContainText("Changes saved");
+  expect((await stack.snapshot()).designs).toHaveLength(0);
+  await expect(ports).toContainText("data_in");
+});
+
+
+test("@component-topology exposes Component ports with an internal Design", async ({ page, stack }) => {
+  const created = await stack.json("/documents/create", { path: stack.path(), document_id: "internal_interface" });
+  let snapshot = (await stack.commit([{ type: "create_entity", kind: "component", name: "Interface Component", entity_id: "interface_component" }], created)).snapshot;
+  const component = snapshot.components[0];
+  snapshot = (await stack.commit([{ type: "add_component_port", component: component.ref,
+    port: { name: "data_in", family: "wire", direction: "in" } }], snapshot)).snapshot;
+  await launch(page, stack, "component", component.ref.entity_id);
+  await circuitButton(page, "Add Circuit").click();
+  await circuitButton(page, "Save to Spec").click();
+  await expect(page.locator(".notice")).toContainText("Changes saved");
+  const ports = page.getByRole("region", { name: "Component ports" });
+  await expect(ports).toContainText("data_in");
+  await circuitButton(page, "Begin editing").click();
+  await ports.getByRole("button", { name: "Edit data_in" }).click();
+  const editor = page.getByRole("dialog", { name: "Edit port" });
+  await editor.getByLabel("Name").fill("renamed");
+  await editor.getByRole("button", { name: "Apply" }).click();
+  await circuitButton(page, "Cancel changes").click();
+  await expect(ports).toContainText("data_in");
+});

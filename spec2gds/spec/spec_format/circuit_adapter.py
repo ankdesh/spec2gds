@@ -29,7 +29,7 @@ from spec2gds.spec.spec_format.circuit_timings import (
     load_design_timing,
 )
 from spec2gds.spec.spec_format.ir import ComponentIR, ConnectionIR, PortIR, SpecRevision
-from spec2gds.spec.spec_format.models import EntityRef
+from spec2gds.spec.spec_format.models import EntityRef, ID_PATTERN
 from spec2gds.spec.spec_format.naming import (
     clean_name,
     document_name,
@@ -770,6 +770,8 @@ def project_component_to_circuit(
             "components": [
                 {
                     **_component_definition(component, component_definition_id, terminals),
+                    "origin": "local",
+                    "editable": True,
                     "appearance": {
                         "renderer_key": "generic",
                         "properties": _catalog_appearance_properties(
@@ -809,7 +811,7 @@ def project_component_to_circuit(
         source_entity_id=component.ref.entity_id,
         source_entity_kind="component",
         omitted_bus_items=tuple(interface.name for interface in component.interfaces),
-        omitted_ports=tuple(port.name for port in component.ports if not port.connectable),
+        omitted_ports=tuple(port.name for port in component.ports if not port.connectable or port.name in mapped_ports),
         source_map=source_map,
         editable_design_id=None,
         parent_component_id=None,
@@ -969,6 +971,55 @@ def _semantic_timing(revision: SpecRevision, design_id: str, candidate: dict[str
         subject_domain_overrides=overrides,
         leading_stage_label=raw.get("leading_stage_label"),
     )
+
+
+def compile_component_interface_operations(revision, projection, candidate):
+    """Translate only the opened Component's port definitions. Reject topology edits."""
+    from .transactions import AddComponentPort, DeleteComponentPort, RenameComponentPort, UpdateComponentPort
+    from dataclasses import replace
+
+    baseline = projection.document
+    if {k: v for k, v in candidate.items() if k != "components"} != {k: v for k, v in baseline.items() if k != "components"}:
+        raise CircuitAdapterError("Only Component ports can be edited in this view.")
+    before = baseline["components"]
+    after = candidate["components"]
+    if len(before) != 1 or len(after) != 1 or {k: v for k, v in before[0].items() if k != "terminals"} != {k: v for k, v in after[0].items() if k != "terminals"}:
+        raise CircuitAdapterError("Only Component ports can be edited in this view.")
+    component = next(c for c in revision.components if c.ref.entity_id == projection.source_entity_id)
+    names = projection.source_map.terminal_name_by_component_id[before[0]["id"]]
+    old = {p["id"]: p for p in before[0]["terminals"] if not p.get("member_of")}
+    new = {p["id"]: p for p in after[0]["terminals"] if not p.get("member_of")}
+    if len(new) != len([p for p in after[0]["terminals"] if not p.get("member_of")]):
+        raise CircuitAdapterError("Port IDs must be unique.")
+    operations = []
+    for key, port in old.items():
+        name = names[key]
+        original = _component_port(component, name)
+        proposed = new.get(key)
+        if proposed is None:
+            operations.append(DeleteComponentPort(component.ref, name))
+            continue
+        if proposed == port:
+            continue
+        new_name = proposed["label"]
+        if not ID_PATTERN.fullmatch(new_name):
+            raise CircuitAdapterError("Enter a valid port ID.")
+        if new_name != name:
+            operations.append(RenameComponentPort(component.ref, name, new_name))
+        if bool(proposed.get("struct_type")) != bool(port.get("struct_type")):
+            raise CircuitAdapterError("A port cannot change its family.")
+        if any(proposed.get(k) != port.get(k) for k in ("direction", "width", "struct_type", "struct_bindings")):
+            value = replace(_port_input(proposed), description=original.description)
+            if not proposed.get("struct_type") and proposed["width"] == port["width"]:
+                value = replace(value, range=original.range)
+            operations.append(UpdateComponentPort(component.ref, new_name, value, True))
+    for key, port in new.items():
+        if key in old:
+            continue
+        if not ID_PATTERN.fullmatch(port["label"]):
+            raise CircuitAdapterError("Enter a valid port ID.")
+        operations.append(AddComponentPort(component.ref, port["label"], _port_input(port), True))
+    return tuple(operations)
 
 
 def compile_circuit_sync_operations(
