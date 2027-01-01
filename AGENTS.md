@@ -18,11 +18,14 @@ We have strict terminology rules to disambiguate overloaded terms (e.g., never u
   groups to run after implementation. Recommend Fast for routine changes and
   name focused checks when they suffice. Use any selection the developer already
   gave for the change. Wait for the selection before finalizing the plan.
-- When planning tests, especially after implementing a plan, remind the
-  developer to use a lower-cost model for test execution to reduce token use.
-  Prefer a cheaper capable model for test orchestration and result review.
-  Keep the configured model for live product checks unless the developer
-  explicitly changes it. Ask before using a higher-cost model for testing.
+- Always use GPT-6 Luna with Light effort for test execution and result review.
+  A separate subagent may run the tests. Keep implementation work in the main
+  agent with the selected model. Keep the configured product model for live
+  product checks unless the developer explicitly changes it.
+- Before starting tests, run the full setup with `scripts/setup-all.sh`.
+- Run tests without a sandbox using the platform's supported local execution
+  options. Follow platform permission requirements and report any restriction
+  that prevents local execution.
 - Offer the applicable choices. The developer can combine them.
   - **No automated tests** for changes such as documentation-only edits.
   - **Focused checks** for a local change. Name the affected tests or commands.
@@ -38,12 +41,11 @@ We have strict terminology rules to disambiguate overloaded terms (e.g., never u
   - **Full regression** (`scripts/test-all.sh regression`) for batches of
     changes, release preparation, or broad, high-risk changes. The developer can
     also select it on an unchanged revision.
-- If the change affects tutorials, ask separately whether to skip tutorial work,
-  validate the tutorials, rebuild the HTML, or capture selected screenshot groups.
-  Get an explicit selection for capture and for publication. Record deferred
-  tutorial work for a later update. See `docs/tutorial-maintenance.md`.
-- Record the selected test groups, scopes, commands, and tutorial updates in the
-  plan. Run that selection after implementation. Ask before expanding it.
+- Do not ask about tutorial updates before implementation. If the change affects
+  tutorials, record any deferred work for a later update. See
+  `docs/tutorial-maintenance.md` for maintenance procedures.
+- Record the selected test groups, scopes, commands, and any deferred tutorial
+  work in the plan. Run that selection after implementation. Ask before expanding it.
 - For a change without a plan, follow the developer's test selection. If there is
   no selection, run the smallest checks that cover the change.
 - Use `--dry-run` to inspect selection and declared prerequisites. Profiles run
