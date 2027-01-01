@@ -30,7 +30,7 @@ for (const mode of ["automatic", "restricted", "shared-web-launch"]) {
   });
 }
 
-test("fits and expands a stored 64-bit adder proposal", async ({ page }) => {
+test("@editing-fixes previews, approves, and expands a stored Circuit proposal", async ({ page }) => {
   const assistant = join(root, "ai-assistant");
   const requireAssistant = createRequire(join(assistant, "package.json"));
   const scripts = new Map([
@@ -42,7 +42,7 @@ test("fits and expands a stored 64-bit adder proposal", async ({ page }) => {
     readFileSync(new URL("./fixtures/add64-circuit-preview.json", import.meta.url), "utf8"),
   );
   const review = {
-    domain: "circuit", state: "sent", version: 1, proposalId: "adder", sessionId: "fixture",
+    domain: "circuit", state: "ready", version: 1, serviceResult: {}, proposalId: "adder", sessionId: "fixture",
     artifact: { title: "Add 64-bit wrapper" },
     presentation: { previewAvailable: true, groups: [] },
     preview: { base_document, snapshot: { document: candidate }, diff },
@@ -52,6 +52,13 @@ test("fits and expands a stored 64-bit adder proposal", async ({ page }) => {
     const script = scripts.get(pathname);
     if (script) return route.fulfill({ path: script, contentType: "text/javascript" });
     if (pathname === "/spec2gds-api/bindings/fixture/reviews/adder") return route.fulfill({ json: { review } });
+    if (pathname === "/spec2gds-api/reviews/adder/actions") {
+      expect(route.request().postDataJSON()).toEqual({ action: "send" });
+      review.state = "sent";
+      review.version += 1;
+      review.serviceResult = { stage_on_delivery: true };
+      return route.fulfill({ json: { review } });
+    }
     if (pathname === "/spec2gds-api/workspaces") return route.fulfill({ json: { workspaces: [] } });
     if (pathname !== "/") return route.fulfill({ status: 404 });
     return route.fulfill({ contentType: "text/html", body: `<!doctype html>
@@ -83,6 +90,8 @@ test("fits and expands a stored 64-bit adder proposal", async ({ page }) => {
     await page.getByText("Show changes", { exact: true }).click();
   };
   await showChanges();
+  await page.getByRole("button", { name: "Send to Circuit Designer" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Sent to Circuit Designer" })).toBeVisible();
   const after = comparison.locator(":scope > .s2g-diff").getByRole("img", { name: "After Circuit schematic" });
   await expect(comparison.getByText("No circuit elements")).toBeVisible();
   await expect.poll(() => after.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);

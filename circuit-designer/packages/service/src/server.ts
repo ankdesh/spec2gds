@@ -972,6 +972,7 @@ export class CircuitDesignerService {
         ...(input.assumptions !== undefined ? { assumptions: input.assumptions } : {}),
         ...(input.construction !== undefined ? { construction: input.construction } : {}),
         ...(input.batch !== undefined ? { batch: input.batch } : {}),
+        ...(input.stage_on_delivery !== undefined ? { stage_on_delivery: input.stage_on_delivery } : {}),
       };
       this.requireDefinition("CircuitProposalCreateRequest", proposal);
       if (this.sourceBindings.has(documentId) && proposal.construction !== undefined) {

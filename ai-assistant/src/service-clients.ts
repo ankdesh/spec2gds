@@ -356,6 +356,7 @@ export class ServiceClients {
       rationale: artifact.rationale,
       assumptions: artifact.assumptions,
       batch: artifact.batch,
+      stage_on_delivery: true,
     };
     return this.request("POST", `${binding.serviceUrl}/documents/${encodeURIComponent(binding.documentId)}/proposals`, proposal, signal, true);
   }

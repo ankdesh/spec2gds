@@ -126,6 +126,7 @@ test("Circuit client uses the public snapshot, preview, and proposal routes", as
       title: "Delete net", summary: "Deletes a net.", rationale: "Unused.", assumptions: [], batch,
     })).status, "pending");
     assert.equal((await clients.circuitProposals(binding)).proposals instanceof Array, true);
+    assert.equal(requests.find(item => item.method === "POST" && item.path.endsWith("/proposals"))?.body?.stage_on_delivery, true);
     assert.deepEqual(requests.map(item => `${item.method} ${item.path}`), [
       "GET /api/circuit-designer/v1/documents/doc-1",
       "POST /api/circuit-designer/v1/documents/doc-1/exports",

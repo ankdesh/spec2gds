@@ -222,7 +222,7 @@ export function CircuitBoundaryPortDialog({ defaultName, identifierPattern, fsm 
   const [bindings, setBindings] = useState(initial?.struct_bindings ?? {});
   const [width, setWidth] = useState(String(initial?.width ?? 1));
   const [error, setError] = useState("");
-  return <CircuitModal onClose={onCancel} title={initial ? "Edit structured port" : "Add port"}>
+  return <CircuitModal onClose={onCancel} title={initial ? (initial.struct_type ? "Edit structured port" : "Edit port") : "Add port"}>
     <form onSubmit={(event) => {
       event.preventDefault();
       if (typeId && direction === "inout") {

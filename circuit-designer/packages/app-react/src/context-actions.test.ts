@@ -10,12 +10,20 @@ describe("Circuit Designer context menu composition", () => {
   test("composes the empty canvas and selection-wide menus", () => {
     const canvasMenu = buildCircuitContextMenu({ target: { kind: "canvas" }, inspectorOpen: false });
     expect(commandIds(canvasMenu)).toEqual([
-      "begin-edit", "add-boundary-port", "create-local-component", "place-instance", "open-connect", "add-cycle-edge", "select-all", "toggle-inspector", "fit-circuit",
+      "begin-edit", "add-boundary-port", "create-local-component", "open-component-catalog", "place-instance", "open-connect", "add-cycle-edge", "undo", "redo", "arrange-all", "select-all", "toggle-inspector", "fit-circuit", "open-timing-analysis", "toggle-timing-overlay",
     ]);
     expect(canvasMenu).toContainEqual({ kind: "action", commandId: "create-local-component", label: "Add new component…" });
     expect(commandIds(buildCircuitContextMenu({ target: { kind: "node", nodeId: "a" }, inspectorOpen: false, selectionWide: true }))).toEqual([
       "center-selection", "delete-selection", "clear-selection",
     ]);
+  });
+
+  test("offers interface editing on a Component preview terminal", () => {
+    expect(commandIds(buildCircuitContextMenu({
+      target: { kind: "terminal", terminalId: "preview:data", parent: { kind: "node", id: "preview" } },
+      inspectorOpen: false,
+      interfacePreview: true,
+    }))).toEqual(["edit-interface-port", "delete-interface-port"]);
   });
 
   test("offers a direct delete action for an Instance", () => {

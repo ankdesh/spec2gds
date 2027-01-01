@@ -2287,6 +2287,9 @@
         },
         "batch": {
           "$ref": "#/$defs/CircuitOperationBatch"
+        },
+        "stage_on_delivery": {
+          "type": "boolean"
         }
       },
       "oneOf": [
@@ -2364,6 +2367,9 @@
         },
         "created_at": {
           "$ref": "#/$defs/NonEmptyString"
+        },
+        "stage_on_delivery": {
+          "type": "boolean"
         }
       },
       "oneOf": [

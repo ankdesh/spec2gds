@@ -30,7 +30,7 @@ select, input { width: 100%; border: 1px solid #aeb8b6; border-radius: 3px; back
 .example-picker strong { min-width: 150px; color: #26383e; }
 .file-input { display: none; }
 .notice { display: flex; align-items: center; gap: 7px; border-bottom: 1px solid #d5d5ce; background: #f6f5ef; padding: 0 12px; color: #526368; font: 9px ui-monospace; }
-.notice > .notice-message, .notice > span:last-child { margin-left: auto; overflow: hidden; max-width: 46%; color: #6a777b; text-overflow: ellipsis; white-space: nowrap; }
+.notice > .notice-message { margin-left: auto; }
 .notice .source-recovery { display: flex; gap: 4px; margin-left: 4px; overflow: visible; max-width: none; }
 .notice details { position: relative; flex: none; margin-top: 0; border-top: 0; padding-top: 0; }
 .notice details summary { font-size: 10px; line-height: 18px; white-space: nowrap; color: inherit; }
@@ -161,6 +161,17 @@ pre { overflow: auto; font: 9px/1.5 ui-monospace; white-space: pre-wrap; }
 .document-status { display: grid; align-content: center; justify-items: end; min-width: 130px; max-width: 220px; padding-left: 10px; color: #32474c; line-height: 1.15; }
 .document-status strong { overflow: hidden; max-width: 100%; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
 .document-status small { color: #758287; font: 7px ui-monospace; text-transform: uppercase; }
+.circuit-menu-area { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.circuit-menu-area > button {
+  flex: none;
+  padding: 4px 8px;
+  border: 1px solid var(--cd-primary);
+  border-radius: 4px;
+  background: var(--cd-primary);
+  color: var(--cd-primary-foreground);
+  white-space: nowrap;
+}
+.circuit-menu-area > button:disabled { opacity: 0.55; }
 .circuit-menubar { display: flex; align-items: stretch; min-width: 0; }
 .circuit-menu { position: relative; display: flex; align-items: stretch; }
 .circuit-menu > button { border: 0; border-radius: 0; background: transparent; padding: 0 8px; color: #31494e; font-size: 10px; }
@@ -219,7 +230,14 @@ pre { overflow: auto; font: 9px/1.5 ui-monospace; white-space: pre-wrap; }
 .circuit-menu > button:hover, .circuit-menu > button:focus-visible, .circuit-menu > button[aria-expanded="true"] { background: #123853; color: #fff; }
 .section .primary, .action-settings button.primary, :is(.circuit-dialog, .circuit-port-popup) button.primary { border-color: var(--cd-primary); background: var(--cd-primary); color: var(--cd-primary-foreground); }
 .notice { border-color: var(--cd-border); background: var(--cd-surface-subtle); color: var(--cd-text-muted); font-size: 12px; }
-.notice { min-height: 34px; }
+.notice { min-height: 34px; flex-wrap: wrap; }
+.notice > .notice-message {
+  max-width: none;
+  min-width: 0;
+  color: var(--cd-text);
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
 .save-error { padding: 10px 16px; border-bottom: 1px solid var(--cd-warning); background: var(--cd-warning-surface); color: var(--cd-text); overflow-wrap: anywhere; max-height: 25vh; overflow: auto; }
 .save-error p { margin: 4px 0; font-size: 13px; }
 .canvas-actions { position: absolute; z-index: 6; inset: 10px auto auto 10px; display: flex; gap: 6px; pointer-events: none; }

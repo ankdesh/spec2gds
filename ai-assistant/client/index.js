@@ -568,6 +568,7 @@ window.__ModuleLoader__.load({ id: "@spec2gds/harness-web", factory: (require) =
   function proposalStatus(review) {
     const presentation = record(review.presentation);
     if (review.error) return "Changes need attention";
+    if (review.state === "sent" && record(review.serviceResult).stage_on_delivery) return "Sent to Circuit Designer";
     return review.state === "applied" ? presentation.saved ? "Saved" : "Confirming save" : ({ previewing: "Checking", ready: "Checked", applying: "Saving", sent: "Awaiting review", stale: "Source changed", reconcile: "Needs review" })[review.state] || label(review.state);
   }
 

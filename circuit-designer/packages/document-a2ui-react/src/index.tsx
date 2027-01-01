@@ -1086,6 +1086,25 @@ const SpecSection = createComponentImplementation(
       cancel,
       begin,
     };
+    const [editNotice, setEditNotice] = useState(false);
+    const target = section.entity_ref;
+    const implementation = target?.entity_kind === "design" ? "Circuit"
+      : section.implementation_kind === "internal_design" ? "Circuit"
+      : section.implementation_kind === "fsm" ? "FSM"
+      : section.implementation_kind === "sv" ? "SystemVerilog" : "Empty";
+    const showImplementation = !isTopology && (target?.entity_kind === "component" || target?.entity_kind === "design");
+    const openImplementation = () => {
+      if (!target || !showImplementation) return;
+      if (implementation === "SystemVerilog") {
+        const body = document.getElementById(section.section_id)?.querySelector<HTMLElement>(".spec-sv-section");
+        if (body) {
+          body.scrollIntoView({ block: "nearest" });
+          return;
+        }
+      }
+      if (implementation !== "Empty") dispatchOpenCircuit(target);
+      else if (!coordinator.controller) setEditNotice(true);
+    };
     const isOverview = section.section_id === "overview";
     const entityIsEditable = coordinator.controller
       && section.entity_ref
@@ -1108,8 +1127,9 @@ const SpecSection = createComponentImplementation(
         >
           <header className="spec-section__header">
             <div>
-              <Heading id={isTopology ? `${section.section_id}-heading` : undefined} tabIndex={-1}>{isTopology ? "Circuit topology" : section.title}</Heading>
-              {section.entity_ref && !isTopology && <span className="spec-section-type">{section.implementation_kind === "fsm" ? "Component · FSM" : section.eyebrow || titleCase(section.entity_ref.entity_kind)}</span>}
+              <Heading id={isTopology ? `${section.section_id}-heading` : undefined} tabIndex={-1} onDoubleClick={showImplementation ? openImplementation : undefined}>{isTopology ? "Circuit topology" : section.title}</Heading>
+              {showImplementation && <span className="spec-section-type">{titleCase(target!.entity_kind)} · {implementation}</span>}
+              {editNotice && !coordinator.controller && <p role="status">Select Begin editing to make changes.</p>}
             </div>
             <SectionOptionsMenu
               isTopology={isTopology}

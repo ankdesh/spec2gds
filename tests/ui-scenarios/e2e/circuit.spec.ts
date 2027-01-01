@@ -207,7 +207,7 @@ test("@component-topology opens a new nested Component only after its parent sav
   await expect(block).toHaveClass(/selected/);
 });
 
-test("@component-systemverilog saves one shared Component body and preserves rejected or cancelled drafts", async ({ page, context, stack }) => {
+test("@component-systemverilog @editing-fixes saves one shared Component body and preserves rejected or cancelled drafts", async ({ page, context, stack }) => {
   const snapshot = await sourceDesign(stack);
   const parent = await launch(page, stack, "design", snapshot.designs[0].ref.entity_id);
   await circuitButton(page, "Begin editing").click();
@@ -224,6 +224,8 @@ test("@component-systemverilog saves one shared Component body and preserves rej
   const body = page.getByLabel("SystemVerilog module body", { exact: true });
   const save = circuitButton(page, "Save to Spec");
   await expect(body).toBeVisible();
+  await expect(page.getByTestId("circuit-canvas")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Component ports" })).toHaveCount(0);
   await expect(save).toBeDisabled();
   await expect(page).toHaveURL(parent.editor_url);
   await expect(first).toHaveClass(/selected/);
@@ -268,6 +270,7 @@ test("@component-systemverilog saves one shared Component body and preserves rej
   const specPage = await context.newPage();
   await openSpec(specPage, stack);
   await expect(specPage.locator(".spec-sv-source")).toContainText("// shared implementation");
+  await expect(specPage.getByText("Component · SystemVerilog", { exact: true })).toBeVisible();
 });
 
 test("wheel navigation pans, zooms, and retains a customized shortcut", async ({ page, stack }) => {
@@ -351,7 +354,7 @@ test("@component-topology port popup editing applies to the Design and all local
   const picker = catalog.getByRole("combobox", { name: "Component", exact: true });
   await expect(picker).toBeFocused();
   await picker.selectOption({ label: "Local Buffer" });
-  await expect(catalog.getByRole("region", { name: "Component ports" })).toContainText("input");
+  await expect(catalog.getByTestId("circuit-canvas")).toContainText("input");
   await catalog.getByText("Instance options", { exact: true }).click();
   await catalog.getByLabel("Instance name (optional)").fill("buffer_copy");
   await catalog.getByRole("button", { name: /Place/ }).click();
@@ -516,17 +519,20 @@ test("@component-topology connection rejection feedback works for literal ranges
   await expect(page.locator(".react-flow__edge")).toHaveCount(1);
 });
 
-test("stages a source-bound Assistant proposal before Save to Spec", async ({ page, stack }) => {
+for (const alreadyEditing of [false, true]) test(
+  "@editing-fixes stages a source-bound Assistant proposal before Save to Spec (" + (alreadyEditing ? "clean draft" : "viewing") + ")",
+  async ({ page, stack }) => {
   const before = await sourceDesign(stack);
   const target = before.designs[0].ref.entity_id;
   const launched = await launch(page, stack, "design", target);
   expect(launched.source_binding.writable).toBe(true);
+  if (alreadyEditing) await circuitButton(page, "Begin editing").click();
 
   const url = `${stack.circuit}/api/circuit-designer/v1/documents/${encodeURIComponent(launched.document_id)}`;
   const projection = await (await fetch(url)).json();
   const revision = projection.revision;
   expect(revision).toBeTruthy();
-  const submitted = await fetch(`${url}/proposals`, {
+  const delivery = () => fetch(`${url}/proposals`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -535,6 +541,7 @@ test("stages a source-bound Assistant proposal before Save to Spec", async ({ pa
       base_revision: revision,
       title: "Add ready output",
       summary: "Add a scalar ready output to the Design.",
+      stage_on_delivery: true,
       batch: {
         request_id: "assistant_boundary_request",
         expected_revision: revision,
@@ -546,13 +553,16 @@ test("stages a source-bound Assistant proposal before Save to Spec", async ({ pa
       },
     }),
   });
-  expect(submitted.status, await submitted.text()).toBe(201);
+  const submitted = await delivery();
+  expect(submitted.status).toBe(201);
+  expect(await submitted.json()).toMatchObject({ stage_on_delivery: true });
 
-  await menu(page, "Components", /^Review proposals(?: \d+)?$/);
-  await page.locator(".proposal-card").getByRole("button", { name: "Accept", exact: true }).click();
   await expect(page.locator(".notice")).toContainText("Proposal staged in a private draft");
+  await expect(page.locator('[data-terminal-id="boundary:ready"]')).toBeVisible();
+  const duplicate = await delivery();
+  expect(duplicate.status).toBe(409);
+  await expect(page.locator('[data-terminal-id="boundary:ready"]')).toHaveCount(1);
   expect((await stack.snapshot()).source_revision_hash).toBe(before.source_revision_hash);
-  await page.getByRole("button", { name: "Close", exact: true }).click();
   await page.getByRole("button", { name: "Save to Spec", exact: true }).click();
   await expect(page.locator(".notice")).toContainText("Changes saved to the source");
   await page.reload();
@@ -702,7 +712,7 @@ test("@component-topology Spec Editor launches expose direct actions for a Desig
   }
 });
 
-for (const mode of ["ports", "instances", "empty"] as const) test(`encloses ${mode} in a Design frame and adds ports without the Inspector`, async ({ page, stack, request }, testInfo) => {
+for (const mode of ["ports", "instances", "empty"] as const) test(`@editing-fixes encloses ${mode} in a Design frame and adds ports without the Inspector`, async ({ page, stack, request }, testInfo) => {
   const documentId = `frame_${mode}_${Date.now()}`;
   const terminal = (id: string, direction: string, width = 16) => ({ id, label: id, direction, width, category: "port" });
   const document = {
@@ -756,9 +766,12 @@ for (const mode of ["ports", "instances", "empty"] as const) test(`encloses ${mo
   await expect(dialog).toBeHidden();
   const result = page.locator('.react-flow__handle[data-terminal-id="boundary:result"]');
   await expect(result).toBeVisible();
-  await menu(page, "Edit", /Undo/);
+  const frameHeader = frame.locator(".cd-design-frame__header");
+  await frameHeader.click({ button: "right" });
+  await page.getByRole("menuitem", { name: /^Undo\b/ }).click();
   await expect(result).toHaveCount(0);
-  await menu(page, "Edit", /Redo/);
+  await frameHeader.click({ button: "right" });
+  await page.getByRole("menuitem", { name: /^Redo\b/ }).click();
   await expect(result).toBeVisible();
   if (mode === "empty") {
     await result.click({ button: "right" });
@@ -1351,7 +1364,7 @@ for (const theme of ["blueprint-slate", "obsidian"]) test(`compact desktop panel
   expect(saved.document.layout).toEqual(document.layout);
 });
 
-test("@smoke creates an FSM and its ports from a blank Component", async ({ page: specPage, stack }, info) => {
+test("@smoke @editing-fixes creates an FSM and its ports from a blank Component", async ({ page: specPage, stack }, info) => {
   const created = await stack.json("/documents/create", { path: stack.path(), document_id: "blank_fsm" });
   await stack.commit([{ type: "create_entity", kind: "component", name: "FSM demo" }], created);
   await specPage.goto(`${stack.spec}/editor?owner_document_key=${encodeURIComponent(created.owner_document_key)}&edit_context_id=${encodeURIComponent(created.edit_access.context_id)}`);
@@ -1447,6 +1460,7 @@ test("@smoke creates an FSM and its ports from a blank Component", async ({ page
   await page.getByRole("button", { name: "Add port… keyboard shortcut" }).press("Alt+p");
   await button("Done").click();
   await button("Begin editing").click();
+  await expect(frame.getByRole("button", { name: "Add port", exact: true })).toBeEnabled();
   await editor.press("Alt+p");
   await addPort("enable");
   await editor.press("Control+s");
@@ -1901,34 +1915,47 @@ function seedRouteReport(stack: Stack, stale = false): void {
 }
 
 
-test("@component-topology edits Component ports without creating a Design", async ({ page, stack }) => {
+test("@component-topology @editing-fixes edits Component ports without creating a Design", async ({ page, stack }) => {
   const created = await stack.json("/documents/create", { path: stack.path(), document_id: "interface_draft" });
   const snapshot = (await stack.commit([{ type: "create_entity", kind: "component", name: "Interface Component", entity_id: "interface_component" }], created)).snapshot;
   await launch(page, stack, "component", "interface_component");
-  const ports = page.getByRole("region", { name: "Component ports" });
-  await expect(ports).toBeVisible();
-  await expect(ports.getByRole("button", { name: "Add port" })).toBeDisabled();
+  const canvas = page.getByTestId("circuit-canvas");
+  const contextMenu = page.getByRole("menu", { name: "Circuit context menu" });
+  const openCanvasMenu = () => canvas.click({ position: { x: 12, y: 12 }, button: "right" });
+  await expect(page.getByRole("region", { name: "Component ports" })).toHaveCount(0);
+  await openCanvasMenu();
+  await expect(contextMenu.getByRole("menuitem", { name: "Add port…" })).toBeDisabled();
+  await page.keyboard.press("Escape");
   await circuitButton(page, "Begin editing").click();
-  await ports.getByRole("button", { name: "Add port" }).click();
+  await openCanvasMenu();
+  await contextMenu.getByRole("menuitem", { name: "Add port…" }).click();
   const dialog = page.getByRole("dialog", { name: "Add port" });
   await dialog.getByLabel("Name", { exact: true }).fill("data_in");
   await dialog.getByRole("button", { name: "Add port" }).click();
-  await expect(ports).toContainText("data_in");
+  await expect(canvas).toContainText("data_in");
+  const port = canvas.getByRole("button", { name: "Edit port data_in", exact: true });
+  await port.press("Shift+F10");
+  await contextMenu.getByRole("menuitem", { name: "Edit port…" }).click();
+  const edit = page.getByRole("dialog", { name: "Edit port", exact: true });
+  await edit.getByLabel("Name", { exact: true }).fill("renamed");
+  await edit.getByRole("button", { name: "Update draft", exact: true }).click();
+  await expect(canvas).toContainText("renamed");
   expect((await stack.snapshot()).source_revision_hash).toBe(snapshot.source_revision_hash);
   await circuitButton(page, "Cancel changes").click();
-  await expect(ports).not.toContainText("data_in");
+  await expect(canvas).not.toContainText("data_in");
   await circuitButton(page, "Begin editing").click();
-  await ports.getByRole("button", { name: "Add port" }).click();
+  await openCanvasMenu();
+  await contextMenu.getByRole("menuitem", { name: "Add port…" }).click();
   await dialog.getByLabel("Name", { exact: true }).fill("data_in");
   await dialog.getByRole("button", { name: "Add port" }).click();
   await circuitButton(page, "Save to Spec").click();
   await expect(page.locator(".notice")).toContainText("Changes saved");
   expect((await stack.snapshot()).designs).toHaveLength(0);
-  await expect(ports).toContainText("data_in");
+  await expect(canvas).toContainText("data_in");
 });
 
 
-test("@component-topology exposes Component ports with an internal Design", async ({ page, stack }) => {
+test("@component-topology @editing-fixes exposes Component ports with an internal Design", async ({ page, stack }) => {
   const created = await stack.json("/documents/create", { path: stack.path(), document_id: "internal_interface" });
   let snapshot = (await stack.commit([{ type: "create_entity", kind: "component", name: "Interface Component", entity_id: "interface_component" }], created)).snapshot;
   const component = snapshot.components[0];
@@ -1938,15 +1965,15 @@ test("@component-topology exposes Component ports with an internal Design", asyn
   await circuitButton(page, "Add Circuit").click();
   await circuitButton(page, "Save to Spec").click();
   await expect(page.locator(".notice")).toContainText("Changes saved");
-  const ports = page.getByRole("region", { name: "Component ports" });
-  await expect(ports).toContainText("data_in");
+  const canvas = page.getByTestId("circuit-canvas");
+  await expect(canvas).toContainText("data_in");
   await circuitButton(page, "Begin editing").click();
-  await ports.getByRole("button", { name: "Edit data_in" }).click();
+  await canvas.getByRole("button", { name: "Edit port data_in" }).click();
   const editor = page.getByRole("dialog", { name: "Edit port" });
   await editor.getByLabel("Name").fill("renamed");
   await editor.getByRole("button", { name: "Apply" }).click();
   await circuitButton(page, "Cancel changes").click();
-  await expect(ports).toContainText("data_in");
+  await expect(canvas).toContainText("data_in");
 });
 
 test("bus operations preview, undo, save, and reopen exact port ranges", async ({ page, stack }) => {

@@ -201,6 +201,7 @@ export type CircuitProposalCreateRequest = {
   assumptions?: NonEmptyString[];
   construction?: CircuitConstruction;
   batch?: CircuitOperationBatch;
+  stage_on_delivery?: boolean;
 } & CircuitProposalCreateRequest1;
 export type CircuitProposalCreateRequest1 = {
   [k: string]: any;
@@ -219,6 +220,7 @@ export type CircuitProposal = {
   diagnostics: Diagnostic[];
   diff: CircuitDiff;
   created_at: NonEmptyString;
+  stage_on_delivery?: boolean;
 } & CircuitProposal1;
 export type CircuitProposal1 = {
   [k: string]: any;

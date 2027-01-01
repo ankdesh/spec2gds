@@ -21,6 +21,31 @@ test("renames the Spec through its authoring control and retains the title after
   await expect(page.getByRole("heading", { name: "Released Spec 1.0", exact: true })).toBeVisible();
 });
 
+test("@editing-fixes identifies empty Components and opens existing Circuit implementations", async ({ page, browser, stack }) => {
+  await stack.start("circuit");
+  await stack.start("circuit-ui");
+  const created = await stack.json("/documents/create", { path: stack.path(), document_id: "implementation_navigation" });
+  await stack.commit([
+    { type: "create_entity", kind: "component", name: "Empty Component", entity_id: "empty_component" },
+    { type: "create_entity", kind: "design", name: "Ready Design", entity_id: "ready_design" },
+  ], created);
+  await openSpec(page, stack);
+  const component = page.locator('[data-source-target-id="empty_component"]').first();
+  await expect(component.getByText("Component · Empty", { exact: true })).toBeVisible();
+  const reader = await browser.newPage();
+  await reader.goto(page.url());
+  const empty = reader.getByRole("heading", { name: "Empty Component", exact: true });
+  await expect(empty).toBeVisible();
+  await empty.dblclick();
+  await expect(reader.getByRole("status").filter({ hasText: "Select Begin editing to make changes." })).toBeVisible();
+  await reader.close();
+  const design = page.locator('[data-source-target-id="ready_design"]').first();
+  await expect(design.getByText("Design · Circuit", { exact: true })).toBeVisible();
+  const opened = page.waitForEvent("popup");
+  await design.getByRole("heading", { name: "Ready Design", exact: true }).dblclick();
+  await expect((await opened).getByTestId("circuit-canvas")).toBeVisible();
+});
+
 test("manual authoring: readable names, individual ports and explicit verification", async ({ page, stack }) => {
   await newSpec(page, stack);
   await page.locator("#components").locator(":scope > .spec-section__header").getByRole("button", { name: /^Options for / }).click();

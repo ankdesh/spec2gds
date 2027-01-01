@@ -5,6 +5,8 @@ import type { CircuitMenuEntry } from "./CircuitActionMenu";
 
 export type CircuitContextCommandId =
   | "delete-instance"
+  | "edit-interface-port"
+  | "delete-interface-port"
   | "move-port"
   | "add-bend-here"
   | "remove-bend"
@@ -34,6 +36,8 @@ export interface CircuitActionInvocation {
 
 const labels: Record<CircuitContextCommandId, string> = {
   "delete-instance": "Delete Instance",
+  "edit-interface-port": "Edit port…",
+  "delete-interface-port": "Delete port…",
   "move-port": "Move port",
   "add-bend-here": "Add bend here",
   "remove-bend": "Remove bend",
@@ -61,6 +65,9 @@ export interface CircuitContextMenuOptions {
   selectionWide?: boolean;
   inspectorOpen: boolean;
   fsmMode?: boolean;
+  interfacePreview?: boolean;
+  hasSelection?: boolean;
+  timingOverlayVisible?: boolean;
   terminalConnected?: boolean;
   terminalSide?: "NORTH" | "EAST" | "SOUTH" | "WEST";
   terminalPlacementLocked?: boolean;
@@ -106,6 +113,16 @@ const routeCommands = (locked: boolean): CircuitMenuEntry<CircuitCommandId>[] =>
 
 export function buildCircuitContextMenu(options: CircuitContextMenuOptions): CircuitMenuEntry<CircuitCommandId>[] {
   const { target } = options;
+  const history = [action("undo", "Undo"), action("redo", "Redo")];
+  if (options.interfacePreview) {
+    if (target.kind === "terminal") return [
+      contextAction("edit-interface-port"), contextAction("delete-interface-port"),
+    ];
+    return [
+      action("begin-edit", "Begin editing"), action("add-boundary-port", "Add port…"),
+      separator, ...history, action("fit-circuit", "Fit circuit"),
+    ];
+  }
   if (options.fsmMode) {
     if (target.kind === "fsm-state") return [
       action("add-fsm-transition", "Add transition…"), action("set-fsm-reset", "Set as reset state"),
@@ -117,7 +134,7 @@ export function buildCircuitContextMenu(options: CircuitContextMenuOptions): Cir
     ];
     return [action("begin-edit", "Begin editing"), separator,
       action("add-boundary-port", "Add port…"), action("add-fsm-state", "Add state"), action("add-fsm-transition", "Add transition…"),
-      separator, action("arrange-all", "Arrange all"),
+      separator, ...history, action("arrange-all", "Arrange all"),
       { ...action("toggle-inspector", "Show sidebar"), checked: options.inspectorOpen, checkType: "checkbox" },
       action("fit-circuit", "Fit FSM")];
   }
@@ -127,13 +144,22 @@ export function buildCircuitContextMenu(options: CircuitContextMenuOptions): Cir
     separator,
     action("add-boundary-port", "Add port…"),
     action("create-local-component", "Add new component…"),
+    action("open-component-catalog", "Component catalog"),
     action("place-instance", "Place Instance here…"),
     action("open-connect", "New connection…"),
     action("add-cycle-edge", "Add cycle edge here"),
     separator,
+    ...history,
+    action("arrange-all", "Arrange and route all"),
+    separator,
     action("select-all", "Select all"),
+    ...(options.hasSelection ? [action("clear-selection", "Clear selection")] : []),
     { ...action("toggle-inspector", "Show sidebar"), checked: options.inspectorOpen, checkType: "checkbox" },
     action("fit-circuit", "Fit circuit"),
+    { kind: "submenu", id: "timing", label: "Timing", entries: [
+      action("open-timing-analysis", "Timing analysis"),
+      { ...action("toggle-timing-overlay", "Show timing overlay"), checked: options.timingOverlayVisible, checkType: "checkbox" },
+    ] },
   ];
   if (target.kind === "cycle-edge") return [
     action("edit-cycle-edge", "Edit cycle edge…"),
@@ -145,6 +171,7 @@ export function buildCircuitContextMenu(options: CircuitContextMenuOptions): Cir
     action("open-child-design", "Open Component"),
     action("toggle-pin-instance", options.instancePinned ? "Unpin Instance" : "Pin Instance"),
     action("center-selection", "Center selection"),
+    ...(options.hasSelection ? [action("clear-selection", "Clear selection")] : []),
     separator,
     contextAction("delete-instance"),
   ];
