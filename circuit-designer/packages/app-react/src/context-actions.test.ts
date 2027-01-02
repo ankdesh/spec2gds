@@ -10,7 +10,7 @@ describe("Circuit Designer context menu composition", () => {
   test("composes the empty canvas and selection-wide menus", () => {
     const canvasMenu = buildCircuitContextMenu({ target: { kind: "canvas" }, inspectorOpen: false });
     expect(commandIds(canvasMenu)).toEqual([
-      "begin-edit", "add-boundary-port", "create-local-component", "open-component-catalog", "place-instance", "open-connect", "add-cycle-edge", "undo", "redo", "arrange-all", "select-all", "toggle-inspector", "fit-circuit", "open-timing-analysis", "toggle-timing-overlay",
+      "add-boundary-port", "create-local-component", "open-component-catalog", "place-instance", "open-connect", "add-cycle-edge", "undo", "redo", "arrange-all", "select-all", "toggle-inspector", "fit-circuit", "open-timing-analysis", "toggle-timing-overlay",
     ]);
     expect(canvasMenu).toContainEqual({ kind: "action", commandId: "create-local-component", label: "Add new component…" });
     expect(commandIds(buildCircuitContextMenu({ target: { kind: "node", nodeId: "a" }, inspectorOpen: false, selectionWide: true }))).toEqual([

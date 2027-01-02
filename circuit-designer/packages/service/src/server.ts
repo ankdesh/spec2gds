@@ -278,9 +278,11 @@ export class CircuitDesignerService {
       }
       if (method === "POST" && tail[0] === "operations" && tail[1] === "commit") {
         this.requireIndependent(documentId);
-        const body = await this.json(request) as { batch: CircuitOperationBatch; lease_id?: string };
+        const body = await this.json(request) as { batch: CircuitOperationBatch; lease_id?: string; proposal_id?: string };
         this.requireDefinition("CircuitOperationBatch", body.batch);
-        return this.change(response, await this.backend.commit(documentId, body.batch, body.lease_id), documentId);
+        const result = await this.backend.commit(documentId, body.batch, body.lease_id, body.proposal_id);
+        if (body.proposal_id && result.status === "accepted") this.emit(documentId, "proposal.changed");
+        return this.change(response, result, documentId);
       }
       if (tail[0] === "lock") return await this.lockRoute(request, response, documentId, tail);
       if (method === "GET" && tail[0] === "summary") {
@@ -414,8 +416,12 @@ export class CircuitDesignerService {
       }
       if (method === "POST" && tail[0] === "source" && tail[1] === "status") {
         const stored = this.sourceBindings.get(documentId);
-        if (!stored) return this.jsonResponse(response, 200, { mode: "read_only", holder: null });
-        return this.jsonResponse(response, 200, await stored.provider.status());
+        if (!stored) return this.jsonResponse(response, 200, { mode: "edit", holder: null, source_kind: "independent" });
+        const access = await stored.provider.status();
+        return this.jsonResponse(response, 200, {
+          ...access, source_kind: "spec",
+          capabilities: access.mode === "edit" ? stored.binding.capabilities : [],
+        });
       }
       if (method === "POST" && tail[0] === "source" && tail[1] === "release") {
         return await this.sourceRelease(response, documentId);
@@ -425,8 +431,12 @@ export class CircuitDesignerService {
       }
       if (method === "POST" && tail[0] === "source" && tail[1] === "renew") {
         const stored = this.sourceBindings.get(documentId);
-        if (!stored) return this.jsonResponse(response, 200, { mode: "read_only", holder: null });
-        return this.jsonResponse(response, 200, await stored.provider.renew());
+        if (!stored) return this.jsonResponse(response, 200, { mode: "edit", holder: null, source_kind: "independent" });
+        const access = await stored.provider.renew();
+        return this.jsonResponse(response, 200, {
+          ...access, source_kind: "spec",
+          capabilities: access.mode === "edit" ? stored.binding.capabilities : [],
+        });
       }
       if (method === "POST" && tail[0] === "source" && tail[1] === "internal-design" && ["prepare", "discard"].includes(tail[2])) {
         return await this.internalDesignTransition(response, documentId, tail[2] as "prepare" | "discard", await this.json(request) as { lease_id: string; request_id: string });
@@ -790,6 +800,7 @@ export class CircuitDesignerService {
       throw new CircuitBackendError("provider_failed", "Could not refresh the Circuit session.", replaced.diagnostics);
     }
     stored.binding = { ...binding, base_source_revision_hash: result.source_revision_hash };
+    this.emit(documentId, "document.changed", replaced.snapshot.revision);
     return this.jsonResponse(response, 200, { ...result, binding: stored.binding, snapshot: replaced.snapshot });
   }
 
@@ -884,7 +895,7 @@ export class CircuitDesignerService {
       return this.jsonResponse(response, 200, cached);
     }
     const current = await this.backend.getLease(documentId);
-    if ((current && current.lease_id !== body.lease_id) || (!current && action === "prepare")) throw new CircuitBackendError("lock_conflict", "Begin editing before creating an internal Design.");
+    if ((current && current.lease_id !== body.lease_id) || (!current && action === "prepare")) throw new CircuitBackendError("lock_conflict", "Circuit edit access is required to create an internal Design.");
     if (action === "prepare" && !stored.binding.capabilities.includes("create-internal-design") && !stored.binding.pending_internal_design) {
       throw new CircuitBackendError("validation_failed", "This source cannot create an internal Design.");
     }
@@ -931,6 +942,10 @@ export class CircuitDesignerService {
     }
     if (request.method === "POST" && tail.length === 1) {
       const body = await this.json(request) as { owner_id: string; ttl_seconds?: number };
+      const source = this.sourceBindings.get(documentId);
+      if (source && (await source.provider.status()).mode !== "edit") {
+        throw new CircuitBackendError("lock_conflict", "Spec edit access is required.");
+      }
       const lease = await this.backend.acquireLease(documentId, body.owner_id, body.ttl_seconds);
       this.emit(documentId, "lock.changed");
       return this.jsonResponse(response, 201, lease);
@@ -975,7 +990,11 @@ export class CircuitDesignerService {
         ...(input.stage_on_delivery !== undefined ? { stage_on_delivery: input.stage_on_delivery } : {}),
       };
       this.requireDefinition("CircuitProposalCreateRequest", proposal);
-      if (this.sourceBindings.has(documentId) && proposal.construction !== undefined) {
+      const source = this.sourceBindings.get(documentId);
+      if (source && proposal.stage_on_delivery && (await source.provider.status()).mode !== "edit") {
+        throw new CircuitBackendError("lock_conflict", "Spec edit access is required to send this proposal.");
+      }
+      if (source && proposal.construction !== undefined) {
         throw new CircuitBackendError("validation_failed", "Source-bound proposals must contain an operation batch.");
       }
       const saved = await this.backend.submitProposal(proposal as CircuitProposalCreateRequest);

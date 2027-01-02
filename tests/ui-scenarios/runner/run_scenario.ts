@@ -763,10 +763,9 @@ async function run(): Promise<void> {
             }
           });
           await capture(circuit, "07_circuit_designer_bound_design.png", "Circuit Designer", "Circuit Designer opens the exact Design from the Spec, including two Component instances and the selected wire connection.");
-          await circuit.getByRole("menuitem", { name: "Edit", exact: true }).click();
-          await circuit.getByRole("menuitem", { name: "Begin editing", exact: true }).click();
-          await expect(circuit.getByRole("status", { name: "Circuit save state" })).toHaveText("Editing · No changes");
-          await capture(circuit, "08_circuit_designer_private_draft.png", "Circuit Designer", "Begin editing creates a private Circuit draft while keeping the saved Spec as its source.");
+          await expect(circuit.getByRole("status", { name: "Circuit save state" })).toHaveText("Ready");
+          await expect(circuit.getByRole("button", { name: "Add port to Design", exact: true })).toBeEnabled();
+          await capture(circuit, "08_circuit_designer_private_draft.png", "Circuit Designer", "Circuit Designer is ready for changes. The first change starts a private draft.");
 
         }
         if (scenario === "repeated") {

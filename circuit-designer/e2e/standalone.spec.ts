@@ -51,7 +51,6 @@ test("extends one net by connected-pin drag and dialog with local recovery", asy
   } })).ok()).toBe(true);
   await page.goto(`/?document_id=${document.document_id}`);
   await expect(page.locator('.react-flow__node[data-id="consumer_3"]')).toBeInViewport({ ratio: 0.999999 });
-  await menuAction(page, "Edit", "Begin editing");
   await connectTerminals(page, "producer_0:data", "consumer_1:data");
   await expect(page.locator(".notice")).toContainText("Endpoint added");
   await expect(page.locator(".react-flow__edge")).toHaveCount(1);
@@ -96,7 +95,6 @@ test("previews a scalar to high bus bit and preserves independent endpoint mappi
   document.components[1].terminals[0].width = 65;
   await publishEditableFixture(request, document);
   await page.goto(`/?document_id=${document.document_id}`);
-  await menuAction(page, "Edit", "Begin editing");
   await menuAction(page, "Connect", "New connection");
   await page.getByLabel("From port", { exact: true }).selectOption("boundary:cin");
   await page.getByLabel("To port", { exact: true }).selectOption("consumer_0:data");
@@ -129,7 +127,6 @@ test("prevents multiple drivers and out-of-bounds slices before submission witho
   document.design.instances.push({ ...document.design.instances[0], id: "producer_1", label: "Second producer" });
   await publishEditableFixture(request, document);
   await page.goto(`/?document_id=${document.document_id}`);
-  await menuAction(page, "Edit", "Begin editing");
   await menuAction(page, "Connect", "New connection");
   await page.getByLabel("Net label", { exact: true }).fill("invalid_drivers");
   await page.getByLabel("From port", { exact: true }).selectOption("producer_0:data");
@@ -312,7 +309,6 @@ test("fits loaded circuits in both themes and saves the accepted Arrange geometr
     }
   }
   await page.setViewportSize({ width: 1440, height: 900 });
-  await menuAction(page, "Edit", "Begin editing");
   // Arrange must replace an existing close-up view, not fit only on reopen.
   await page.locator(".react-flow__pane").hover({ position: { x: 500, y: 300 } });
   await page.mouse.wheel(0, -700);
@@ -362,7 +358,6 @@ test("@component-topology places named instances with local duplicate validation
   await expect(node.locator(".cd-node__title")).toHaveAttribute("title", /Instance enabled_eight_bit_register_12/);
   await expect(node.locator(".cd-node__name-tooltip")).toBeVisible();
   await expect(node.locator(".cd-node__name-tooltip")).toContainText("Enabled eight-bit register · Instance enabled_eight_bit_register_12");
-  await menuAction(page, "Edit", "Begin editing");
   await menuAction(page, "Instances", "Place Instance");
   await page.getByRole("combobox", { name: "Component", exact: true }).selectOption({ label: "Enabled eight-bit register" });
   await page.getByText("Instance options", { exact: true }).click();
@@ -392,7 +387,6 @@ test("places two distinct cycle markers through the UI and retains them after sa
   await publishEditableFixture(request, document);
   await page.goto(`/?document_id=${document.document_id}`);
   await expect(page.locator('.react-flow__node[data-id="consumer_0"]')).toBeInViewport({ ratio: 0.999999 });
-  await menuAction(page, "Edit", "Begin editing");
   for (const x of [400, 640]) {
     await menuAction(page, "Timing", "Add cycle edge");
     const point = await page.evaluate(({ x, y }) => {
@@ -438,7 +432,6 @@ test("@component-topology ignores an Arrange result after another draft edit", a
   await page.mouse.up();
   await expect.poll(() => viewport.getAttribute("style")).not.toBe(initialViewport);
   const manualViewport = await viewport.getAttribute("style");
-  await menuAction(page, "Edit", "Begin editing");
   await menuAction(page, "Route", "Arrange and route all");
   await expect.poll(() => page.evaluate(() => !!(window as Window & { releaseArrange?: () => void }).releaseArrange)).toBe(true);
   await createDefinition(page, "Late edit");
@@ -525,8 +518,7 @@ test("@component-topology launches former sidebar and action-strip workflows fro
   await expect(page.getByRole("dialog", { name: "Component catalog" })).toBeVisible();
   await page.getByRole("button", { name: "Close" }).click();
 
-  await menuAction(page, "Edit", "Begin editing");
-  await expect(page.locator(".document-status")).toContainText("Editing · No changes");
+  await expect(page.locator(".document-status")).toContainText("Ready");
   await createDefinition(page, "Producer", ["input", "output"]);
   await expect(page.locator('.react-flow__node[data-id="producer"]')).toHaveClass(/selected/);
   await createDefinition(page, "Consumer", ["input", "output"]);
@@ -583,9 +575,8 @@ test("@component-topology edits a writable specification binding and saves it th
   expect(registered.ok()).toBe(true);
 
   await page.goto(`/?document_id=${document.document_id}`);
-  await expect(page.locator(".document-status")).toContainText("Viewing");
-  await menuAction(page, "Edit", "Begin editing");
-  await expect(page.locator(".document-status")).toContainText("Editing · No changes");
+  await expect(page.locator(".document-status")).toContainText("Ready");
+  await expect(page.locator(".document-status")).toContainText("Ready");
 
   const pane = page.locator(".react-flow__pane");
   const emptyPoint = await pane.evaluate(element => {
@@ -628,8 +619,7 @@ test("preserves independent endpoint offsets when creating a bus connection", as
   } });
   expect(binding.ok()).toBe(true);
   await page.goto(`/?document_id=${document.document_id}`);
-  await expect(page.locator(".document-status")).toContainText("Viewing");
-  await menuAction(page, "Edit", "Begin editing");
+  await expect(page.locator(".document-status")).toContainText("Ready");
   await menuAction(page, "Connect", "New connection");
   await page.getByLabel("Net label", { exact: true }).fill("upper_to_lower");
   await page.getByLabel("From port", { exact: true }).selectOption("producer_0:data");
@@ -668,8 +658,8 @@ test("cancelling an unchanged draft preserves saved routes and source", async ({
   const before = await (await request.get(`${circuitApiUrl}/documents/${document.document_id}`)).json();
   await page.goto(`/?document_id=${document.document_id}`);
   await expect(page.locator(".react-flow__edge")).toHaveCount(1);
-  await menuAction(page, "Edit", "Begin editing");
-  await expect(page.locator(".notice")).toContainText("Private draft opened");
+  await createDefinition(page, "Discard this draft");
+  await expect(page.locator(".document-status")).toContainText("Unsaved changes");
   await expect(page.locator(".react-flow__edge")).toHaveCount(1);
   await menuAction(page, "File", "Cancel changes");
   await expect(page.locator(".notice")).toContainText("Draft cancelled");
@@ -700,8 +690,7 @@ test("saves shortcuts and Inspector visibility in the browser", async ({ page, r
 
   await page.reload();
   await expect(page.getByRole("region", { name: "Inspector", exact: true, includeHidden: true })).toBeVisible();
-  await menuAction(page, "Edit", "Begin editing");
-  await expect(page.locator(".document-status")).toContainText("Editing · No changes");
+  await expect(page.locator(".document-status")).toContainText("Ready");
   await page.keyboard.press("c");
   await expect(page.getByRole("dialog", { name: "Connect ports" })).toBeVisible();
 
@@ -734,8 +723,7 @@ test("@component-topology pans with left drag while Shift+left-drag remains sele
   await page.keyboard.up("Shift");
   await expect(viewport).toHaveAttribute("style", afterPan ?? "");
 
-  await menuAction(page, "Edit", "Begin editing");
-  await expect(page.locator(".document-status")).toContainText("Editing · No changes");
+  await expect(page.locator(".document-status")).toContainText("Ready");
   await createDefinition(page, "Marquee target");
   const node = page.locator(".react-flow__node").first();
   await expect(node).toBeVisible();
@@ -752,7 +740,6 @@ test("@component-topology pans with left drag while Shift+left-drag remains sele
 
 test("@component-topology keeps controlled component selection stable after click and Escape", async ({ page }) => {
   await page.goto("/");
-  await menuAction(page, "Edit", "Begin editing");
   await createDefinition(page, "Stable selection");
   const node = page.locator(".react-flow__node[data-id='stable_selection']");
   await expect(node).toHaveClass(/selected/);
@@ -800,7 +787,6 @@ test("@component-topology opens clamped semantic context menus from pointer and 
   await page.keyboard.press("Escape");
   await expect(contextMenu).toHaveCount(0);
 
-  await menuAction(page, "Edit", "Begin editing");
   await createDefinition(page, "Pointer block", ["input", "output"]);
   await expect(page.locator(".react-flow__node")).toHaveCount(1);
   const createPoint = { x: 260, y: 420 };
@@ -850,7 +836,6 @@ test("@component-topology opens clamped semantic context menus from pointer and 
 
 test("places, edits, hides, and exports a cycle timing marker", async ({ page }) => {
   await page.goto("/");
-  await menuAction(page, "Edit", "Begin editing");
   const pane = page.locator(".react-flow__pane");
   await pane.click({ button: "right", position: { x: 430, y: 260 } });
   await page.getByRole("menuitem", { name: "Add cycle edge here", exact: true }).click();
@@ -914,7 +899,6 @@ test("keeps right-drag panning without opening a context menu", async ({ page, r
 
 test("@component-topology downloads and reopens a portable circuit file from File commands", async ({ page }) => {
   await page.goto("/");
-  await menuAction(page, "Edit", "Begin editing");
   await createDefinition(page, "Inspection block");
 
   const downloadPromise = page.waitForEvent("download");
@@ -940,7 +924,6 @@ test("@component-topology downloads and reopens a portable circuit file from Fil
 
 test("@component-topology exports the visible canvas layout consistently to SVG and PNG", async ({ page }) => {
   await page.goto("/");
-  await menuAction(page, "Edit", "Begin editing");
   await createDefinition(page, "Visual export", ["input", "output"]);
   const node = page.locator(".react-flow__node[data-id='visual_export']");
   await expect(node).toBeVisible();
@@ -1066,7 +1049,6 @@ test("@component-topology captures Circuit Designer visual baselines across canv
   // 1. Desktop 1440x900 Blueprint Slate
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
-  await menuAction(page, "Edit", "Begin editing");
   await createDefinition(page, "Baseline block");
   await expect(page.locator(".react-flow__node")).toHaveCount(1);
   await saveBaseline("circuit_designer_blueprint_slate_1440x900.png");
@@ -1101,7 +1083,6 @@ test("@component-topology captures Circuit Designer visual baselines across canv
 
 test("@component-topology Add new component creates, auto-places non-overlapping instances, selects them, and reverts atomically on single undo", async ({ page }) => {
   await page.goto("/");
-  await menuAction(page, "Edit", "Begin editing");
 
   // 1. Toolbar invocation places first component at default coordinates and selects it.
   await page.getByRole("button", { name: "Add new component", exact: true }).click();

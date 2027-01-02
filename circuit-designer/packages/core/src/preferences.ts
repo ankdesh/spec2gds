@@ -6,7 +6,6 @@ export const circuitActionIds = [
   "download-json",
   "export-svg",
   "export-png",
-  "begin-edit",
   "create-internal-design",
   "create-fsm",
   "open-systemverilog",
@@ -325,6 +324,7 @@ export function validateCircuitDesignerPreferences(value: unknown): CircuitPrefe
   const legacyActionAliases: Record<string, CircuitActionId> = { "open-assistant": "run-primary-tool" };
   const knownMouseShortcuts = new Set<string>(circuitMouseShortcuts);
   for (const [actionId, binding] of Object.entries(value.action_bindings)) {
+    if (actionId === "begin-edit") continue;
     if (!knownActions.has(actionId) && !(actionId in legacyActionAliases)) {
       return { valid: false, message: `Unknown Circuit Designer action: ${actionId}.` };
     }

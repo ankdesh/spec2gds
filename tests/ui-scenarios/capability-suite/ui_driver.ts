@@ -302,30 +302,10 @@ export class CapabilityUiDriver {
     await sendBtn.click();
 
     await circuitPage.bringToFront();
-    await circuitPage.getByRole("menuitem", { name: "Components", exact: true }).click();
-    const reviewItem = circuitPage.getByRole("menuitem", { name: /^Review proposals(?: \d+)?$/ });
-    await reviewItem.waitFor({ state: "visible", timeout: READY_TIMEOUT_MS });
-    await reviewItem.click();
   }
 
-  async acceptStagedCircuitProposal(circuitPage: Page): Promise<void> {
-    const acceptBtn = circuitPage.locator(".proposal-card").getByRole("button", { name: "Accept", exact: true }).first();
-    await acceptBtn.waitFor({ state: "visible", timeout: READY_TIMEOUT_MS });
-    await acceptBtn.click();
-    const notice = circuitPage.locator(".notice");
-    await expect
-      .poll(
-        async () => {
-          const message = (await notice.allTextContents()).join(" ");
-          return /Proposal staged in a private draft|accepted|cannot be staged/i.test(message) ? message : "";
-        },
-        { timeout: 15_000, message: "Circuit Accept must report staging or acceptance" },
-      )
-      .not.toBe("");
-    const closeBtn = circuitPage.getByRole("button", { name: "Close", exact: true });
-    if ((await closeBtn.count()) > 0 && (await closeBtn.first().isVisible())) {
-      await closeBtn.first().click();
-    }
+  async waitForStagedCircuitProposal(circuitPage: Page): Promise<void> {
+    await expect(circuitPage.locator(".notice")).toContainText("Proposal staged in a private draft", { timeout: READY_TIMEOUT_MS });
   }
 
   async saveCircuitToSpec(circuitPage: Page): Promise<Record<string, any>> {

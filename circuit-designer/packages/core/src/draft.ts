@@ -14,6 +14,7 @@ import { clone } from "./model";
 interface DraftState {
   document: CircuitDocument;
   operations: CircuitOperation[];
+  proposalId?: string;
 }
 
 // Only replacement-style layout/timing operations can supersede an earlier
@@ -48,6 +49,7 @@ export class CircuitDraft {
 
   get document(): CircuitDocument { return clone(this.current.document); }
   get operations(): CircuitOperation[] { return clone(this.current.operations); }
+  get proposalId(): string | undefined { return this.current.proposalId; }
   get canUndo(): boolean { return this.undoStack.length > 0; }
   get canRedo(): boolean { return this.redoStack.length > 0; }
   get dirty(): boolean { return this.current.operations.length > 0; }
@@ -57,7 +59,7 @@ export class CircuitDraft {
   }
 
   /** Apply a user-visible compound command atomically and record one undo step. */
-  applyBatch(batch: CircuitOperation[]): Diagnostic[] {
+  applyBatch(batch: CircuitOperation[], proposalId = this.current.proposalId): Diagnostic[] {
     if (!batch.length) return [];
     const result = applyOperations(this.current.document, batch);
     if (!result.candidate) return result.diagnostics;
@@ -72,7 +74,7 @@ export class CircuitDraft {
       if (priorIndex >= 0) operations[priorIndex] = clone(operation);
       else operations.push(clone(operation));
     }
-    this.current = { document: result.candidate, operations };
+    this.current = { document: result.candidate, operations, proposalId };
     return result.diagnostics;
   }
 

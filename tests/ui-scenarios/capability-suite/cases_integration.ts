@@ -455,12 +455,16 @@ export const INTEGRATION_CASE_HANDLERS: Record<string, CapabilityCaseHandler> = 
         "Add a local component 'buf4' (4-bit input d, 4-bit output q) and place one instance 'u_buf' of buf4.",
       );
       await driver.sendCircuitProposalToDesigner(assistantPage, circuitPage);
-      await driver.acceptStagedCircuitProposal(circuitPage);
+      await driver.waitForStagedCircuitProposal(circuitPage);
       await expect(circuitPage.locator(".react-flow__node")).toHaveCount(1, { timeout: 15_000 });
+      const download = circuitPage.waitForEvent("download");
+      await circuitPage.getByRole("button", { name: "Save circuit", exact: true }).click();
+      await download;
+      await expect(circuitPage.getByRole("status", { name: "Circuit save state" })).toHaveText("Saved");
       return {
         sessionIds: driver.recordedSessions(),
         consoleLogs: driver.consoleLines,
-        actualOutcomeSummary: "Standalone Circuit Designer launched Assistant, sent proposal, and applied instance directly.",
+        actualOutcomeSummary: "The accepted proposal appeared in Circuit Designer and Save circuit committed it.",
       };
     } finally {
       await stack.stop();
@@ -492,7 +496,7 @@ export const INTEGRATION_CASE_HANDLERS: Record<string, CapabilityCaseHandler> = 
       );
       await driver.sendPrompt(assistantPage, circuitPairRequest);
       await driver.sendCircuitProposalToDesigner(assistantPage, circuitPage);
-      await driver.acceptStagedCircuitProposal(circuitPage);
+      await driver.waitForStagedCircuitProposal(circuitPage);
 
       await expect(circuitPage.locator(".notice")).toContainText("Proposal staged in a private draft");
       await expect(circuitPage.getByRole("button", { name: "Save to Spec", exact: true })).toBeEnabled();
@@ -536,7 +540,7 @@ export const INTEGRATION_CASE_HANDLERS: Record<string, CapabilityCaseHandler> = 
       );
       await driver.sendPrompt(assistantPage, circuitPairRequest);
       await driver.sendCircuitProposalToDesigner(assistantPage, circuitPage);
-      await driver.acceptStagedCircuitProposal(circuitPage);
+      await driver.waitForStagedCircuitProposal(circuitPage);
 
       await circuitPage.getByRole("menuitem", { name: "File", exact: true }).click();
       await circuitPage.getByRole("menuitem", { name: "Cancel changes", exact: true }).click();
@@ -548,12 +552,12 @@ export const INTEGRATION_CASE_HANDLERS: Record<string, CapabilityCaseHandler> = 
       const proposalsAfter = await jsonFetch(
         `${stack.urls.circuitUrl}/api/circuit-designer/v1/documents/${encodeURIComponent(documentId)}/proposals`,
       );
-      assert.ok((proposalsAfter.data.proposals ?? []).length >= 1, "Proposal must remain available to re-stage.");
+      assert.equal(proposalsAfter.data.proposals?.length, 0, "Cancel must reject the staged proposal.");
       return {
         sessionIds: driver.recordedSessions(),
         specPath,
         consoleLogs: driver.consoleLines,
-        actualOutcomeSummary: "Cancelled staged Circuit draft via File -> Cancel changes; Spec untouched and proposal preserved.",
+        actualOutcomeSummary: "Cancel changes rejected the staged Circuit proposal and left the Spec unchanged.",
       };
     } finally {
       await stack.stop();
@@ -586,7 +590,7 @@ export const INTEGRATION_CASE_HANDLERS: Record<string, CapabilityCaseHandler> = 
       );
       await driver.sendPrompt(assistantPage, circuitPairRequest);
       await driver.sendCircuitProposalToDesigner(assistantPage, circuitPage);
-      await driver.acceptStagedCircuitProposal(circuitPage);
+      await driver.waitForStagedCircuitProposal(circuitPage);
       await driver.saveCircuitToSpec(circuitPage);
 
       const afterSnap = await jsonFetch(
@@ -636,7 +640,7 @@ export const INTEGRATION_CASE_HANDLERS: Record<string, CapabilityCaseHandler> = 
       );
       await driver.sendPrompt(assistantPage, circuitPairRequest);
       await driver.sendCircuitProposalToDesigner(assistantPage, circuitPage);
-      await driver.acceptStagedCircuitProposal(circuitPage);
+      await driver.waitForStagedCircuitProposal(circuitPage);
 
       const bump = await jsonFetch(
         `${stack.urls.specUrl}/transactions?owner_document_key=${encodeURIComponent(seeded.owner_document_key)}`,

@@ -29,7 +29,7 @@ edges, with labels inside. Inputs default to the left, outputs to the right, and
 bidirectional ports to the bottom. Saved side and order choices are preserved.
 Component interface previews remain a single block.
 
-Select the visible **Begin editing** button, then **Add port** in the toolbar, frame header, or context menu.
+Select **Add port** in the toolbar, frame header, or context menu.
 Enter the name, direction, and wire width or range. **Panels → Ports** provides a readable alternative to small canvas terminals. Select a port to select and center its object. Use its Connect action to start a connection. This also works for
 independent circuit files. Port creation is one undoable change; Cancel does not
 create a port. The frame adjusts to the content without moving instances or
@@ -68,16 +68,20 @@ during manual edits and automatic arrangement.
 
 ## 3. Application Menubar
 
-The toolbar shows **Begin editing** and the common actions for a draft. **Save to Spec** appears next to **Cancel changes** in a linked draft. Independent Circuits use **Save circuit** to commit and download the file.
+Circuit Designer opens ready to edit when you have access. The first change starts a private draft. **Save to Spec** appears next to **Cancel changes** in a linked draft. Independent Circuits use **Save circuit** to commit and download the file.
 
 Select **Create Component** to define reusable hardware. Enter its name and any ports it needs. Set each port’s name, direction, and wire width or range. New port rows start at 1 bit. You can save the definition before placing its first Instance.
+
+Local Component definitions are editable by default. Use **Lock Component definition**
+in the Component catalog or interface preview to protect the definition. Save the
+draft to keep the lock. You can still place and wire Instances of a locked Component.
 
 Select **Place Instance** to use a definition from the current Spec or draft. Select a Component and use **Instance options** to set an optional Instance ID. To place the Instance at a specific point, right-click empty canvas and select **Place Instance here**.
 
 The menubar retains all operations on desktop and laptop browsers:
 
 - **File** for creating and opening Circuits, saving or canceling drafts, and downloading JSON, SVG, or PNG.
-- **Edit** for **Begin editing**, **Create circuit topology**, undo, redo, object deletion, and preferences.
+- **Edit** for **Add Circuit**, undo, redo, object deletion, and preferences.
 - **Components** for browsing the Component catalog, creating definitions, and reviewing proposals.
 - **Instances** for placing an Instance, opening its Component, and pinning or unpinning it.
 - **Selection** for selecting all, clearing the selection, and centering it.
@@ -89,8 +93,8 @@ The menubar retains all operations on desktop and laptop browsers:
 - **Help** for **Getting started** and **About**.
 
 For a Component opened from Spec Editor without an internal Design, select
-the visible **Create circuit topology** button. It acquires editing permission and prepares a private Design. The menu path **Edit → Begin editing → Edit → Create circuit topology** remains available. The interface preview stays read-only
-until creation succeeds. The new Design remains private until **Save to Spec**.
+**Add Circuit** to prepare a private Design. You can also select **Edit → Add Circuit**.
+Use **Add port** on the interface preview to change Component ports. The new Design remains private until **Save to Spec**.
 An empty first save is allowed. **Cancel changes** restores the interface preview.
 If implementation SV exists, choose **Retain SV**, **Remove SV**, or **Cancel saving**.
 **Retain SV** moves the former body into the **Reference SystemVerilog**
@@ -104,7 +108,7 @@ parent viewport and Instance selection. A Component with an FSM opens in the
 FSM editor.
 
 A Component with an implementation SystemVerilog section opens in the resizable
-right panel. Select **Begin editing** to edit its module body. The signature is
+right panel. Edit the module body when you have access. The signature is
 read-only. The saved body applies to every Instance of that Component. Select
 **Save to Spec** to save it or **Cancel changes** to discard the draft. Select
 **Verify** in the panel to run Verilator lint on the saved body. Select a
@@ -241,7 +245,7 @@ their existing save and shared-record behavior.
 ## Spec interfaces and access
 
 Spec Editor can create an empty internal Design directly from a Component.
-Open it here and select **Begin editing** before changing the circuit.
+Open it in Circuit Designer and make your changes.
 Top-level Designs have their own ports and parameters; internal Designs use their
 Component’s interface. Boundary changes save to the appropriate source through
 **Save to Spec**. Circuit saves preserve declared ranges and explicit instance
@@ -251,8 +255,7 @@ parameter mappings, including different effective widths on reused Components.
 any private draft and disables saves with the ended access. Use **Download Draft
 JSON** to keep the draft or **Discard preserved draft** to clear it. In an idle
 source-bound Circuit, the notice area offers **Acquire editing** when access is
-free or **Take over editing** when another context holds it. After taking over,
-select **Begin editing** to start a Circuit draft. **Release editing** releases
+free or **Take over editing** when another context holds it. **Release editing** releases
 the Circuit view's Spec participation when it is idle. See
 [Spec edit access](spec-editor.md#shared-hosting-and-edit-access).
 

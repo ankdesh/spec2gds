@@ -147,7 +147,7 @@ flowchart LR
 1. Create a Component in Spec Editor. Add its ports and parameters as needed.
 2. Select the Component’s **Options → Create internal Design…**. Confirm its name. The Design uses the Component’s interface; no top-level Design is needed.
 3. If an SV Section exists, choose **Retain SV** to keep reference text, **Remove SV** to delete it, or **Cancel**. Creation, assignment, and the SV choice save in one transaction. Cancel leaves the saved Spec unchanged.
-4. Select **Open in Circuit Designer**, then **Edit → Begin editing** before circuit changes. Use **Save to Spec** to commit the circuit draft.
+4. Select **Open in Circuit Designer** and make the circuit changes. Use **Save to Spec** to commit the circuit draft.
 
 Each internal Design appears as **Circuit topology** inside its Component, with the preview, Instances, connections, and topology actions. **Top-level Designs** lists standalone Designs. Set entry status on a standalone Design to use it as a build root.
 

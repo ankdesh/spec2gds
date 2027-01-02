@@ -54,6 +54,7 @@ export interface CircuitSourceBindingV1 {
   };
   editable_design_id?: string;
   has_sv?: boolean;
+  component_definition_locked?: boolean;
   pending_internal_design?: boolean;
   sv_choice_required?: boolean;
   base_source_revision_hash: string;
@@ -270,7 +271,7 @@ export function isCircuitSourceBindingV1(value: unknown): value is CircuitSource
     || !isStringArray(value.omitted_ports)
   ) return false;
   if (value.editable_design_id !== undefined && typeof value.editable_design_id !== "string") return false;
-  for (const field of ["pending_internal_design", "sv_choice_required"]) {
+  for (const field of ["pending_internal_design", "sv_choice_required", "component_definition_locked"]) {
     if (value[field] !== undefined && typeof value[field] !== "boolean") return false;
   }
   for (const field of ["source_name", "source_entity_name", "source_owner_document_key"]) {

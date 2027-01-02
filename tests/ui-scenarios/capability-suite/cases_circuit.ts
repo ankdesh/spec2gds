@@ -428,7 +428,7 @@ export const CIRCUIT_CASE_HANDLERS: Record<string, CapabilityCaseHandler> = {
       await driver.sendPrompt(assistantPage, ctx.testCase.prompt, { allowClarification: true });
       await driver.fillAndSubmitClarification(assistantPage, ["u_add_clar", "bus_clar"]);
       await driver.sendCircuitProposalToDesigner(assistantPage, circuitPage);
-      await driver.acceptStagedCircuitProposal(circuitPage);
+      await driver.waitForStagedCircuitProposal(circuitPage);
       await driver.saveCircuitToSpec(circuitPage);
       return {
         sessionIds: driver.recordedSessions(),

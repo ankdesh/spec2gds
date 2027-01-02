@@ -320,8 +320,11 @@ export interface CircuitDialogsProps {
   dialog?: CircuitDialogId;
   document?: CircuitDocument;
   sourceDescription: string;
+  onChangeComponentLock?: (id: string, locked: boolean) => void;
   onRenameComponent?: (id: string, name: string) => void;
+  canRenameComponent?: (id: string) => boolean;
   proposals: CircuitProposal[];
+  stagedProposalId?: string;
   terminals: Array<{ id: string; label?: string; width?: number | string; direction?: string }>;
   netName: string;
   existingNetId?: string;
@@ -503,11 +506,15 @@ export function CircuitDialogs(props: CircuitDialogsProps) {
             catalogAdapter={props.catalogAdapter}
             catalogUiUrl={props.catalogUiUrl}
           />
+          {!placing && selected.origin === "local" && props.onChangeComponentLock && <button type="button"
+            onClick={() => props.onChangeComponentLock?.(selected.id, selected.editable)}>
+            {selected.editable ? "Lock Component definition" : "Unlock Component definition"}
+          </button>}
           <details key={selected.id}>
             <summary>Technical details</summary>
             <p>{selected.parameters.length} parameters · {selected.origin}</p>
             <code>{selected.id}</code>
-            {!placing && selected.editable && props.onRenameComponent && <button type="button" onClick={() => {
+            {!placing && selected.editable && props.onRenameComponent && props.canRenameComponent?.(selected.id) && <button type="button" onClick={() => {
               const newName = window.prompt("Component name", selected.label);
               if (newName?.trim()) props.onRenameComponent?.(selected.id, newName);
             }}>Rename</button>}
@@ -544,7 +551,15 @@ export function CircuitDialogs(props: CircuitDialogsProps) {
     return <CircuitModal onClose={props.onClose} title="Review proposals">
       <div className="proposal-dialog">{props.proposals.map((proposal) => <article className="proposal-card" key={proposal.proposal_id}>
         <b>{proposal.title}</b><p>{proposal.summary}</p><small>{proposal.diff.added.length} added · {proposal.diff.changed.length} changed · {proposal.diff.removed.length} removed</small>
-        <div className="circuit-dialog__actions"><button onClick={() => props.onDecideProposal(proposal.proposal_id, "reject")} type="button">Reject</button><button className="primary" onClick={() => props.onDecideProposal(proposal.proposal_id, "accept")} type="button">Accept</button></div>
+        {proposal.proposal_id === props.stagedProposalId && <p role="status">In the current draft</p>}
+        {proposal.status === "stale" && <p role="status">The Circuit changed. Request an updated proposal.</p>}
+        <div className="circuit-dialog__actions">
+          <button onClick={() => props.onDecideProposal(proposal.proposal_id, "reject")} type="button">Reject</button>
+          {!props.stagedProposalId && proposal.status === "pending" &&
+            <button className="primary" onClick={() => props.onDecideProposal(proposal.proposal_id, "accept")} type="button">
+              {proposal.stage_on_delivery && proposal.batch ? "Stage proposal" : "Accept"}
+            </button>}
+        </div>
       </article>)}{!props.proposals.length && <p className="empty-copy">No proposals are waiting for review.</p>}</div>
     </CircuitModal>;
   }

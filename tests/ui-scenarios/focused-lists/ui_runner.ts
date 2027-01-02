@@ -247,27 +247,7 @@ class UiDriver {
     await sendBtn.click();
 
     await circuitPage.bringToFront();
-    await circuitPage.getByRole("menuitem", { name: "Components", exact: true }).click();
-    const reviewItem = circuitPage.getByRole("menuitem", { name: /^Review proposals(?: \d+)?$/ });
-    await reviewItem.waitFor({ state: "visible", timeout: 30_000 });
-    await reviewItem.click();
-
-    const acceptBtn = circuitPage.locator(".proposal-card").getByRole("button", { name: "Accept", exact: true }).first();
-    await acceptBtn.waitFor({ state: "visible", timeout: 30_000 });
-    await acceptBtn.click();
-    const notice = circuitPage.locator(".notice");
-    await expect.poll(async () => {
-      const message = (await notice.allTextContents()).join(" ");
-      return /Proposal staged in a private draft|before accepting a proposal|cannot be staged/i.test(message)
-        ? message : "";
-    }, { timeout: 10_000, message: "Circuit Accept: no draft stage or rejection reported" }).not.toBe("");
-    const stageMessage = (await notice.allTextContents()).join(" ");
-    assert.match(stageMessage, /Proposal staged in a private draft/, `Circuit Accept: ${stageMessage}`);
-
-    const closeBtn = circuitPage.getByRole("button", { name: "Close", exact: true });
-    if ((await closeBtn.count()) > 0 && (await closeBtn.first().isVisible())) {
-      await closeBtn.first().click();
-    }
+    await expect(circuitPage.locator(".notice")).toContainText("Proposal staged in a private draft", { timeout: 30_000 });
 
     const saveBtn = circuitPage.getByRole("button", { name: "Save to Spec", exact: true });
     await expect(saveBtn).toBeEnabled({ timeout: 30_000 });

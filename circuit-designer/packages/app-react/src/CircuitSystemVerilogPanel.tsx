@@ -115,7 +115,6 @@ export function CircuitSystemVerilogPanel({
   component,
   structTypes,
   onChange,
-  onBegin,
   onSave,
   matchesSaveShortcut,
   onCancel,
@@ -132,7 +131,6 @@ export function CircuitSystemVerilogPanel({
   component?: ComponentDefinition;
   structTypes?: CircuitDocument["struct_types"];
   onChange(content: string): void;
-  onBegin(): void;
   onSave(): void;
   matchesSaveShortcut?(event: KeyboardEvent): boolean;
   onCancel(): void;
@@ -154,6 +152,8 @@ export function CircuitSystemVerilogPanel({
   const isDirty = Boolean(
     state.edit && (state.pending || state.pendingReplaceExisting || state.content !== (state.target.section?.content ?? "")),
   );
+  const readyToEdit = state.target.can_edit && (state.edit || state.target.kind === "systemverilog")
+    && !state.blocked && !parentRefreshNeeded;
   const diagnostics = useMemo(() => toEditorDiagnostics(verifyResult), [verifyResult]);
   const errorCount = diagnostics.filter(item => item.blocking).length;
   const warningCount = diagnostics.filter(item => !item.blocking).length;
@@ -260,7 +260,7 @@ export function CircuitSystemVerilogPanel({
         <h2 id="circuit-sv-title" ref={heading} tabIndex={-1}>SystemVerilog · {state.target.component_name}</h2>
         <div className="circuit-sv-panel__badges">
           <span className={`sv-badge sv-badge--${state.edit ? "editing" : "neutral"}`}>
-            {state.edit ? "Editing" : "Read-only"}
+            {readyToEdit ? "Editable" : "Read-only"}
           </span>
           {isDirty && <span className="sv-badge sv-badge--warning">Unsaved changes</span>}
           {lintBadgeLabel && <span className={`sv-badge sv-badge--${lintBadgeTone}`}>{lintBadgeLabel}</span>}
@@ -285,7 +285,7 @@ export function CircuitSystemVerilogPanel({
         onChange={onChange}
         colorScheme={colorScheme}
         diagnostics={diagnostics}
-        readOnly={!state.edit || state.blocked || Boolean(state.pending)}
+        readOnly={!readyToEdit || busy || Boolean(state.pending)}
         onCursorChange={setCursor}
         focusLocation={focusLocation}
         matchesSaveShortcut={matchesSaveShortcut}
@@ -320,9 +320,6 @@ export function CircuitSystemVerilogPanel({
         <button type="button" className="primary" onClick={onSave} disabled={busy || state.blocked || !isDirty}>Save to Spec</button>
         <button type="button" onClick={onCancel} disabled={busy}>Cancel changes</button>
       </> : <>
-        {state.target.can_edit && <button type="button" className="primary" onClick={onBegin} disabled={busy || parentRefreshNeeded}>
-          {state.target.kind === "unimplemented" ? "Add SystemVerilog section" : state.target.kind === "systemverilog" ? "Begin editing" : "Replace with SystemVerilog section…"}
-        </button>}
         {onVerify && state.target.kind === "systemverilog" && <button type="button"
           onClick={() => void runVerify()}
           disabled={busy || verifyBusy || parentRefreshNeeded}
@@ -333,8 +330,8 @@ export function CircuitSystemVerilogPanel({
       </>}
       {state.edit && onVerify && state.target.kind === "systemverilog" && <button type="button"
         onClick={() => void runVerify()}
-        disabled={true}
-        title="Save to Spec before verifying">
+        disabled={isDirty || verifyBusy || busy}
+        title={isDirty ? "Save to Spec before verifying" : "Run Verilator lint"}>
         Verify
       </button>}
       {(parentRefreshNeeded || state.blocked) && <button type="button" onClick={onRefresh} disabled={busy}>Open latest source</button>}

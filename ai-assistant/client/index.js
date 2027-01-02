@@ -574,7 +574,8 @@ window.__ModuleLoader__.load({ id: "@spec2gds/harness-web", factory: (require) =
 
   function ReviewCard({ review: initial, initiallyExpanded = false, inDialog = false }) {
     const [expanded, setExpanded] = React.useState(initiallyExpanded);
-    const [sourceReadOnly, setSourceReadOnly] = React.useState(false);
+    const [sourceReadOnly, setSourceReadOnly] = React.useState(() =>
+      getBoundSourceEntry(initial.sessionId).state.source?.editAccess?.mode === "read_only");
     React.useEffect(() => { const listener = event => { if (event.detail.sessionId === initial.sessionId) setSourceReadOnly(event.detail.mode === "read_only"); }; window.addEventListener("spec2gds-edit-access", listener); return () => window.removeEventListener("spec2gds-edit-access", listener); }, [initial.sessionId]);
     const [review, setReview] = React.useState(initial);
     React.useEffect(() => { setReview(previous => previous.proposalId !== initial.proposalId || (initial.version || 0) >= (previous.version || 0) ? initial : previous); }, [initial]);
@@ -1058,7 +1059,7 @@ window.__ModuleLoader__.load({ id: "@spec2gds/harness-web", factory: (require) =
     const sourceLabel = source.sourceName || "Selected document";
     const mode = source.editAccess?.mode;
     const isSpec = source.domain === "spec";
-    const readOnly = isSpec && mode === "read_only";
+    const readOnly = mode === "read_only";
     const editable = isSpec && mode === "edit";
     const holder = source.editAccess?.holder || null;
     const holderText = formatHolderSummary(holder);
@@ -1085,13 +1086,13 @@ window.__ModuleLoader__.load({ id: "@spec2gds/harness-web", factory: (require) =
       disabled: state.busy,
       onClick: () => void releaseSpecEditing(sessionId),
     }, "Release editing") : null,
-    readOnly ? h("button", {
+    isSpec && readOnly ? h("button", {
       type: "button",
       className: "s2g-source-chip__action",
       disabled: state.busy,
       onClick: () => void resumeSpecEditing(sessionId),
     }, "Resume editing") : null,
-    readOnly && holder?.context_fence ? h("button", {
+    isSpec && readOnly && holder?.context_fence ? h("button", {
       type: "button",
       className: "s2g-source-chip__action s2g-source-chip__action--secondary",
       disabled: state.busy,

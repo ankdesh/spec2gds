@@ -401,6 +401,14 @@ class ArchiveSvToNarrative:
 
 
 @dataclass(frozen=True)
+class SetCircuitComponentLock:
+    """Set the explicit Circuit definition lock for one Spec Component."""
+
+    component: EntityRef
+    locked: bool
+
+
+@dataclass(frozen=True)
 class UpsertCircuitLayout:
     """Persist one source-semantic circuit layout annotation."""
 
@@ -467,6 +475,7 @@ EditOperation = typing.Union[
     DeleteSection,
     SetFsm,
     ArchiveSvToNarrative,
+    SetCircuitComponentLock,
     UpsertCircuitLayout,
     UpsertCircuitTiming,
 ]
@@ -840,6 +849,11 @@ def _apply_operation(package: SpecPackage, operation: EditOperation) -> EntityRe
         if definition is None or not definition.deletable:
             raise ValueError(f"Section type {operation.section_type} is not deletable.")
         delete_entity_section(package, operation.parent, operation.section_type, operation.section_id)
+    elif isinstance(operation, SetCircuitComponentLock):
+        from .circuit_component_locks import set_component_lock
+
+        _editable_component_root(package, operation.component)
+        set_component_lock(package, operation.component, operation.locked)
     elif isinstance(operation, UpsertCircuitLayout):
         upsert_design_layout(package, operation.layout)
     elif isinstance(operation, UpsertCircuitTiming):
@@ -924,10 +938,12 @@ def _delete_document(package: SpecPackage, ref: EntityRef) -> None:
     internal_designs: tuple[EntityRef, ...] = ()
     if ref.entity_kind == "component":
         from .channels import delete_component_channels
+        from .circuit_component_locks import set_component_lock
         from .fsm import write
 
         write(package, ref, None, {})
         delete_component_channels(package, ref)
+        set_component_lock(package, ref, False)
         # Deleting a Component removes its owned internal Design; external usages are checked afterward.
         internal_designs = tuple(
             assignment.internal_design

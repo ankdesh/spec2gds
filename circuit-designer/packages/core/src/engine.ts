@@ -170,6 +170,19 @@ function updateComponent(
 ): Diagnostic[] {
   const current = document.components.find((item) => item.id === component.id);
   if (!current) return [error("unknown_component", `Unknown component: ${component.id}`, operationId, component.id)];
+  if (current.editable !== component.editable) {
+    if (current.origin !== "local" || !equal({ ...current, editable: component.editable }, component)) {
+      return [error("component_lock_change", "Change the Component definition lock in a separate operation.", operationId, current.id)];
+    }
+    const sourceId = current.appearance.properties.source_component_id;
+    for (const definition of document.components) {
+      if (definition.id === current.id || (sourceId && definition.origin === "local"
+        && definition.appearance.properties.source_component_id === sourceId)) {
+        definition.editable = component.editable;
+      }
+    }
+    return [];
+  }
   if (!current.editable && !options.allowProviderComponentChanges) {
     return [error("component_read_only", `Component ${component.id} is read-only.`, operationId, component.id)];
   }

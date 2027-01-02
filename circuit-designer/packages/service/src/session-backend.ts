@@ -171,7 +171,7 @@ export class EphemeralCircuitSessionBackend implements CircuitDesignerBackend {
     return this.evaluate(record.snapshot.document, batch);
   }
 
-  async commit(documentId: string, batch: CircuitOperationBatch, leaseId?: string): Promise<CircuitChangeResult> {
+  async commit(documentId: string, batch: CircuitOperationBatch, leaseId?: string, proposalId?: string): Promise<CircuitChangeResult> {
     const record = this.record(documentId);
     const replay = record.requests.get(batch.request_id);
     if (replay) return clone(replay);
@@ -179,6 +179,12 @@ export class EphemeralCircuitSessionBackend implements CircuitDesignerBackend {
     const lease = this.activeLease(record);
     if (lease && lease.lease_id !== leaseId) return this.locked(record);
     if (leaseId && lease?.lease_id !== leaseId) return this.locked(record);
+    if (proposalId) {
+      const proposal = record.proposals.get(proposalId);
+      if (!leaseId || !proposal?.batch || proposal.base_revision !== batch.expected_revision) {
+        throw new CircuitBackendError("proposal_stale", "The staged proposal is missing or stale.");
+      }
+    }
     const result = this.evaluate(record.snapshot.document, batch);
     if (result.status !== "accepted" || !result.candidate) return result;
     this.advance(record, result.candidate);
@@ -188,6 +194,7 @@ export class EphemeralCircuitSessionBackend implements CircuitDesignerBackend {
       snapshot: clone(record.snapshot),
     };
     record.requests.set(batch.request_id, clone(committed));
+    if (proposalId) record.proposals.delete(proposalId);
     this.markProposalsStale(record);
     return committed;
   }
@@ -387,30 +394,35 @@ export class EphemeralCircuitSessionBackend implements CircuitDesignerBackend {
     decision: ProposalDecision,
   ): Promise<CircuitChangeResult | undefined> {
     const record = this.record(documentId);
+    if (decision === "reject") {
+      record.proposals.delete(proposalId);
+      return undefined;
+    }
     const proposal = record.proposals.get(proposalId);
     if (!proposal) throw new CircuitBackendError("not_found", `Unknown proposal: ${proposalId}`);
     if (proposal.base_revision !== record.snapshot.revision) {
       throw new CircuitBackendError("proposal_stale", "Proposal is stale.");
     }
+    if (proposal.stage_on_delivery && proposal.batch) {
+      throw new CircuitBackendError("validation_failed", "Stage the proposal in Circuit Designer and select Save circuit.");
+    }
     let result: CircuitChangeResult | undefined;
-    if (decision === "accept") {
-      if (proposal.batch) result = await this.commit(documentId, proposal.batch);
-      else if (proposal.construction) {
-        const compiled = compileConstruction(proposal.construction);
-        if (!compiled.document) result = this.rejected(compiled.diagnostics);
-        else if (proposal.construction.mode === "create") {
-          result = await this.create(compiled.document, `proposal:${proposal.proposal_id}`);
-        } else {
-          result = await this.replace(
-            documentId,
-            compiled.document,
-            proposal.base_revision,
-            `proposal:${proposal.proposal_id}`,
-          );
-        }
+    if (proposal.batch) result = await this.commit(documentId, proposal.batch);
+    else if (proposal.construction) {
+      const compiled = compileConstruction(proposal.construction);
+      if (!compiled.document) result = this.rejected(compiled.diagnostics);
+      else if (proposal.construction.mode === "create") {
+        result = await this.create(compiled.document, `proposal:${proposal.proposal_id}`);
+      } else {
+        result = await this.replace(
+          documentId,
+          compiled.document,
+          proposal.base_revision,
+          `proposal:${proposal.proposal_id}`,
+        );
       }
     }
-    if (decision === "reject" || result?.status === "accepted") {
+    if (result?.status === "accepted") {
       record.proposals.delete(proposalId);
     }
     return result;

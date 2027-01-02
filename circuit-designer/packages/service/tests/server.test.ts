@@ -373,6 +373,11 @@ describe("Circuit Designer REST service", () => {
     const provider = createServer((request, response) => {
       authorization = String(request.headers.authorization ?? "");
       providerCalls.push(request.url ?? "");
+      if (request.url === "/source/status") {
+        response.setHeader("Content-Type", "application/json");
+        response.end(JSON.stringify({ mode: "edit" }));
+        return;
+      }
       const chunks: Buffer[] = [];
       request.on("data", (chunk) => chunks.push(chunk));
       request.on("end", () => {
@@ -501,7 +506,7 @@ describe("Circuit Designer REST service", () => {
       expect(saved.accepted).toBe(true);
       expect(saved.snapshot.document.layout.instance_geometry.producer_0.x).toBe(40);
       expect(authorization).toBe("Bearer secret-token");
-      expect(providerCalls).toEqual(["/source/resolve", "/source/preview", "/source/commit", "/source/preview", "/source/commit"]);
+      expect(providerCalls).toEqual(["/source/status", "/source/resolve", "/source/status", "/source/preview", "/source/commit", "/source/preview", "/source/commit"]);
       expect((await (await fetch(`${documentBase}/proposals`)).json() as { proposals: unknown[] }).proposals).toHaveLength(0);
       expect((await (await fetch(`${documentBase}/lock`)).json() as { lease: unknown }).lease).toBeNull();
       expect((await (await fetch(`${documentBase}/source-binding`)).json() as { base_source_revision_hash: string }).base_source_revision_hash).toBe("sha256:next");
@@ -511,7 +516,7 @@ describe("Circuit Designer REST service", () => {
       });
       expect(replay.status).toBe(200);
       expect((await replay.json() as { accepted: boolean }).accepted).toBe(true);
-      expect(providerCalls).toEqual(["/source/resolve", "/source/preview", "/source/commit", "/source/preview", "/source/commit"]);
+      expect(providerCalls).toEqual(["/source/status", "/source/resolve", "/source/status", "/source/preview", "/source/commit", "/source/preview", "/source/commit"]);
     } finally {
       await new Promise<void>((resolve) => provider.close(() => resolve()));
     }
@@ -572,6 +577,11 @@ describe("Circuit Designer REST service", () => {
       providerCalls.push(`${req.method} ${url.pathname}${url.search}`);
       const chunks: Buffer[] = [];
       for await (const chunk of req) chunks.push(chunk as Buffer);
+      if (url.pathname === "/source/status") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ mode: "edit" }));
+        return;
+      }
       if (url.pathname === "/source/catalog/functional-components") {
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ total: 1, items: [{ id: "multiply", name: "Multiply", category: "arithmetic", summary: "Mul", contract_version: "1.0.0", implementation_count: 1 }] }));
@@ -689,6 +699,7 @@ describe("Circuit Designer REST service", () => {
       participants: [{ kind: "assistant", label: "AI Assistant · Add3", acquired_at: 1, last_seen_at: 1, expires_at: 2 }],
     };
     const calls: string[] = [];
+    let hasAccess = false;
     const provider = createServer(async (req, res) => {
       const chunks: Buffer[] = [];
       for await (const chunk of req) chunks.push(chunk as Buffer);
@@ -696,7 +707,7 @@ describe("Circuit Designer REST service", () => {
       calls.push(`${req.method} ${req.url}`);
       res.setHeader("Content-Type", "application/json");
       if (req.url === "/source/status") {
-        res.end(JSON.stringify({ mode: "read_only", holder }));
+        res.end(JSON.stringify({ mode: hasAccess ? "edit" : "read_only", holder }));
         return;
       }
       if (req.url === "/source/release") {
@@ -743,6 +754,9 @@ describe("Circuit Designer REST service", () => {
       expect(conflict.status).toBe(409);
       expect((await conflict.json() as { detail: { holder: { context_fence: string } } }).detail.holder.context_fence).toBe("fence-spec");
 
+      const blocked = await fetch(`${base}/lock`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ owner_id: "tab1" }) });
+      expect(blocked.status).toBe(423);
+      hasAccess = true;
       const leaseRes = await fetch(`${base}/lock`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ owner_id: "tab1" }) });
       const lease = await leaseRes.json() as { lease_id: string };
       expect((await fetch(`${base}/source/release`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })).status).toBe(423);
@@ -760,7 +774,7 @@ describe("Circuit Designer REST service", () => {
         binding: { writable: true },
         edit_access: { mode: "edit" },
       });
-      expect(calls).toEqual(["POST /source/status", "POST /source/takeover", "POST /source/release", "POST /source/takeover"]);
+      expect(calls).toEqual(["POST /source/status", "POST /source/takeover", "POST /source/status", "POST /source/status", "POST /source/release", "POST /source/takeover"]);
     } finally {
       await new Promise<void>((resolve) => provider.close(() => resolve()));
     }

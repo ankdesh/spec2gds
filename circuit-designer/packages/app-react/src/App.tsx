@@ -145,6 +145,11 @@ const isConflictError = (reason: unknown): boolean => Boolean(
 const isLeaseConflict = (reason: unknown): boolean => Boolean(reason && typeof reason === "object"
   && (("status" in reason && reason.status === 423) || ("code" in reason && reason.code === "lock_conflict")));
 
+function changesBoundaryDefinition(operation: CircuitOperation): boolean {
+  return operation.type === "add_boundary_terminal" || operation.type === "update_boundary_terminal"
+    || operation.type === "remove_boundary_terminal" || operation.type === "convert_boundary_port";
+}
+
 export interface CircuitDesignerAppProps {
   backend: CircuitDesignerBackend;
   events?: CircuitEventAdapter;
@@ -238,7 +243,7 @@ export function App({
   const [layout, setLayout] = useState<LayoutResult>();
   const [layoutProgress, setLayoutProgress] = useState("");
   const [selection, setSelection] = useState<CircuitCanvasSelection>([]);
-  const [message, setMessage] = useState("Ready. Unlock to make a private draft.");
+  const [message, setMessage] = useState("Opening Circuit…");
   const [saveError, setSaveError] = useState("");
   useEffect(() => {
     setSaveError(""); setSaved(false); setActivePanel("inspector"); setFsmSelection(undefined); setFsmIssues([]);
@@ -259,8 +264,9 @@ export function App({
   const [sliceWidth, setSliceWidth] = useState(0);
   const [proposals, setProposals] = useState<CircuitProposal[]>([]);
   const [stagedProposalId, setStagedProposalId] = useState<string>();
-  const automaticallyStaged = useRef(new Set<string>());
-  const [sourceDescription, setSourceDescription] = useState("Empty local circuit. Add definitions and instances after unlocking.");
+  const independentSaveRef = useRef<{ version: number; batch: ReturnType<CircuitDraft["toBatch"]> }>();
+  const proposalStageAttempt = useRef<string>();
+  const [sourceDescription, setSourceDescription] = useState("Empty Circuit. Add a Component or a port to start.");
   const [openingFile, setOpeningFile] = useState(false);
   const [contextRequest, setContextRequest] = useState<(CircuitCanvasContextMenuRequest & { selection: CircuitCanvasSelection })>();
   const [instancePlacementPoint, setInstancePlacementPoint] = useState<{ x: number; y: number }>();
@@ -294,6 +300,8 @@ export function App({
   const currentDocumentIdRef = useRef(snapshot?.document.document_id);
   currentDocumentIdRef.current = snapshot?.document.document_id;
   const acquiringRef = useRef(false);
+  const acquiringDraftRef = useRef<CircuitDraft>();
+  const saveAfterAcquireRef = useRef<CircuitDraft>();
 
   const actionBindings = preferences.action_bindings;
   const inspectorOpen = preferences.ui.inspector_open;
@@ -488,12 +496,14 @@ export function App({
   };
   const editingFsm = Boolean(document?.fsm || snapshot?.document.fsm ||
     draftRef.current?.operations.some(item => item.type === "set_fsm"));
-  const canEditFsm = Boolean(lease && !sourceBusy && !sourceSaveRef.current &&
+  const canStartDraft = Boolean(snapshot && !leaseLost && !sourceBusy && !editingBusy && !recovering
+    && !sourceAccessBusy && !parentRefreshNeeded && !sourceConflict && (!remoteLease || remoteLease.lease_id === lease?.lease_id));
+  const canEditFsm = Boolean(canStartDraft && !sourceSaveRef.current &&
     sourceBinding?.capabilities.some(item => item === "fsm" || item === "create-fsm"));
   const mayCreateFsm = Boolean(sourceBinding?.capabilities.includes("create-fsm") &&
     document?.fsm_interface);
   const fsmPorts = [...(document?.fsm_interface?.ports ?? []), ...(document?.fsm?.new_ports ?? [])];
-  const canAddFsmPort = canEditFsm && Boolean(document?.fsm);
+  const canAddFsmPort = canEditFsm && Boolean(document?.fsm && document.components[0]?.editable);
   const authoredInterfacePorts = (sourceBinding?.metadata as {
     component_interface_ports?: Array<{
       name: string;
@@ -503,16 +513,17 @@ export function App({
       structured_conversion_restriction?: string;
     }>;
   } | undefined)?.component_interface_ports ?? [];
-  const canEditInterface = Boolean(lease && sourceBinding?.interfacePreview && sourceBinding.capabilities.includes("component-interface") && !sourceBusy && !sourceSaveRef.current);
+  const canChangeInterface = Boolean(canStartDraft && sourceBinding?.interfacePreview && sourceBinding.capabilities.includes("component-interface") && !sourceBusy && !sourceSaveRef.current);
   const [interfacePortEdit, setInterfacePortEdit] = useState<{ terminal?: TerminalDefinition }>();
   const interfaceComponent = !editingFsm && sourceBinding?.interfacePreview ? document?.components[0] : undefined;
+  const canEditInterface = canChangeInterface && Boolean(interfaceComponent?.editable);
   const portRestriction = (terminal: TerminalDefinition) =>
     authoredInterfacePorts.find(port => port.name === terminal.label)?.restriction;
   const previewPort = (key: string | undefined) => {
     const terminalId = key?.split(":")[1];
     return interfaceComponent?.terminals.find(port => port.id === terminalId && !port.member_of);
   };
-  const canEditCircuit = Boolean(!editingFsm && lease && (!sourceBinding || sourceBinding.writable) && !sourceBusy && !sourceSaveRef.current);
+  const canEditCircuit = Boolean(!editingFsm && canStartDraft && (!sourceBinding || sourceBinding.writable) && !sourceSaveRef.current);
   const canImportCatalog = Boolean(source?.catalog && sourceBinding?.capabilities.includes("catalog-import"));
   const catalogImportBlockedReason = !canImportCatalog
     ? undefined
@@ -521,10 +532,11 @@ export function App({
       : (draftRef.current?.dirty || sourceSaveRef.current || sourceConflict || leaseLost)
         ? "Save to Spec or Cancel your unsaved draft before importing from Spec Catalog."
         : undefined;
-  const boundaryPortsAvailable = !sourceBinding || sourceBinding.capabilities.includes("boundary-ports");
+  const componentDefinitionLocked = (sourceBinding?.metadata as { component_definition_locked?: boolean } | undefined)
+    ?.component_definition_locked === true;
+  const boundaryPortsAvailable = !sourceBinding || (sourceBinding.capabilities.includes("boundary-ports") && !componentDefinitionLocked);
   const canAddBoundaryPort = canEditCircuit && boundaryPortsAvailable;
-  const addPortDisabledReason = !lease ? "Select Begin editing first."
-    : !canEditCircuit ? sourceBinding?.message ?? "Wait for the current action or request edit access."
+  const addPortDisabledReason = !canEditCircuit ? sourceBinding?.message ?? "Wait for the current action or request edit access."
       : !boundaryPortsAvailable ? "Boundary ports cannot be edited in this view." : undefined;
   const containerPresentation = sourceBinding?.interfacePreview ? false as const : {
     label: sourceBinding?.enclosingComponentName ?? document?.design.label ?? "Design",
@@ -588,10 +600,21 @@ export function App({
     void (async () => {
       try {
         if (linkedDocumentId) {
-          const [next, binding] = await Promise.all([
+          let [next, binding] = await Promise.all([
             backend.get(linkedDocumentId),
             source?.load(linkedDocumentId),
           ]);
+          // A bookmarked Circuit can outlive the saved Spec revision it first projected.
+          // Leave another tab's draft alone when its Circuit lease is active.
+          const canRefreshSource = Boolean((binding?.metadata as { source_owner_document_key?: string } | undefined)
+            ?.source_owner_document_key && !binding?.pendingInternalDesign);
+          if (canRefreshSource && source) {
+            const refreshed = await source.reload(linkedDocumentId).catch(() => undefined);
+            if (refreshed?.accepted && refreshed.snapshot && refreshed.state) {
+              next = refreshed.snapshot;
+              binding = refreshed.state;
+            }
+          }
           if (!active) return;
           setSnapshot(next);
           setDocument(next.document);
@@ -605,7 +628,7 @@ export function App({
             ? "Select Add Circuit, Add FSM, or Add SV to start." : undefined;
           setSourceDescription(previewHint ?? (binding?.writable
             ? binding.message ?? `Bound to ${binding.label}. Save commits topology and layout back to its authoritative source.`
-            : binding?.message ?? (binding ? `Read-only projection managed by ${binding.label}.` : "Independent circuit document. Begin editing to change its topology and ports.")));
+            : binding?.message ?? (binding ? `Read-only projection managed by ${binding.label}.` : "Independent Circuit. Save circuit commits your changes.")));
           setMessage(previewHint ?? (binding?.writable
             ? `Opened ${next.document.label} for source editing.`
             : binding?.message ?? `Opened ${next.document.label}.`));
@@ -633,7 +656,7 @@ export function App({
         setSelection([]);
         setLease(undefined);
         setStagedProposalId(undefined);
-        setSourceDescription("Empty local circuit. Add definitions and instances after unlocking.");
+        setSourceDescription("Empty Circuit. Add a Component or a port to start.");
         setMessage(joined
           ? `Joined ${next.document.label}.`
           : `Opened ${next.document.label}.`);
@@ -667,6 +690,7 @@ export function App({
     setLease(undefined);
     setStagedProposalId(undefined);
     setSourceBinding(undefined);
+    setSourceEditAccess(undefined);
     setSourceConflict(false);
     setLinkedDocumentId(undefined);
     onLaunchChange?.({ kind: "new" });
@@ -755,7 +779,10 @@ export function App({
 
   useEffect(() => {
     if (!snapshot || !backend) return;
-    void backend.listProposals(snapshot.document.document_id).then(setProposals);
+    const documentId = snapshot.document.document_id;
+    void backend.listProposals(documentId).then(items => {
+      if (currentDocumentIdRef.current === documentId) setProposals(items);
+    }).catch(() => undefined);
   }, [backend, snapshot]);
 
   useEffect(() => {
@@ -767,7 +794,9 @@ export function App({
         return;
       }
       if (event.kind === "proposal.changed") {
-        void backend.listProposals(documentId).then(setProposals).catch(() => undefined);
+        void backend.listProposals(documentId).then(items => {
+          if (currentDocumentIdRef.current === documentId) setProposals(items);
+        }).catch(() => undefined);
         return;
       }
       if (event.kind !== "document.changed" || draftRef.current) return;
@@ -860,13 +889,20 @@ export function App({
     return !applyDraftOperations(operations, success);
   }
 
-  function applyDraftOperations(operations: CircuitOperation[], success: string): string | undefined {
-    const draft = draftRef.current;
-    if (!draft || !(operations.every(item => item.type === "set_fsm") ? canEditFsm : canEditCircuit || (canEditInterface && operations.every(item => item.type === "update_component" && item.component.id === document?.components[0]?.id))) || savingRef.current) {
-      const detail = sourceBinding && !sourceBinding.writable ? "Select Edit → Add Circuit before changing this Component." : "Begin editing before changing this circuit.";
+  function applyDraftOperations(operations: CircuitOperation[], success: string, afterApply?: () => void): string | undefined {
+    const baseline = currentSnapshotRef.current;
+    if (!baseline || !(operations.every(item => item.type === "set_fsm") ? canEditFsm : canEditCircuit || (canChangeInterface && operations.every(item => item.type === "update_component" && item.component.id === document?.components[0]?.id))) || savingRef.current) {
+      const detail = sourceBinding?.message ?? "Circuit changes are unavailable. Check the current edit access.";
       setMessage(detail);
       return detail;
     }
+    if (componentDefinitionLocked && operations.some(changesBoundaryDefinition)) {
+      const detail = "Unlock the Component definition before changing its boundary ports.";
+      setMessage(detail);
+      return detail;
+    }
+    const active = draftRef.current;
+    const draft = active ?? new CircuitDraft(baseline.document, baseline.revision);
     const diagnostics = draft.applyBatch(operations);
     const errors = diagnostics.filter((item) => item.severity === "error");
     if (errors.length) {
@@ -874,9 +910,14 @@ export function App({
       setMessage(detail);
       return detail;
     }
+    if (!active) {
+      void startDraft(baseline, draft, success).then(opened => { if (opened) afterApply?.(); });
+      return undefined;
+    }
     setDocument(draft.document);
     draftChangeRef.current += 1;
     setMessage(success);
+    afterApply?.();
     return undefined;
   }
 
@@ -910,7 +951,7 @@ export function App({
   }
 
   function changeFsm(edit: (value: FsmDraftValue) => void): boolean {
-    const value = draftRef.current?.document.fsm;
+    const value = (draftRef.current?.document ?? document)?.fsm;
     if (!value || !canEditFsm) return false;
     const next = structuredClone(value);
     next.points = placeFsmStates(next.graph, next.points);
@@ -919,7 +960,7 @@ export function App({
   }
 
   async function createFsm(): Promise<void> {
-    if (!draftRef.current) await unlock();
+    if (!draftRef.current) await startDraft();
     const draft = draftRef.current;
     if (!draft?.document.fsm_interface || draft.document.fsm) return;
     const issues = draft.apply({ operation_id: operationId("fsm"), type: "set_fsm", value: {
@@ -1025,51 +1066,60 @@ export function App({
     }
   }
 
-  async function unlock(snapshot = currentSnapshotRef.current, initialOperation?: CircuitOperation): Promise<void> {
-    if (!snapshot || !backend || lease || acquiringRef.current) return;
-    if (draftRef.current || recovering) { setMessage("Download or discard the preserved draft before starting another draft."); return; }
+  async function startDraft(
+    base = currentSnapshotRef.current,
+    candidate?: CircuitDraft,
+    success?: string,
+  ): Promise<CircuitDraft | undefined> {
+    if (!base || acquiringRef.current || recovering || leaseLost) return undefined;
+    if (currentLeaseRef.current) return candidate ? undefined : draftRef.current;
+    if (draftRef.current) return undefined;
+    const documentId = base.document.document_id;
+    const bindingId = sourceBindingRef.current?.id;
     acquiringRef.current = true;
+    acquiringDraftRef.current = candidate;
     setEditingBusy(true);
     setSaved(false);
-    setNavigationAlert("");
+    let acquired: EditLease | undefined;
     try {
-      const nextLease = await backend.acquireLease(snapshot.document.document_id, clientId);
-      const latest = await backend.get(snapshot.document.document_id);
-      if (currentDocumentIdRef.current !== latest.document.document_id) {
-        await backend.releaseLease(latest.document.document_id, nextLease.lease_id);
-        return;
+      if (bindingId && source?.checkAccess && !await source.checkAccess(documentId)) {
+        throw new Error("Spec edit access is required.");
       }
-      currentSnapshotRef.current = latest;
-      setSnapshot(latest);
-      draftRef.current = new CircuitDraft(latest.document, latest.revision);
-      setLease(nextLease);
-      currentLeaseRef.current = nextLease;
-      setRemoteLease(nextLease);
+      acquired = await backend.acquireLease(documentId, clientId);
+      const latest = await backend.get(documentId);
+      if (currentDocumentIdRef.current !== documentId || sourceBindingRef.current?.id !== bindingId) return undefined;
+      if (latest.revision !== base.revision || currentSnapshotRef.current?.revision !== base.revision) {
+        currentSnapshotRef.current = latest;
+        setSnapshot(latest);
+        setDocument(latest.document);
+        setMessage("The Circuit changed. Review the latest changes and try again.");
+        return undefined;
+      }
+      const draft = candidate ?? new CircuitDraft(latest.document, latest.revision);
+      draftRef.current = draft;
+      currentLeaseRef.current = acquired;
+      setLease(acquired);
+      setRemoteLease(acquired);
+      acquired = undefined;
       setLeaseLost(false);
-      if (initialOperation) {
-        if (latest.revision !== snapshot.revision) {
-          setDocument(draftRef.current.document);
-          setMessage("The Circuit changed. Review the latest Instance before deleting it.");
-          return;
-        }
-        const errors = draftRef.current.applyBatch([initialOperation]).filter(item => item.severity === "error");
-        setDocument(draftRef.current.document);
-        if (errors.length) setMessage(errors.map(item => item.message).join(" · "));
-        else {
-          draftChangeRef.current += 1;
-          setSelection([]);
-          setMessage("Deleted Instance.");
-        }
-        return;
+      setDocument(draft.document);
+      if (success) {
+        draftChangeRef.current += 1;
+        setMessage(success);
       }
-      setDocument(draftRef.current.document);
-      setMessage(sourceBinding?.capabilities.includes("create-fsm") ? "Select Add Circuit, Add FSM, or Add SV to start."
-        : sourceBinding?.capabilities.includes("create-internal-design") ? "Select Add Circuit or Add SV to start."
-          : "Private draft opened. Save commits atomically; Cancel discards it.");
+      return draft;
     } catch (reason) {
-      setMessage(reason instanceof Error ? reason.message : String(reason));
-      await inspectLease(snapshot.document.document_id).catch(() => undefined);
-    } finally { acquiringRef.current = false; setEditingBusy(false); }
+      if (currentDocumentIdRef.current === documentId) {
+        setMessage(reason instanceof Error ? reason.message : String(reason));
+        await inspectLease(documentId).catch(() => undefined);
+      }
+      return undefined;
+    } finally {
+      if (acquired) await backend.releaseLease(documentId, acquired.lease_id).catch(() => undefined);
+      acquiringDraftRef.current = undefined;
+      acquiringRef.current = false;
+      setEditingBusy(false);
+    }
   }
 
   function confirmTakeover(): void {
@@ -1116,7 +1166,7 @@ export function App({
 
   async function createInternalDesign(acquire = false, target = snapshot, binding = sourceBinding): Promise<void> {
     if (!target || !source?.prepareInternalDesign || !binding?.capabilities.includes("create-internal-design") || sourceBusy || transitioningRef.current || acquiringRef.current) return;
-    if (acquire && !currentLeaseRef.current) await unlock(target);
+    if (acquire && !currentLeaseRef.current) await startDraft(target);
     const activeLease = currentLeaseRef.current;
     const activeSnapshot = currentSnapshotRef.current;
     if (!activeLease || !activeSnapshot || activeSnapshot.document.document_id !== target.document.document_id) return;
@@ -1191,6 +1241,7 @@ export function App({
     retrySave: () => Promise<void>,
   ): Promise<CircuitSnapshot | undefined> {
     const draft = draftRef.current;
+    const proposalId = draft?.proposalId;
     const saveLeaseId = lease?.lease_id ?? sourceSaveRef.current?.leaseId;
     if (!snapshot || !backend || !saveLeaseId || !draft) return;
     if (!draft.dirty && !sourceBinding?.pendingInternalDesign) {
@@ -1198,7 +1249,7 @@ export function App({
       return undefined;
     }
     if (sourceBinding) {
-      if (!editingFsm && !sourceBinding.writable && !canEditInterface) return;
+      if (!editingFsm && !sourceBinding.writable && !canChangeInterface) return;
       // Retry the reviewed batch even if the canvas has since recalculated its layout.
       const retry = sourceSaveRef.current?.version === draftChangeRef.current ? sourceSaveRef.current : undefined;
       if (!retry && !editingFsm && !sourceBinding.interfacePreview && (!layout || layoutGraphRef.current !== graph)) {
@@ -1252,7 +1303,7 @@ export function App({
           snapshot.document.document_id,
           pendingSave.batch,
           pendingSave.leaseId,
-          stagedProposalId,
+          proposalId,
           pendingSave.disposition,
           pendingSave.sharedInterfaceApproval,
         );
@@ -1303,23 +1354,30 @@ export function App({
       setLeaseLost(false);
       setRemoteLease(null);
       setStagedProposalId(undefined);
+      if (proposalId) setProposals(current => current.filter(item => item.proposal_id !== proposalId));
       setSnapshot(result.snapshot);
       setDocument(result.snapshot.document);
       setSelection([]);
       setSourceBinding(result.state ?? { ...sourceBinding, revision: result.revision });
       setSourceConflict(false);
       setSaved(true);
-      setMessage("Changes saved to the source. Edit mode closed.");
+      setMessage("Changes saved to the source.");
       const savedDocumentId = result.snapshot.document.document_id;
       void backend.listProposals(snapshot.document.document_id).then(proposals => {
         if (currentDocumentIdRef.current === savedDocumentId) setProposals(proposals);
       }).catch(() => undefined);
       return result.snapshot;
     }
+    const saveVersion = draftChangeRef.current;
+    const independentSave = independentSaveRef.current?.version === saveVersion
+      ? independentSaveRef.current
+      : { version: saveVersion, batch: draft.toBatch(operationId("draft_save")) };
+    independentSaveRef.current = independentSave;
     const result = await backend.commit(
       snapshot.document.document_id,
-      draft.toBatch(operationId("draft_save")),
+      independentSave.batch,
       saveLeaseId,
+      draft.proposalId,
     );
     if (result.status !== "accepted" || !result.snapshot) {
       setSaveError(result.diagnostics.map((item) => item.message).join(" · ") || "The Circuit service rejected the save.");
@@ -1329,6 +1387,9 @@ export function App({
     try { await backend.releaseLease(snapshot.document.document_id, saveLeaseId); }
     catch (reason) { if (!isLeaseConflict(reason)) throw reason; }
     currentSnapshotRef.current = result.snapshot;
+    independentSaveRef.current = undefined;
+    setStagedProposalId(undefined);
+    if (proposalId) setProposals(current => current.filter(item => item.proposal_id !== proposalId));
     draftRef.current = undefined;
     setLease(undefined);
     currentLeaseRef.current = undefined;
@@ -1376,8 +1437,31 @@ export function App({
     } finally { transitioningRef.current = false; setSourceBusy(false); }
   }
 
+  async function cancelDraft(): Promise<void> {
+    if (transitioningRef.current || savingRef.current || acquiringRef.current) return;
+    transitioningRef.current = true;
+    setSourceBusy(true);
+    try {
+      await cancel(true);
+    } finally {
+      transitioningRef.current = false;
+      setSourceBusy(false);
+    }
+  }
+
   async function cancel(requireLeaseRelease = false): Promise<void> {
     if (!snapshot || !backend) return;
+    if (stagedProposalId) {
+      try {
+        await backend.decideProposal(snapshot.document.document_id, stagedProposalId, "reject");
+        setProposals(current => current.filter(item => item.proposal_id !== stagedProposalId));
+      } catch (reason) {
+        setMessage(`Could not confirm proposal rejection. Your draft is preserved. ${String(reason)}`);
+        if (requireLeaseRelease) throw reason;
+        return;
+      }
+    }
+    independentSaveRef.current = undefined;
     let releaseWarning = "";
     let restored: CircuitSnapshot | undefined;
     let releaseLease = lease ?? currentLeaseRef.current;
@@ -1494,8 +1578,18 @@ export function App({
     setMessage(direction === "undo" ? "Draft change undone." : "Draft change redone.");
   }
 
+  function setComponentDefinitionLocked(id: string, locked: boolean): void {
+    const component = document?.components.find(item => item.id === id);
+    if (!component || component.origin !== "local") return;
+    mutate({
+      operation_id: operationId("component_definition_lock"),
+      type: "update_component",
+      component: { ...component, editable: !locked },
+    }, locked ? "Component definition locked." : "Component definition unlocked.");
+  }
+
   function addLocalComponent(rawName: string, ports: PortFields[]): string | undefined {
-    if (!document || !canEditCircuit) return "Begin editing before adding a Component.";
+    if (!document || !canEditCircuit) return "Component creation is unavailable in this view.";
     let componentName: string;
     try { componentName = cleanHumanName(rawName); }
     catch (error) { return error instanceof Error ? error.message : String(error); }
@@ -1530,15 +1624,14 @@ export function App({
     };
     const instanceId = uniqueSlug(componentName, document.design.instances.flatMap(item => [item.id, item.label]));
     const geometry = computeNewInstanceGeometry(document, layout, instancePlacementPoint, preferences.layout.incremental_placement);
-    const error = applyDraftOperations(
+    return applyDraftOperations(
       buildCreateAndPlaceOperations({ component, instanceId, geometry, operationId }),
       `Added Component ${componentName} and placed a new Instance.`,
+      () => {
+        setSelection([{ kind: "node", id: instanceId }]);
+        maybeScheduleDynamicAutoLayout("Added Instance");
+      },
     );
-    if (!error) {
-      setSelection([{ kind: "node", id: instanceId }]);
-      maybeScheduleDynamicAutoLayout("Added Instance");
-    }
-    return error;
   }
 
   function placeInstance(componentId: string, requestedName?: string): boolean {
@@ -1575,12 +1668,10 @@ export function App({
         geometry: computeNewInstanceGeometry(document, layout, undefined, preferences.layout.incremental_placement),
       });
     }
-    if (mutateBatch(operations, `Placed ${component.label} as ${instanceId}.`)) {
+    return !applyDraftOperations(operations, `Placed ${component.label} as ${instanceId}.`, () => {
       setSelection([{ kind: "node", id: instanceId }]);
       maybeScheduleDynamicAutoLayout("Placed Instance");
-      return true;
-    }
-    return false;
+    });
   }
 
   function addBoundaryPort(name: string, direction: "input" | "output" | "inout", rawWidth: string,
@@ -1603,7 +1694,7 @@ export function App({
   }
 
   function addFsmPort(name: string, direction: "input" | "output" | "inout", rawWidth: string): string | undefined {
-    if (!canAddFsmPort) return "Begin editing before adding a port.";
+    if (!canAddFsmPort) return "Port creation is unavailable in this view.";
     const id = name.trim();
     if (!/^[A-Za-z_][A-Za-z0-9_.-]*$/.test(id)) return "Enter a valid port ID.";
     if (fsmPorts.some(port => port.id === id)) return "A port with this ID already exists.";
@@ -1917,16 +2008,14 @@ export function App({
       window.clearTimeout(dynamicLayoutTimerRef.current);
       dynamicLayoutTimerRef.current = undefined;
     }
-    const draft = draftRef.current;
-    const targetDocument = draft?.document ?? document;
-    if (!targetDocument || !draft || !lease) {
-      setMessage("Unlock before applying automatic layout.");
-      return;
-    }
+    const draft = draftRef.current ?? await startDraft();
+    const targetDocument = draft?.document;
+    const activeLease = currentLeaseRef.current;
+    if (!targetDocument || !draft || !activeLease) return;
     const layoutPrefs = preferencesRef.current.layout;
     const requestId = ++arrangeRequestRef.current;
     const changeBefore = draftChangeRef.current;
-    const leaseId = lease.lease_id;
+    const leaseId = activeLease.lease_id;
     activeLayoutTaskRef.current?.cancel();
     setLayoutProgress("Starting layout…");
     try {
@@ -2066,6 +2155,8 @@ export function App({
         return;
       }
       draftRef.current = undefined;
+      setSourceBinding(undefined);
+      setSourceEditAccess(undefined);
       setSnapshot(next);
       setDocument(next.document);
       setLease(undefined);
@@ -2120,7 +2211,9 @@ export function App({
     currentDocumentIdRef.current = accepted?.document.document_id;
     setDocument(next);
     setSnapshot(accepted);
+    sourceBindingRef.current = binding;
     setSourceBinding(binding);
+    setSourceEditAccess(undefined);
     setParentRefreshNeeded(false);
     setLayout(undefined);
     setSelection([]);
@@ -2457,7 +2550,7 @@ export function App({
             setSystemVerilog({ instanceId, target: implementation, content: implementation.section.content });
             return;
           }
-          if (implementation.kind === "unimplemented" && implementation.can_edit) {
+          if (implementation.can_edit) {
             setImplementationChoice({ instanceId, target: implementation });
             return;
           }
@@ -2578,105 +2671,125 @@ export function App({
     setReturnConfirm({ canSave: decision.canSave });
   }
 
-  function canStageSourceProposal(proposal: CircuitProposal): boolean {
-    return Boolean(sourceBinding?.writable || (
-      interfaceComponent && sourceBinding?.capabilities.includes("component-interface")
-      && proposal.batch?.operations.every(operation =>
-        operation.type === "update_component" && operation.component.id === interfaceComponent.id)
-    ));
+  function canStageProposal(proposal: CircuitProposal): boolean {
+    if (!sourceBinding) return canEditCircuit;
+    if (componentDefinitionLocked && proposal.batch?.operations.some(changesBoundaryDefinition)) return false;
+    if (proposal.batch?.operations.every(operation => operation.type === "set_fsm")) return canEditFsm;
+    return canEditCircuit || Boolean(canChangeInterface && interfaceComponent &&
+      proposal.batch?.operations.every(operation =>
+        operation.type === "update_component" && operation.component.id === interfaceComponent.id));
   }
 
   useEffect(() => {
-    if (!snapshot || !sourceBinding) return;
-    const proposal = proposals.find(item => item.document_id === snapshot.document.document_id
-      && item.stage_on_delivery && !automaticallyStaged.current.has(item.proposal_id));
-    if (!proposal || stagedProposalId) return;
-    if (proposal.status === "stale" || proposal.base_revision !== snapshot.revision) {
-      setMessage("The approved proposal is based on an older Circuit revision. Request an updated proposal.");
+    if (!snapshot || stagedProposalId) return;
+    const documentId = snapshot.document.document_id;
+    const delivered = proposals.filter(item => item.document_id === documentId && item.stage_on_delivery && item.batch);
+    const proposal = delivered.find(item => item.status === "pending" && item.base_revision === snapshot.revision);
+    if (!proposal) {
+      if (delivered.some(item => item.status === "stale")) {
+        setMessage("The approved proposal is based on an older Circuit revision. Request an updated proposal.");
+      }
       return;
     }
-    if (!canStageSourceProposal(proposal) || sourceBusy || systemVerilog || leaseLost
-      || (remoteLease && remoteLease.lease_id !== lease?.lease_id)
-      || (draftRef.current && (!lease || draftRef.current.dirty || draftRef.current.canRedo))) {
+    if (acquiringRef.current || editingBusy || transitioningRef.current || sourceBusy) return;
+    if (!canStageProposal(proposal) || systemVerilog || draftRef.current?.dirty || draftRef.current?.canRedo) {
+      proposalStageAttempt.current = undefined;
       setMessage("The approved proposal is waiting for edit access and a clear draft.");
       return;
     }
-    if (acquiringRef.current || editingBusy || transitioningRef.current) return;
+    const attempt = JSON.stringify([
+      documentId, snapshot.revision, proposal.proposal_id, sourceBinding?.id, sourceEditAccess?.mode,
+      remoteLease?.lease_id, lease?.lease_id, draftChangeRef.current,
+    ]);
+    if (proposalStageAttempt.current === attempt) return;
+    proposalStageAttempt.current = attempt;
     void decideProposal(proposal.proposal_id, "accept");
-  }, [snapshot, document, sourceBinding, sourceBusy, editingBusy, systemVerilog, leaseLost, lease, remoteLease, proposals, stagedProposalId]);
+  }, [snapshot, document, sourceBinding, sourceBusy, editingBusy, systemVerilog, canStartDraft,
+    sourceEditAccess?.mode, lease, remoteLease, proposals, stagedProposalId]);
 
-  async function decideProposal(proposalId: string, decision: "accept" | "reject"): Promise<void> {
-    if (!document || !backend || !snapshot) return;
-    // Source-bound Accept stages a leased private draft. Only Save to Spec
-    // runs owner preview/commit; accepting a proposal is not a durable source save.
-    if (decision === "accept" && sourceBinding) {
-      if (acquiringRef.current) return;
-      const proposal = proposals.find(item => item.proposal_id === proposalId);
+  async function decideProposal(proposalId: string, decision: "accept" | "reject"): Promise<boolean> {
+    if (!document || !snapshot) return false;
+    const proposal = proposals.find(item => item.proposal_id === proposalId);
+    if (decision === "accept" && (sourceBinding || (proposal?.stage_on_delivery && proposal.batch))) {
+      if (acquiringRef.current || stagedProposalId) return false;
       const existingDraft = draftRef.current;
       const existingLease = currentLeaseRef.current;
       if (sourceBusy || systemVerilog || leaseLost || (existingDraft
         && (!existingLease || existingDraft.dirty || existingDraft.canRedo))) {
-        setMessage("Save or Cancel the current draft before accepting a proposal.");
-        return;
+        setMessage("Save or cancel the current draft before staging the proposal.");
+        return false;
       }
-      if (proposal && !canStageSourceProposal(proposal)) {
+      if (!proposal?.batch || proposal.base_revision !== snapshot.revision || proposal.status !== "pending") {
+        setMessage("This proposal is out of date. Request an updated proposal.");
+        return false;
+      }
+      if (!canStageProposal(proposal)) {
         setMessage("This view does not have edit access for the proposed changes.");
-        return;
+        return false;
       }
-      if (!proposal?.batch || proposal.base_revision !== snapshot.revision) {
-        setMessage("This proposal cannot be staged as a source draft. Refresh the proposal.");
-        return;
+      const draft = new CircuitDraft(snapshot.document, snapshot.revision);
+      const errors = draft.applyBatch(proposal.batch.operations, proposalId).filter(item => item.severity === "error");
+      if (errors.length) {
+        setMessage(errors.map(item => item.message).join(" · "));
+        return false;
       }
-      let nextLease;
-      acquiringRef.current = true;
-      try {
-        nextLease = existingLease ?? await backend.acquireLease(document.document_id, clientId);
-        const latest = await backend.get(document.document_id);
-        if (latest.revision !== proposal.base_revision || currentDocumentIdRef.current !== document.document_id
-          || draftRef.current !== existingDraft || existingDraft?.dirty || existingDraft?.canRedo
-          || currentLeaseRef.current !== existingLease || currentSnapshotRef.current?.revision !== snapshot.revision) {
-          throw new Error("The Circuit changed before the approved proposal could be staged.");
+      const status = sourceBinding ? "Save to Spec" : "Save circuit";
+      const message = `Proposal staged in a private draft. Select ${status} to save it or Cancel changes to reject it.`;
+      if (!existingLease) {
+        if (!await startDraft(snapshot, draft, message)) return false;
+      } else {
+        acquiringRef.current = true;
+        setEditingBusy(true);
+        try {
+          if (sourceBinding && source?.checkAccess && !await source.checkAccess(document.document_id)) return false;
+          const current = await backend.getLease(document.document_id);
+          if (current?.lease_id !== existingLease.lease_id || currentSnapshotRef.current?.revision !== snapshot.revision
+            || currentDocumentIdRef.current !== document.document_id || draftRef.current !== existingDraft
+            || existingDraft?.dirty || existingDraft?.canRedo) return false;
+          draftRef.current = draft;
+          setDocument(draft.document);
+          draftChangeRef.current += 1;
+          setMessage(message);
+        } catch (reason) {
+          setMessage(reason instanceof Error ? reason.message : String(reason));
+          return false;
+        } finally {
+          acquiringRef.current = false;
+          setEditingBusy(false);
         }
-        const draft = new CircuitDraft(snapshot.document, snapshot.revision);
-        const diagnostics = draft.applyBatch(proposal.batch.operations);
-        const errors = diagnostics.filter(item => item.severity === "error");
-        if (errors.length) throw new Error(errors.map(item => item.message).join(" · "));
-        draftRef.current = draft;
-        currentLeaseRef.current = nextLease;
-        setLease(nextLease);
-        automaticallyStaged.current.add(proposalId);
-        setStagedProposalId(proposalId);
-        setDocument(draft.document);
-        setMessage("Proposal staged in a private draft. Save to Spec to persist it, or Cancel to discard the draft.");
-      } catch (reason) {
-        if (nextLease && !existingLease) await backend.releaseLease(document.document_id, nextLease.lease_id).catch(() => undefined);
-        if (currentDocumentIdRef.current === document.document_id) setMessage(reason instanceof Error ? reason.message : String(reason));
-      } finally {
-        acquiringRef.current = false;
       }
-      return;
+      setStagedProposalId(proposalId);
+      return true;
     }
-    if (decision === "reject" && stagedProposalId === proposalId && lease) {
-      await backend.releaseLease(document.document_id, lease.lease_id);
-      draftRef.current?.cancel();
-      draftRef.current = undefined;
-      setLease(undefined);
-      setStagedProposalId(undefined);
-      setDocument(snapshot.document);
+    try {
+      if (decision === "reject" && stagedProposalId === proposalId) {
+        await cancelDraft();
+      } else {
+        const result = await backend.decideProposal(document.document_id, proposalId, decision);
+        if (result?.snapshot) {
+          setSnapshot(result.snapshot);
+          setDocument(result.snapshot.document);
+        }
+      }
+      const updated = await backend.listProposals(document.document_id);
+      if (currentDocumentIdRef.current !== document.document_id) return true;
+      setProposals(updated);
+      setMessage(`Proposal ${decision === "accept" ? "accepted" : "rejected"}.`);
+      return true;
+    } catch (reason) {
+      setMessage(reason instanceof Error ? reason.message : String(reason));
+      return false;
     }
-    const result = await backend.decideProposal(document.document_id, proposalId, decision);
-    setProposals(await backend.listProposals(document.document_id));
-    if (result?.snapshot) {
-      setSnapshot(result.snapshot);
-      setDocument(result.snapshot.document);
-    }
-    setMessage(`Proposal ${decision === "accept" ? "accepted" : "rejected"}.`);
+  }
+
+  function canRunTool(tool: CircuitToolContribution | undefined): boolean {
+    return Boolean(snapshot && tool && !sourceBusy && !recovering &&
+      (tool.allowWhileEditing || (!draftRef.current?.dirty && !sourceBinding?.pendingInternalDesign && !svDirty)));
   }
 
   function runTool(toolId: string): void {
     const tool = tools.find(item => item.id === toolId);
-    if (!snapshot || !tool) return;
-    if (lease && !tool.allowWhileEditing) return;
+    if (!snapshot || !tool || !canRunTool(tool)) return;
     if (tool.allowWhileEditing && (hasChanges || svDirty)) {
       setMessage("Opened AI Assistant using the last saved version. Unsaved draft changes are not included.");
     }
@@ -3066,9 +3179,9 @@ export function App({
       const port = previewPort(targetTerminalKey(invocation.target));
       return Boolean(canEditInterface && port && !portRestriction(port));
     }
-    if (actionId === "create-fsm") return mayCreateFsm && !editingFsm && !sourceBusy && !editingBusy && Boolean(lease || (!remoteLease && !draftRef.current));
+    if (actionId === "create-fsm") return mayCreateFsm && !editingFsm && canStartDraft && !draftRef.current?.dirty;
     if (actionId === "open-systemverilog") return canOpenSystemVerilog && !systemVerilog && !sourceBusy && !editingBusy && !hasChanges && !sourceBinding?.pendingInternalDesign;
-    if (editingFsm && !["save-document", "cancel-changes", "begin-edit", "undo", "redo",
+    if (editingFsm && !["save-document", "cancel-changes", "undo", "redo",
       "new-document", "open-document", "open-preferences", "getting-started", "about"].includes(actionId)) {
       return fsmCommandEnabled(actionId, document?.fsm?.graph, fsmCommandSelection(invocation.target, fsmSelection),
         canEditFsm, Boolean(snapshot?.document.fsm)) ?? false;
@@ -3085,18 +3198,18 @@ export function App({
     const contextualCycleEdgeId = invocation.target?.kind === "cycle-edge" ? invocation.target.edgeId : selectedCycleEdge?.id;
     const contextualCycleEdge = timing.cycle_edges.find((edge) => edge.id === contextualCycleEdgeId);
     switch (actionId) {
-      case "new-document": return !lease && !sourceBusy && !draftRef.current && !openingFile;
-      case "open-document": return !sourceBusy && Boolean(snapshot) && !lease && !draftRef.current && !openingFile;
+      case "new-document": return !lease && !sourceBusy && !editingBusy && !draftRef.current && !openingFile;
+      case "open-document": return !sourceBusy && !editingBusy && Boolean(snapshot) && !lease && !draftRef.current && !openingFile;
       case "save-document": if (systemVerilog) return svDirty && !systemVerilog.blocked && !sourceBusy;
-        return !sourceConflict && Boolean((canEditCircuit || canEditInterface || canEditFsm && editingFsm || (sourceSaveRef.current && (editingFsm || sourceBinding?.writable || sourceBinding?.interfacePreview))) && !sourceBusy && (!sourceBinding || editingFsm || canEditInterface || (layout && layoutGraphRef.current === graph)));
+        return Boolean(lease && (draftRef.current?.dirty || sourceBinding?.pendingInternalDesign || sourceSaveRef.current))
+          && !sourceConflict && Boolean((canEditCircuit || canChangeInterface || canEditFsm && editingFsm || (sourceSaveRef.current && (editingFsm || sourceBinding?.writable || sourceBinding?.interfacePreview))) && !sourceBusy && (!sourceBinding || editingFsm || canChangeInterface || (layout && layoutGraphRef.current === graph)));
       case "cancel-changes": return Boolean(activeSvEdit || lease || draftRef.current) && !sourceBusy;
       case "download-json":
       case "export-svg":
       case "export-png": return Boolean(snapshot && layout && layoutGraphRef.current === graph) && !lease;
-      case "begin-edit": return !systemVerilog && !parentRefreshNeeded && Boolean(snapshot) && !lease && !draftRef.current && Boolean(!sourceBinding || sourceBinding.writable || sourceBinding.capabilities.includes("create-internal-design")) && !sourceBusy && !editingBusy;
-      case "create-internal-design": return Boolean(lease && source?.prepareInternalDesign && sourceBinding?.capabilities.includes("create-internal-design") && !sourceBinding.pendingInternalDesign && !sourceBusy);
-      case "undo": return Boolean((canEditCircuit || canEditFsm || canEditInterface) && draftRef.current?.canUndo);
-      case "redo": return Boolean((canEditCircuit || canEditFsm || canEditInterface) && draftRef.current?.canRedo);
+      case "create-internal-design": return Boolean(canStartDraft && !draftRef.current?.dirty && source?.prepareInternalDesign && sourceBinding?.capabilities.includes("create-internal-design") && !sourceBinding.pendingInternalDesign && !sourceBusy);
+      case "undo": return Boolean((canEditCircuit || canEditFsm || canChangeInterface) && draftRef.current?.canUndo);
+      case "redo": return Boolean((canEditCircuit || canEditFsm || canChangeInterface) && draftRef.current?.canRedo);
       case "delete-instance": return Boolean(contextualInstance && canEditCircuit);
       case "move-port": return Boolean(canEditCircuit && terminal);
       case "delete-selection": return Boolean(canEditCircuit && (selection.length || (invocation.target && selectionItemForTarget(invocation.target))));
@@ -3135,7 +3248,7 @@ export function App({
       case "zoom-in":
       case "zoom-out":
       case "fit-circuit": return Boolean(graph && layout);
-      case "run-primary-tool": return Boolean(snapshot && tools.length) && !lease;
+      case "run-primary-tool": return canRunTool(tools[0]);
       case "open-preferences":
       case "toggle-inspector":
       case "toggle-timing-overlay":
@@ -3152,7 +3265,7 @@ export function App({
       }
       case "select-connected-net": return Boolean(contextualNetId);
       case "disconnect-port": return Boolean(canEditCircuit && contextualNetId && terminal);
-      case "delete-boundary-terminal": return Boolean(canEditCircuit && invocation.target && selectionItemForTarget(invocation.target)?.kind === "boundary");
+      case "delete-boundary-terminal": return Boolean(canEditCircuit && boundaryPortsAvailable && invocation.target && selectionItemForTarget(invocation.target)?.kind === "boundary");
       case "terminal-side-north":
       case "terminal-side-east":
       case "terminal-side-south":
@@ -3167,8 +3280,15 @@ export function App({
   }
 
   function executeCircuitAction(invocation: CircuitActionInvocation): boolean {
-    if (!isCommandEnabled(invocation)) return false;
     const actionId = invocation.commandId;
+    if (actionId === "save-document" && invocation.source === "shortcut" && !systemVerilog) {
+      const pendingDraft = acquiringDraftRef.current ?? (!lease && currentLeaseRef.current ? draftRef.current : undefined);
+      if (pendingDraft?.dirty) {
+        saveAfterAcquireRef.current = pendingDraft;
+        return true;
+      }
+    }
+    if (!isCommandEnabled(invocation)) return false;
     if (actionId === "create-fsm") { void createFsm(); return true; }
     if (actionId === "open-systemverilog") { void openComponentSystemVerilog(); return true; }
     if (editingFsm) {
@@ -3187,12 +3307,11 @@ export function App({
       case "new-document": if (systemVerilog) leaveSystemVerilog(newDocument); else newDocument(); return true;
       case "open-document": if (systemVerilog) leaveSystemVerilog(() => void openCircuitFile()); else void openCircuitFile(); return true;
       case "save-document": if (systemVerilog) void saveSystemVerilog(); else void save(); return true;
-      case "cancel-changes": if (systemVerilog) void cancelSystemVerilog(); else void cancel(); return true;
+      case "cancel-changes": if (systemVerilog) void cancelSystemVerilog(); else void cancelDraft().catch(reason => setMessage(String(reason))); return true;
       case "download-json": void download("json"); return true;
       case "export-svg": void download("svg"); return true;
       case "export-png": void download("png"); return true;
-      case "begin-edit": void unlock(); return true;
-      case "create-internal-design": void createInternalDesign(); return true;
+      case "create-internal-design": void createInternalDesign(true); return true;
       case "undo": undoDraft("undo"); return true;
       case "redo": undoDraft("redo"); return true;
       case "delete-instance": {
@@ -3381,6 +3500,19 @@ export function App({
     }
   }
 
+  useEffect(() => {
+    const requestedDraft = saveAfterAcquireRef.current;
+    if (!requestedDraft || acquiringRef.current) return;
+    if (draftRef.current !== requestedDraft || leaseLost || sourceConflict) {
+      saveAfterAcquireRef.current = undefined;
+      return;
+    }
+    if (isCommandEnabled({ commandId: "save-document", source: "shortcut" })) {
+      saveAfterAcquireRef.current = undefined;
+      void save();
+    }
+  }, [document, editingBusy, layout, lease, leaseLost, sourceBinding, sourceBusy, sourceConflict]);
+
   actionExecutorRef.current = executeCircuitAction;
 
   const editedPort = portEditor?.documentId === document?.document_id && portEditor
@@ -3444,16 +3576,19 @@ export function App({
   })();
   const hasChanges = Boolean(draftRef.current?.dirty || sourceBinding?.pendingInternalDesign);
   const saveLabel = sourceBinding ? sourceBinding.saveLabel ?? "Save to Spec" : "Save circuit";
-  const saveState = sourceBusy ? savingRef.current ? "Saving…" : "Preparing…" : editingBusy ? "Starting editing…"
+  const saveState = sourceBusy ? savingRef.current ? "Saving…" : "Preparing…" : editingBusy ? "Checking edit access…"
     : saveError || sourceConflict ? draftRef.current ? "Save failed · Draft preserved" : "Saved · Download failed"
     : systemVerilog?.blocked ? "SystemVerilog draft preserved"
     : svDirty ? "Unsaved SystemVerilog"
-    : activeSvEdit ? "Editing SystemVerilog"
+    : activeSvEdit ? "SystemVerilog"
     : leaseLost ? "Editing access lost · Draft preserved"
     : sourceBinding?.pendingInternalDesign ? "Unsaved Design"
     : hasChanges ? "Unsaved changes"
-    : lease ? !editingFsm && sourceBinding?.interfacePreview ? "Editing · Component interface" : "Editing · No changes"
-    : saved ? "Saved" : !editingFsm && sourceBinding?.interfacePreview ? "Component preview" : sourceBinding && !sourceBinding.writable ? "Viewing · Read-only" : "Viewing";
+    : saved ? "Saved"
+    : snapshot && !canStartDraft ? "Editing unavailable"
+    : canEditCircuit || canEditFsm || canChangeInterface ? "Ready"
+    : !editingFsm && sourceBinding?.interfacePreview ? "Component preview"
+    : snapshot ? "Editing unavailable" : "Opening…";
   const canCreateInternalDesign = Boolean(!editingFsm && sourceBinding?.capabilities.includes("create-internal-design") && source?.prepareInternalDesign && !sourceBinding.pendingInternalDesign);
   const boundSourceEntity = (sourceBinding?.metadata as { source_entity?: { entity_kind?: string }; enclosing_component?: { entity_id?: string } } | undefined);
   const isBoundComponent = Boolean((boundSourceEntity?.source_entity?.entity_kind === "component" || boundSourceEntity?.enclosing_component?.entity_id) && source?.resolveComponentImplementation && source?.saveSystemVerilog);
@@ -3469,10 +3604,10 @@ export function App({
   const startDisabledReason = editingBusy || sourceBusy ? "Wait for the current action to finish."
     : draftRef.current && !lease ? "Download or discard the preserved draft first."
     : remoteLease && !lease ? "This circuit is in use. Select Take over editing to continue."
-    : !isCommandEnabled({ commandId: "begin-edit", source: "menubar" }) && !lease ? sourceBinding?.message ?? "Request edit access from Spec Editor." : undefined;
+    : !canStartDraft ? sourceBinding?.message ?? "Circuit editing is unavailable." : undefined;
   const portFormHost = appRef.current?.querySelector<HTMLElement>(editingFsm ? ".fsm-canvas" : ".canvas-surface") ?? undefined;
   const editUnavailable = sourceBusy || editingBusy ? "Wait for the current action to finish."
-    : !lease ? "Select Begin editing first." : sourceBinding?.message ?? "Editing is unavailable in this view.";
+    : startDisabledReason ?? sourceBinding?.message ?? "Editing is unavailable in this view.";
   const toolbarIssue = (commandId: CircuitCommandId, reason = editUnavailable) =>
     isCommandEnabled({ commandId, source: "toolbar" }) ? undefined : reason;
   const closeSidebar = () => {
@@ -3507,10 +3642,9 @@ export function App({
           createInternalDesignHint={sourceBinding?.pendingInternalDesign ? "Save or cancel the pending Design first."
             : !sourceBinding?.capabilities.includes("create-internal-design") ? sourceBinding?.interfacePreview ? "Spec edit access is required." : "Select a Component without an internal Design in Spec Editor."
             : !source?.prepareInternalDesign ? "Creation is unavailable in this view."
-            : !lease ? "Select Begin editing first."
-            : sourceBusy ? "Wait for the current action to finish." : undefined}
+            : startDisabledReason}
           tools={tools}
-          toolsEnabled={Boolean(snapshot) && !systemVerilog && !lease && !draftRef.current && !recovering}
+          canRunTool={id => canRunTool(tools.find(item => item.id === id))}
           onRunTool={runTool}
         />
       </div>
@@ -3533,7 +3667,7 @@ export function App({
         <button
           className="assistant-launch"
           type="button"
-          disabled={!snapshot}
+          disabled={!canRunTool(assistantTool)}
           title={assistantTooltip}
           onClick={() => runTool(assistantTool.id)}
         >
@@ -3542,7 +3676,7 @@ export function App({
       )}
       <div className="document-status" title={sourceBinding ? sourceDescription : `${document?.components.length ?? 0} Components · ${document?.design.instances.length ?? 0} instances · ${document?.design.nets.length ?? 0} nets`}>
         <strong>{document?.label ?? "Loading…"}</strong>
-        {!sourceBinding && lease && document && <button type="button" className="document-rename" aria-label="Rename circuit" title="Rename circuit" onClick={() => {
+        {!sourceBinding && canEditCircuit && document && <button type="button" className="document-rename" aria-label="Rename circuit" title="Rename circuit" onClick={() => {
           const name = window.prompt("Document name", document.label);
           if (name?.trim()) mutate({ operation_id: operationId("rename_document"), type: "set_document_label", label: name }, "Document renamed.");
         }}><svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m10.5 2.5 3 3-7.5 7.5-4 1 1-4zM9 4l3 3" stroke="currentColor" strokeWidth="1.25" strokeLinejoin="round" /></svg></button>}
@@ -3611,9 +3745,6 @@ export function App({
       <div className="stage">
         <div className="stage-tools">
         <div className="canvas-actions" aria-label="Circuit view controls">
-          {snapshot && !systemVerilog && <CircuitActionButton className="primary"
-            unavailable={lease ? "Editing is already active." : startDisabledReason}
-            onClick={() => void unlock()}>{editingBusy ? "Starting…" : "Begin editing"}</CircuitActionButton>}
           {!systemVerilog && parentRefreshNeeded && snapshot && <CircuitActionButton unavailable={sourceBusy ? "Wait for the current action to finish." : undefined} onClick={() => {
             setSourceBusy(true);
             void refreshSystemVerilogParent(snapshot.document.document_id)
@@ -3622,8 +3753,14 @@ export function App({
           }}>Open latest source</CircuitActionButton>}
           {parents.length > 0 && <CircuitActionButton unavailable={sourceBusy || editingBusy || recovering ? "Wait for the current action to finish." : undefined}
             onClick={() => void returnToParent()}>Back to parent</CircuitActionButton>}
-          {interfaceComponent && <CircuitActionButton unavailable={canEditInterface ? undefined : editUnavailable}
-            onClick={event => openAddPort(event.currentTarget)}>Add port</CircuitActionButton>}
+          {interfaceComponent && <>
+            <CircuitActionButton unavailable={canEditInterface ? undefined : interfaceComponent.editable ? editUnavailable : "Unlock the Component definition to edit its ports."}
+              onClick={event => openAddPort(event.currentTarget)}>Add port</CircuitActionButton>
+            <CircuitActionButton unavailable={canChangeInterface ? undefined : editUnavailable}
+              onClick={() => setComponentDefinitionLocked(interfaceComponent.id, interfaceComponent.editable)}>
+              {interfaceComponent.editable ? "Lock Component definition" : "Unlock Component definition"}
+            </CircuitActionButton>
+          </>}
           {showComponentImplementationSection && <div className="canvas-actions__section canvas-actions__section--separated" role="group" aria-label="Component implementation">
             {canCreateInternalDesign && <CircuitActionButton unavailable={startDisabledReason ?? (draftRef.current?.dirty ? "Save or cancel the current changes first." : undefined)}
               onClick={() => void createInternalDesign(true)}>{sourceBusy ? "Preparing…" : "Add Circuit"}</CircuitActionButton>}
@@ -3844,8 +3981,10 @@ export function App({
         onVerify={source?.verifyComponent
           ? () => source.verifyComponent!(snapshot.document.document_id, systemVerilog.target.component_id)
           : undefined}
-        onChange={content => setSystemVerilog(current => current && { ...current, content })}
-        onBegin={() => void beginSystemVerilog(systemVerilog, snapshot.document.document_id)}
+        onChange={content => {
+          if (systemVerilog.edit) setSystemVerilog(current => current && { ...current, content });
+          else void beginSystemVerilog({ ...systemVerilog, content }, snapshot.document.document_id);
+        }}
         onSave={() => void saveSystemVerilog()}
         onCancel={() => void cancelSystemVerilog()}
         onClose={() => leaveSystemVerilog(() => {
@@ -4049,6 +4188,8 @@ export function App({
         setDialog(undefined);
         setCatalogImportDialog({ returnDialog });
       }}
+      onChangeComponentLock={canEditCircuit ? setComponentDefinitionLocked : undefined}
+      canRenameComponent={id => !sourceBinding || !snapshot?.document.components.some(item => item.id === id)}
       onRenameComponent={canEditCircuit ? (id, name) => { const component = document?.components.find(item => item.id === id); if (component) mutate({ operation_id: operationId("rename_component"), type: "update_component", component: { ...component, label: name } }, "Component renamed."); } : undefined}
       onPlaceInstance={placeInstance}
       onCreateConnection={createConnectionFromDialog}
@@ -4060,6 +4201,7 @@ export function App({
       onSliceLsbBChange={value => { setSliceLsbB(value); setConnectionError(""); } }
       onSliceWidthChange={value => { setSliceWidth(value); setConnectionError(""); } }
       proposals={proposals}
+      stagedProposalId={stagedProposalId}
       sliceLsb={sliceLsb}
       sliceLsbB={sliceLsbB}
       sliceWidth={sliceWidth}

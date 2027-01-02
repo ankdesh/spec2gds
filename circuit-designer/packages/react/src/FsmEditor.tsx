@@ -218,7 +218,7 @@ export const FsmEditor = forwardRef<CircuitDesignerCanvasHandle, {
       onEdgeContextMenu={(event, edge) => context(event, { kind: "fsm-transition", stateId: edge.source, transitionId: edge.id })}
       onConnect={({ source, target }) => { if (editable) onConnect(source, target); }}>
       <CircuitFrame geometry={frame} presentation={{ label: componentName, description: ports.length ? "FSM" : "FSM · No ports defined" }}
-        canAddPort={canAddPort} disabledReason="Select Begin editing first." onAddPort={onAddPort}
+        canAddPort={canAddPort} disabledReason="Port editing is unavailable in this view." onAddPort={onAddPort}
         onContextMenu={event => { event.stopPropagation(); context(event, { kind: "canvas" }); }}>
         {([inputs, outputs] as const).map((side, index) => side.map((port, i) => {
           const label = circuitTerminalDisplayLabel({ label: port.id, width: port.width });

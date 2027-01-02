@@ -324,6 +324,13 @@ class SpecPackage:
             diagnostics.append(f"Invalid Design interfaces: {exc}")
 
         try:
+            from .circuit_component_locks import validate_component_locks
+
+            validate_component_locks(self.manifest, self.files)
+        except ValueError as exc:
+            diagnostics.append(str(exc))
+
+        try:
             from spec2gds.spec.spec_format.circuit_layouts import validate_layout_annotations
 
             validate_layout_annotations(self.manifest, self.files)

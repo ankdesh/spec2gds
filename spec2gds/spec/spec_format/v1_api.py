@@ -93,6 +93,7 @@ from spec2gds.spec.spec_format.circuit_adapter import (
     register_circuit_source_binding,
     source_session_document_id,
 )
+from spec2gds.spec.spec_format.circuit_component_locks import locked_components
 from spec2gds.spec.spec_format.document import build_a2ui_batch, build_document_projection
 from spec2gds.spec.spec_format.edit_access import EditAccessError, SpecEditAccess
 from spec2gds.spec.spec_format.hosted_files import SpecFilesystem
@@ -1479,6 +1480,7 @@ def create_app(require_designer_approval: bool | None = None, *, require_human_a
         ]
         return {
             "component_interface_ports": ports,
+            "component_definition_locked": component_id in locked_components(revision),
             **({"enclosing_component": {"entity_id": component.ref.entity_id, "name": reference_name(revision, component.ref)}}
                if projection.parent_component_id else {}),
         }
@@ -1944,6 +1946,8 @@ def create_app(require_designer_approval: bool | None = None, *, require_human_a
                         except pydantic.ValidationError:
                             return port_failure("Enter a valid ID, direction, and width for each draft port.")
                         if ports:
+                            if component.entity_id in locked_components(staging):
+                                return port_failure("Unlock the Component definition before adding ports.")
                             port_operations = tuple(AddComponentPort(component, port.id, WirePortInput(
                                 direction=port.direction, range=f"{port.width - 1}:0" if port.width > 1 else None,
                             )) for port in ports)

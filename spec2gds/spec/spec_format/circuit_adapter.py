@@ -17,6 +17,7 @@ import urllib.request
 from dataclasses import dataclass, replace
 
 from spec2gds.spec.spec_format.catalog_import import origins
+from spec2gds.spec.spec_format.circuit_component_locks import locked_components
 from spec2gds.spec.spec_format.circuit_layouts import (
     DesignCircuitLayoutV1,
     load_design_layout,
@@ -299,16 +300,18 @@ def _component_definition(
     component: ComponentIR,
     component_id: str,
     terminals: list[dict[str, typing.Any]],
+    *,
+    locked: bool,
 ) -> dict[str, typing.Any]:
-    """Build one read-only Circuit Designer component definition."""
+    """Build a Circuit definition for a Component in this Spec."""
     return {
         "id": component_id,
         "label": entity_name(component),
-        "origin": "provider",
-        "editable": False,
+        "origin": "local",
+        "editable": not locked,
         "terminals": terminals,
         "parameters": [{"id": _parameter_ids(component)[p.name], "label": p.name, "type": "string", "default": p.value} for p in component.parameters],
-        "appearance": {"renderer_key": "generic", "properties": {}},
+        "appearance": {"renderer_key": "generic", "properties": {"source_component_id": component.ref.entity_id}},
     }
 
 
@@ -475,6 +478,7 @@ def project_design_to_circuit(
     terminal_name_by_component_id: dict[str, dict[str, str]] = {}
     circuit_components: list[dict[str, typing.Any]] = []
     omitted_ports: list[str] = []
+    locks = locked_components(revision)
     referenced_vlnvs = list(dict.fromkeys(instance.component_vlnv for instance in design.instances))
     if include_catalog:
         referenced_vlnvs.extend(vlnv for vlnv in component_by_vlnv if vlnv not in referenced_vlnvs)
@@ -506,7 +510,7 @@ def project_design_to_circuit(
                 terminal_id_by_port[(vlnv, terminal["label"])] = terminal_id
                 terminal_name_by_component_id[component_id][terminal_id] = terminal["label"]
                 terminals.append(terminal)
-        circuit_components.append(_component_definition(component, component_id, terminals))
+        circuit_components.append(_component_definition(component, component_id, terminals, locked=component.ref.entity_id in locks))
 
     instance_ids = _Ids()
     instance_id_by_name: dict[str, str] = {}
@@ -581,7 +585,7 @@ def project_design_to_circuit(
                 variant_id = component_ids.get(f"{declared.ref.entity_id}_{hashlib.sha256(signature[1].encode()).hexdigest()[:10]}", "component")
                 variant = {**base_definition, "id": variant_id, "terminals": effective_terminals,
                            "label": unique_name(f"{base_definition['label'][:170]} configured", (c["label"] for c in circuit_components)),
-                           "appearance": {**base_definition["appearance"], "properties": {"source_variant": True}}}
+                           "appearance": {**base_definition["appearance"], "properties": {**base_definition["appearance"]["properties"], "source_variant": True}}}
                 circuit_components.append(variant)
                 component_entity_id_by_id[variant_id] = declared.ref.entity_id
                 terminal_name_by_component_id[variant_id] = terminal_name_by_component_id[original_id]
@@ -666,10 +670,6 @@ def project_design_to_circuit(
         boundary_name_by_id={value: key for key, value in boundary_id_by_port.items()},
         net_name_by_id=net_name_by_id,
     )
-    referenced_component_ids = {instance["component_id"] for instance in circuit_instances}
-    for definition in circuit_components:
-        if definition["id"] in referenced_component_ids:
-            definition.update(origin="local", editable=True)
     _attach_catalog_provenance(revision, circuit_components, component_entity_id_by_id)
     layout = _project_layout(revision, design.ref, source_map)
     timing = _project_timing(revision, design.ref, source_map)
@@ -781,9 +781,7 @@ def project_component_to_circuit(
             **({"fsm": {"graph": graph.model_dump(mode="json"), "points": revision.fsm_layout(component_id)}} if graph else {}),
             "components": [
                 {
-                    **_component_definition(component, component_definition_id, terminals),
-                    "origin": "local",
-                    "editable": True,
+                    **_component_definition(component, component_definition_id, terminals, locked=component_id in locked_components(revision)),
                     "appearance": {
                         "renderer_key": "generic",
                         "properties": _catalog_appearance_properties(
@@ -991,8 +989,8 @@ def _semantic_timing(revision: SpecRevision, design_id: str, candidate: dict[str
 
 
 def compile_component_interface_operations(revision, projection, candidate):
-    """Translate only the opened Component's port definitions. Reject topology edits."""
-    from .transactions import AddComponentPort, DeleteComponentPort, RenameComponentPort, UpdateComponentPort
+    """Translate the opened Component's port definitions and explicit lock."""
+    from .transactions import AddComponentPort, DeleteComponentPort, RenameComponentPort, SetCircuitComponentLock, UpdateComponentPort
     from dataclasses import replace
 
     baseline = projection.document
@@ -1000,7 +998,7 @@ def compile_component_interface_operations(revision, projection, candidate):
         raise CircuitAdapterError("Only Component ports can be edited in this view.")
     before = baseline["components"]
     after = candidate["components"]
-    if len(before) != 1 or len(after) != 1 or {k: v for k, v in before[0].items() if k != "terminals"} != {k: v for k, v in after[0].items() if k != "terminals"}:
+    if len(before) != 1 or len(after) != 1 or {k: v for k, v in before[0].items() if k not in {"terminals", "editable"}} != {k: v for k, v in after[0].items() if k not in {"terminals", "editable"}}:
         raise CircuitAdapterError("Only Component ports can be edited in this view.")
     component = next(c for c in revision.components if c.ref.entity_id == projection.source_entity_id)
     names = projection.source_map.terminal_name_by_component_id[before[0]["id"]]
@@ -1009,6 +1007,10 @@ def compile_component_interface_operations(revision, projection, candidate):
     if len(new) != len([p for p in after[0]["terminals"] if not p.get("member_of")]):
         raise CircuitAdapterError("Port IDs must be unique.")
     operations = []
+    if before[0]["editable"] != after[0]["editable"]:
+        operations.append(SetCircuitComponentLock(component.ref, not after[0]["editable"]))
+    if not before[0]["editable"] and not after[0]["editable"] and before[0]["terminals"] != after[0]["terminals"]:
+        raise CircuitAdapterError("Unlock the Component definition before changing its ports.")
     for key, port in old.items():
         name = names[key]
         original = _component_port(component, name)
@@ -1080,6 +1082,7 @@ def compile_circuit_sync_operations(
         RenameComponentPort,
         RenameInstance,
         SetStructCatalogue,
+        SetCircuitComponentLock,
         UpdateComponentPort,
         UpsertCircuitLayout,
         UpsertCircuitTiming,
@@ -1117,22 +1120,26 @@ def compile_circuit_sync_operations(
     base_components = {item["id"]: item for item in projection.document["components"]}
     candidate_components = {item["id"]: item for item in candidate["components"]}
     added_ports: dict[tuple[str, str], WirePortInput] = {}
+    lock_updates: dict[str, bool] = {}
     for component_id, base_component in base_components.items():
         component = candidate_components.get(component_id)
         if component is None:
             raise CircuitAdapterError("Spec Component definitions cannot be deleted from a Design canvas.")
         if component == base_component:
             continue
-        if not base_component["editable"] or (
-            {key: value for key, value in component.items() if key != "terminals"}
-            != {key: value for key, value in base_component.items() if key != "terminals"}
+        entity_id = projection.source_map.component_entity_id_by_id[component_id]
+        if base_component["editable"] != component["editable"]:
+            lock_updates[entity_id] = not component["editable"]
+        if (
+            (not base_component["editable"] and not component["editable"] and component["terminals"] != base_component["terminals"])
+            or {key: value for key, value in component.items() if key not in {"terminals", "editable"}}
+            != {key: value for key, value in base_component.items() if key not in {"terminals", "editable"}}
         ):
             raise CircuitAdapterError(f"Component {base_component['label']} does not allow this interface change here.")
         prior_ports = {port["id"]: port for port in base_component["terminals"]}
         proposed_ports = {port["id"]: port for port in component["terminals"]}
         if any(proposed_ports.get(key) != port for key, port in prior_ports.items()):
             raise CircuitAdapterError("Existing Component ports must be edited in Spec Editor.")
-        entity_id = projection.source_map.component_entity_id_by_id[component_id]
         for port_id, terminal in proposed_ports.items():
             if port_id in prior_ports:
                 continue
@@ -1152,6 +1159,10 @@ def compile_circuit_sync_operations(
             if key in added_ports and added_ports[key] != port:
                 raise CircuitAdapterError("The same wire port has different definitions on configured Instances.")
             added_ports[key] = port
+    for entity_id, locked in lock_updates.items():
+        operations.append(SetCircuitComponentLock(
+            EntityRef(document_id=revision.document_id, entity_id=entity_id, entity_kind="component"), locked,
+        ))
     for (entity_id, port_name), port in added_ports.items():
         component_ref = EntityRef(document_id=revision.document_id, entity_id=entity_id, entity_kind="component")
         operations.append(AddComponentPort(component_ref, port_name, port))
@@ -1176,6 +1187,8 @@ def compile_circuit_sync_operations(
                 terminal_name,
                 _port_input(terminal),
             ))
+        if not component["editable"]:
+            operations.append(SetCircuitComponentLock(component_ref, True))
         component_vlnv[component_id] = f"spec2gds.local:work:{name}:1.0"
 
     base_instances = projection.source_map.instance_name_by_id
@@ -1260,6 +1273,9 @@ def compile_circuit_sync_operations(
                 tuple((base_boundaries[key], term["label"]) for key, term in candidate_boundaries.items()
                       if key in base_boundaries and base_boundaries[key] != term["label"])))
     if owner is not None:
+        if lock_updates.get(owner.ref.entity_id, owner.ref.entity_id in locked_components(revision)):
+            if dict(base_terminals) != {terminal["id"]: terminal for terminal in candidate["design"]["boundary_terminals"]}:
+                raise CircuitAdapterError("Unlock the Component definition before changing its ports.")
         owner_ports = {item.name: item for item in owner.ports}
         external = external_boundary_references(revision, owner, design_id)
         for terminal_id, old_name in base_boundaries.items():

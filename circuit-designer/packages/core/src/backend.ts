@@ -69,7 +69,7 @@ export interface CircuitDesignerBackend {
   ): Promise<CircuitChangeResult>;
   validateConstruction(construction: CircuitConstruction): Promise<CircuitChangeResult>;
   preview(documentId: string, batch: CircuitOperationBatch): Promise<CircuitChangeResult>;
-  commit(documentId: string, batch: CircuitOperationBatch, leaseId?: string): Promise<CircuitChangeResult>;
+  commit(documentId: string, batch: CircuitOperationBatch, leaseId?: string, proposalId?: string): Promise<CircuitChangeResult>;
 
   getLease(documentId: string): Promise<EditLease | null>;
   acquireLease(documentId: string, ownerId: string, ttlSeconds?: number): Promise<EditLease>;

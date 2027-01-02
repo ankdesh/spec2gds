@@ -15,6 +15,11 @@ async function fixture() {
   const commitGate = new Promise<void>(resolve => { unblock = resolve; });
   let pause = false;
   const provider = createServer((request, response) => {
+    if (request.url?.endsWith("/status")) {
+      response.setHeader("Content-Type", "application/json");
+      response.end(JSON.stringify({ mode: "edit" }));
+      return;
+    }
     const chunks: Buffer[] = [];
     request.on("data", chunk => chunks.push(chunk));
     request.on("end", () => { void (async () => {

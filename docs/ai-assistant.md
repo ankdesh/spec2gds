@@ -658,16 +658,18 @@ No model tool deletes a Spec.
 **AS-26 — Circuit handoff and save.** Circuit proposal preview checks logical
 Circuit rules. The review renders the service's Before and After snapshots with
 the shared Circuit schematic layout and shows the change counts. The Assistant's
-explicit **Send to Circuit Designer** action records
-`sent` only after service receipt. Independent Circuit acceptance keeps its service
-behavior. For a source-bound Circuit, **Accept** takes an edit lease and stages a
-private draft; it does not save the specification.
+**Send to Circuit Designer** action records delivery after service receipt.
+Circuit Designer stages the approved changes in a private draft when access is
+available and the draft is clear. If saving local changes advances the Circuit
+revision, request a new proposal for that revision.
 
-**Save to Spec** performs Circuit preview, Spec preview, Spec commit, and
-Circuit re-projection. Carry the staged `proposal_id`; resolve it only after successful
-save. A failed save retains the draft/proposal. Cancel discards the draft. A reload
-with unchanged source revision/projection preserves the proposal for staging again.
-Direct source-bound accept and ordinary Circuit write routes reject source writes.
+Use **Save to Spec** for a linked Circuit or **Save circuit** for an independent
+Circuit. **Save to Spec** validates the draft through the Spec service and
+refreshes the Circuit projection. The proposal is resolved after a successful
+save. **Cancel changes** rejects a staged proposal. If the tab closes before
+save or rejection, Circuit Designer can stage the proposal again on reopen
+when the saved revision still matches.
+
 Initial Circuit-valid preview can still fail Spec validation at save. Show that
 validation scope honestly. Never claim a saved specification from `sent` or draft
 acceptance. Additional source preflight is a future proposal, not a requirement.

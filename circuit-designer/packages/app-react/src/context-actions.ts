@@ -124,7 +124,7 @@ export function buildCircuitContextMenu(options: CircuitContextMenuOptions): Cir
       contextAction("edit-interface-port"), contextAction("duplicate-port"), contextAction("delete-interface-port"),
     ];
     return [
-      action("begin-edit", "Begin editing"), action("add-boundary-port", "Add port…"),
+      action("add-boundary-port", "Add port…"),
       separator, ...history, action("fit-circuit", "Fit circuit"),
     ];
   }
@@ -137,7 +137,7 @@ export function buildCircuitContextMenu(options: CircuitContextMenuOptions): Cir
       action("raise-fsm-priority", "Raise priority"), action("lower-fsm-priority", "Lower priority"),
       action("center-selection", "Center selection"), action("delete-selection", "Delete transition"),
     ];
-    return [action("begin-edit", "Begin editing"), separator,
+    return [
       action("add-boundary-port", "Add port…"), action("add-fsm-state", "Add state"), action("add-fsm-transition", "Add transition…"),
       separator, ...history, action("arrange-all", "Arrange all"),
       { ...action("toggle-inspector", "Show sidebar"), checked: options.inspectorOpen, checkType: "checkbox" },
@@ -145,7 +145,6 @@ export function buildCircuitContextMenu(options: CircuitContextMenuOptions): Cir
   }
   if (options.selectionWide && ["node", "boundary", "net", "canvas"].includes(target.kind)) return selectionCommands();
   if (target.kind === "canvas") return [
-    action("begin-edit", "Begin editing"),
     separator,
     action("add-boundary-port", "Add port…"),
     action("create-local-component", "Add new component…"),

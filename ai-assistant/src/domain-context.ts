@@ -118,7 +118,7 @@ function shapeCircuitContext(snapshot: Record<string, unknown>, svg: string | un
     "COMPONENT DEFINITIONS (copy the complete object when updating):",
   ];
   for (const component of components) {
-    lines.push(`- ${String(component.id)}: ${String(component.label ?? "")} (origin=${String(component.origin)}, editable=${String(component.editable)})`);
+    lines.push(`- ${String(component.id)}: ${String(component.label ?? "")} (origin=${String(component.origin)}, Component definition editable=${String(component.editable)})`);
     lines.push(`  complete definition: ${json(component)}`);
   }
   if (!components.length) lines.push(instructions.text("context.56"));

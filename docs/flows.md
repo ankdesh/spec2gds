@@ -83,7 +83,7 @@ sequenceDiagram
 4. The adapter converts direct ports and nets into schematic items.
 5. The Spec API creates a session in the Circuit service.
 6. Circuit Designer opens in a new browser tab.
-7. The designer selects **Begin editing**, then adjusts Instance placement and signal routing.
+7. The designer adjusts Instance placement and signal routing in Circuit Designer.
 8. The designer clicks **Save to Spec**.
 9. The Circuit service forwards validated geometry and topology to the Spec API.
 10. The Spec API commits changes to the `.spec` container and emits `source.changed`.

@@ -44,7 +44,7 @@ export function InternalDesignForm({ state }: { state: SectionEditState }) {
   return <HardwareModal title="Create internal Design" cancel={state.cancel} busy={busy || uncertain}>
     <form onSubmit={event => { event.preventDefault(); if (!hasSv) void create(); }}>
       <label>Design name<input autoFocus required maxLength={200} value={name} disabled={busy || uncertain} onChange={event => setName(event.target.value)} /></label>
-      <p>This creates and assigns an empty internal Design in one save. It uses this Component’s ports and parameters. Begin editing in Circuit Designer before changing its circuit.</p>
+      <p>This creates and assigns an empty internal Design in one save. It uses this Component’s ports and parameters. Open Circuit Designer to change its circuit.</p>
       {hasSv && <p>Retain the SV Section as reference text excluded from implementation, or remove it.</p>}
       {error && <p className="spec-edit-error" role="alert">{error}</p>}
       <div className="spec-edit-actions">{hasSv ? <><button disabled={busy || !name.trim() || (uncertain && pendingChoice !== "retain_narrative")} type="button" onClick={() => void create("retain_narrative")}>Save to narrative</button><button disabled={busy || !name.trim() || (uncertain && pendingChoice !== "remove")} type="button" onClick={() => void create("remove")}>Remove SV</button></> : <button disabled={busy} type="submit">Create internal Design</button>}<button disabled={busy || uncertain} type="button" onClick={state.cancel}>Cancel</button></div>

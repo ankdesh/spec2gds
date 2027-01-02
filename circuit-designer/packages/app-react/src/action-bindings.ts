@@ -36,7 +36,6 @@ export const circuitActionDefinitions: CircuitActionDefinition[] = [
   command("download-json", "File", "Download Circuit JSON", "Download the authoritative canonical circuit file."),
   command("export-svg", "File", "Export SVG", "Export the circuit as an SVG image."),
   command("export-png", "File", "Export PNG", "Export the circuit as a PNG image."),
-  command("begin-edit", "Edit", "Begin editing", "Acquire a private edit lease for this circuit."),
   command("create-internal-design", "Edit", "Add Circuit", "Prepare a private topology for this Component. Requires Spec edit access. Save to Spec commits the topology."),
   command("create-fsm", "Edit", "Add FSM", "Create a private FSM draft for this Component."),
   command("open-systemverilog", "Edit", "Add SV", "Add, open, or replace this Component's SystemVerilog section."),

@@ -354,6 +354,32 @@ describe("independent circuit core", () => {
     expect(warning.valid).toBe(true);
   });
 
+  it("changes a Component lock separately from its definition and protects configured Instances", () => {
+    const document = simpleDocumentFixture();
+    const component = document.components[0];
+    component.appearance.properties.source_component_id = "producer_source";
+    const configured = { ...structuredClone(component), id: "configured", label: "Producer configured" };
+    document.components.push(configured);
+
+    const locked = applyOperations(document, [{
+      operation_id: "lock", type: "update_component", component: { ...component, editable: false },
+    }]).candidate!;
+    expect(locked.components.filter(item => item.appearance.properties.source_component_id === "producer_source")
+      .map(item => item.editable)).toEqual([false, false]);
+    expect(locked.design.instances).toEqual(document.design.instances);
+
+    const target = locked.components[0];
+    expect(applyOperations(locked, [{
+      operation_id: "edit_locked", type: "update_component", component: { ...target, label: "Modified" },
+    }]).diagnostics.map(item => item.code)).toContain("component_read_only");
+    expect(applyOperations(locked, [{
+      operation_id: "unlock_and_edit", type: "update_component", component: { ...target, editable: true, label: "Modified" },
+    }]).diagnostics.map(item => item.code)).toContain("component_lock_change");
+    expect(applyOperations(locked, [{
+      operation_id: "unlock", type: "update_component", component: { ...target, editable: true },
+    }]).candidate?.components[0].editable).toBe(true);
+  });
+
   it("keeps built-in definitions read-only and rejects an atomic batch as a whole", () => {
     const document = simpleDocumentFixture();
     document.components[0].origin = "builtin";

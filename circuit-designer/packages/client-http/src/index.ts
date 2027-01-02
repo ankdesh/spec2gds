@@ -131,10 +131,11 @@ export class HttpCircuitDesignerBackend implements CircuitDesignerBackend {
     return this.change(await this.sendJson(`${this.documentUrl(documentId)}/operations/preview`, "POST", batch));
   }
 
-  async commit(documentId: string, batch: CircuitOperationBatch, leaseId?: string): Promise<CircuitChangeResult> {
+  async commit(documentId: string, batch: CircuitOperationBatch, leaseId?: string, proposalId?: string): Promise<CircuitChangeResult> {
     return this.change(await this.sendJson(`${this.documentUrl(documentId)}/operations/commit`, "POST", {
       batch,
       ...(leaseId ? { lease_id: leaseId } : {}),
+      ...(proposalId ? { proposal_id: proposalId } : {}),
     }));
   }
 

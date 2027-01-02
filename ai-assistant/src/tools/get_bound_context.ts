@@ -21,9 +21,10 @@ export function registerContextTool(
     ...nativeTool("get_bound_context", instructions),
     async execute(args: ToolArguments["get_bound_context"], exec: ToolRunContext) {
       await onDomainToolUse?.();
-      const [context, svg] = await Promise.all([
+      const [context, svg, circuitAccess] = await Promise.all([
         binding.domain === "spec" ? owners.contextPage(binding, args, exec.signal) : owners.context(binding, exec.signal),
         binding.domain === "circuit" ? owners.circuitSvg(binding, exec.signal).catch(() => undefined) : Promise.resolve(undefined),
+        binding.domain === "circuit" ? owners.editAccess(binding).catch(() => ({ mode: "unknown" })) : Promise.resolve(undefined),
       ]);
       if (binding.domain === "spec" && !readOnly) {
         if (typeof context.owner_document_key === "string" && !binding.serviceDocumentKey) {
@@ -58,6 +59,7 @@ export function registerContextTool(
         model_context: binding.domain === "spec" ? instructions.text("context.36") : shaped.text,
         warnings: shaped.warnings,
         authoritative_context: context,
+        ...(circuitAccess ? { circuit_access: circuitAccess } : {}),
         architecture_reviews: binding.domain === "spec" ? state.listArchitectureReviews().filter(review => {
           try { if (!review.flow_execution_id) return false; state.requireArchitecture(binding.sessionId, review.reviewId, typeof revision === "string" ? revision : undefined); return true; }
           catch { return false; }

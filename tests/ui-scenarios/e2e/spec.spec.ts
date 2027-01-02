@@ -1171,7 +1171,6 @@ test("top-level interface and instance parameter mappings survive circuit saves 
   await circuit.goto(launched.editor_url);
   await expect(circuit.getByTestId("circuit-canvas")).toBeVisible();
   await circuit.getByRole("menuitem", { name: "Edit", exact: true }).click();
-  await circuit.getByRole("menuitem", { name: "Begin editing", exact: true }).click();
   if (await circuit.getByRole("button", { name: "Panels", exact: true }).getAttribute("aria-expanded") === "false") await circuit.getByRole("button", { name: "Panels", exact: true }).click();
   await circuit.getByRole("button", { name: "Add port to Design", exact: true }).click();
   await circuit.getByRole("dialog", { name: "Add port", exact: true }).getByRole("button", { name: "Add port", exact: true }).click();
@@ -1208,7 +1207,6 @@ test("@component-topology edits Component ports shared with Circuit Designer @sp
   expect((await launch).postDataJSON()).toMatchObject({ entity_kind: "design", entity_id: internalId });
   const circuit = await opened;
   await expect(circuit.getByTestId("circuit-canvas")).toBeVisible();
-  await circuit.getByRole("button", { name: "Begin editing", exact: true }).click();
   if (await circuit.getByRole("button", { name: "Panels", exact: true }).getAttribute("aria-expanded") === "false") await circuit.getByRole("button", { name: "Panels", exact: true }).click();
   await circuit.getByRole("button", { name: "Add port to Design", exact: true }).click();
   const dialog = circuit.getByRole("dialog", { name: "Add port", exact: true });
@@ -1369,7 +1367,6 @@ for (const theme of ["clean", "obsidian"] as const) test(`@component-topology Cl
   const circuit = await page.context().newPage(); await circuit.goto(launched.editor_url);
   await expect(circuit.getByTestId("circuit-canvas")).toBeVisible();
   await circuit.getByRole("menuitem", { name: "Edit", exact: true }).click();
-  await circuit.getByRole("menuitem", { name: "Begin editing", exact: true }).click();
   await circuit.getByRole("menuitem", { name: "Components", exact: true }).click();
   await circuit.getByRole("menuitem", { name: "Add new component", exact: true }).click();
   const create = circuit.getByRole("dialog", { name: "Add new component", exact: true });
